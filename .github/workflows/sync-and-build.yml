@@ -1,107 +1,85 @@
 name: Sync Upstream & Build Android APK
 
 on:
-  schedule:
-    # Run daily at 02:00 UTC (10:00 Asia/Shanghai)
-    - cron: "0 2 * * *"
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      force_build:
-        description: "Force build APK even if upstream has no new commits"
+      build_ref:
+        description: "Git ref to build Android APK from"
+        required: false
+        default: "main"
+        type: string
+      upstream_sha:
+        description: "Short SHA of upstream/main used for release tag"
+        required: false
+        default: ""
+        type: string
+      synced_sha:
+        description: "Short SHA of synced fork main used for release tag"
+        required: false
+        default: ""
+        type: string
+      publish_release:
+        description: "Publish APK to GitHub Releases"
         required: false
         default: true
         type: boolean
+  workflow_dispatch:
+    inputs:
+      build_ref:
+        description: "Branch or ref to build"
+        required: false
+        default: "main"
+        type: string
       publish_release:
         description: "Publish APK to GitHub Releases"
         required: false
         default: true
         type: boolean
 
+# Note: Daily upstream sync schedule (cron 0 2 * * *) lives in sync-upstream.yml
+# to avoid duplicate conflicting crons. sync-upstream.yml invokes this workflow
+# automatically after a clean verified sync is merged into main.
 concurrency:
-  group: sync-and-build-${{ github.ref }}
+  group: build-android-${{ inputs.build_ref || github.ref }}
   cancel-in-progress: false
 
 jobs:
-  sync:
-    name: Sync Upstream PiliPlus
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      issues: write
-    outputs:
-      should_build: ${{ steps.sync_upstream.outputs.should_build }}
-      upstream_sha: ${{ steps.sync_upstream.outputs.upstream_sha }}
-      synced_sha: ${{ steps.sync_upstream.outputs.synced_sha }}
-
-    steps:
-      - name: Checkout fork
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
-
-      - name: Rebase fork commits onto upstream/main
-        id: sync_upstream
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build == true && 'true' || 'false' }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git || \
-            git remote set-url upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git
-          git fetch upstream main --tags
-
-          UPSTREAM_SHA=$(git rev-parse --short upstream/main)
-          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
-
-          if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "Already up to date with upstream/main ($UPSTREAM_SHA)."
-            echo "synced_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-            if [ "$FORCE_BUILD" = "true" ]; then
-              echo "should_build=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
-
-          echo "New upstream commits detected (upstream/main=$UPSTREAM_SHA). Rebasing..."
-          if ! git rebase upstream/main; then
-            git rebase --abort || true
-            gh issue create \
-              --title "[Auto-Sync] Rebase conflict with upstream $UPSTREAM_SHA" \
-              --body "Automatic rebase onto \`bggRGjQaUbCoE/PiliPlus@main\` (\`$UPSTREAM_SHA\`) hit a merge conflict. Please resolve locally with \`git fetch upstream && git rebase upstream/main && git push --force-with-lease\`." || true
-            exit 1
-          fi
-
-          if ! git push --force-with-lease origin HEAD:main; then
-            gh issue create \
-              --title "[Auto-Sync] Failed to push rebased main ($UPSTREAM_SHA)" \
-              --body "Rebase onto \`$UPSTREAM_SHA\` succeeded, but \`git push\` was rejected (often because upstream modified \`.github/workflows/*\` and \`SYNC_PAT\` with \`workflow\` scope is not configured). Either push locally or add a \`SYNC_PAT\` secret." || true
-            exit 1
-          fi
-
-          echo "synced_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          echo "should_build=true" >> "$GITHUB_OUTPUT"
-
   build_android:
     name: Build & Release Android APK
-    needs: sync
-    if: needs.sync.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Checkout synced main
+      - name: Checkout synced ref
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ inputs.build_ref || 'main' }}
           fetch-depth: 0
+
+      - name: Resolve release SHA metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+          INPUT_SYNCED_SHA: ${{ inputs.synced_sha }}
+        run: |
+          set -euo pipefail
+          SYNCED_SHA="$INPUT_SYNCED_SHA"
+          if [ -z "$SYNCED_SHA" ]; then
+            SYNCED_SHA=$(git rev-parse --short HEAD)
+          fi
+
+          UPSTREAM_SHA="$INPUT_UPSTREAM_SHA"
+          if [ -z "$UPSTREAM_SHA" ]; then
+            git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git || \
+              git remote set-url upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git
+            git fetch upstream main --depth=1
+            UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+          fi
+
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "synced_sha=$SYNCED_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -124,12 +102,15 @@ jobs:
         shell: pwsh
         run: lib/scripts/patch.ps1 android
 
-      - name: Get dependencies & verify custom stream module
+      - name: Get dependencies & verify custom modules
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
           flutter pub get
-          flutter analyze lib/bili_stream lib/http/video.dart lib/utils/video_utils.dart lib/plugin/pl_player/controller.dart
+          flutter analyze --no-fatal-infos lib/bili_stream lib/http/video.dart lib/utils/video_utils.dart lib/plugin/pl_player/controller.dart
+          if [ -d "lib/harmony" ]; then
+            flutter analyze --no-fatal-infos lib/harmony
+          fi
           flutter test test/bili_stream_test.dart
 
       - name: Configure Android signing keystore (optional)
@@ -159,13 +140,13 @@ jobs:
           ls -lh PiliPlus_Stream_*.apk
 
       - name: Publish GitHub Release
-        if: github.event_name != 'workflow_dispatch' || inputs.publish_release == true
+        if: inputs.publish_release != false
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: stream-${{ needs.sync.outputs.upstream_sha }}-${{ needs.sync.outputs.synced_sha }}
+          tag_name: stream-${{ steps.meta.outputs.upstream_sha }}-${{ steps.meta.outputs.synced_sha }}
           name: PiliPlus Stream (${{ env.version }})
           body: |
-            自动同步上游 `bggRGjQaUbCoE/PiliPlus@${{ needs.sync.outputs.upstream_sha }}` 并集成：
+            自动同步上游 `bggRGjQaUbCoE/PiliPlus@${{ steps.meta.outputs.upstream_sha }}` 并集成：
             - App gRPC `PlayViewUnite` 优先取流（失败自动回退 Web WBI）
             - 动态 CDN 加速与 PCDN/MCDN 拦截改写
             - 播放链路报错自动冷却坏节点并切换备用 UPOS 镜像

@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "PiliPlus HarmonyOS Flutter Entry Module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "PiliPlus HarmonyOS Main Entry Ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "PiliPlus"
+    },
+    {
+      "name": "card_follow_updates_display",
+      "value": "关注 UP 主更新"
+    },
+    {
+      "name": "card_follow_updates_desc",
+      "value": "查看关注的 UP 主最近发布的视频"
+    }
+  ]
+}

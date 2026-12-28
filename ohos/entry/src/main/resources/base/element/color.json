@@ -1,0 +1,32 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "card_follow_background",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "card_follow_cover",
+      "value": "#EFF0F2"
+    },
+    {
+      "name": "card_follow_text",
+      "value": "#1B1D21"
+    },
+    {
+      "name": "card_follow_secondary",
+      "value": "#565C66"
+    },
+    {
+      "name": "card_follow_accent",
+      "value": "#CE3A70"
+    },
+    {
+      "name": "card_follow_control",
+      "value": "#F3F4F6"
+    }
+  ]
+}

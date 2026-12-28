@@ -1,0 +1,547 @@
+import {
+  AbilityAware,
+  AbilityPluginBinding,
+  FlutterPlugin,
+  FlutterPluginBinding,
+  MethodCall,
+  MethodCallHandler,
+  MethodChannel,
+  MethodResult,
+} from '@ohos/flutter_ohos';
+import { common } from '@kit.AbilityKit';
+import { uniformTypeDescriptor as utd } from '@kit.ArkData';
+import { PiPWindow, window } from '@kit.ArkUI';
+import { audio } from '@kit.AudioKit';
+import { batteryInfo, deviceInfo } from '@kit.BasicServicesKit';
+import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { connection } from '@kit.NetworkKit';
+import { vibrator } from '@kit.SensorServiceKit';
+import { systemShare } from '@kit.ShareKit';
+
+const CHANNEL_NAME: string = 'com.piliplus.harmony/native';
+const WRITE_RETRY_BYTES: number = 64 * 1024;
+const SHARE_CLEANUP_GRACE_MS: number = 10000;
+
+class NativeShareTempLease {
+  readonly path: string;
+  private removed: boolean = false;
+  private timerId: number = -1;
+  private controller: systemShare.ShareController | null = null;
+  private readonly onFinished: () => void = (): void => {
+    this.scheduleCleanup();
+  };
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  attach(controller: systemShare.ShareController): void {
+    this.controller = controller;
+    controller.on('shareCompleted', this.onFinished);
+    controller.on('dismiss', this.onFinished);
+  }
+
+  private scheduleCleanup(): void {
+    if (this.removed || this.timerId >= 0) return;
+    this.timerId = setTimeout((): void => {
+      this.remove();
+    }, SHARE_CLEANUP_GRACE_MS);
+  }
+
+  remove(): void {
+    if (this.removed) return;
+    this.removed = true;
+    if (this.timerId >= 0) {
+      clearTimeout(this.timerId);
+      this.timerId = -1;
+    }
+    if (this.controller !== null) {
+      try { this.controller.off('shareCompleted', this.onFinished); } catch (_) {}
+      try { this.controller.off('dismiss', this.onFinished); } catch (_) {}
+      this.controller = null;
+    }
+    try { fs.unlinkSync(this.path); } catch (_) {}
+  }
+}
+
+/**
+ * Federated Flutter OHOS plugin (`bili_harmony_native`).
+ *
+ * Exposes `com.piliplus.harmony/native` for HarmonyOS liquid glass / window
+ * material capabilities, plus standalone implementations of photo gallery save,
+ * systemShare, device/window controls, and capability queries.
+ */
+export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAware, MethodCallHandler {
+  private channel: MethodChannel | null = null;
+  private abilityContext: common.UIAbilityContext | null = null;
+  private brightness: number = 0.5;
+  private nextTempId: number = 0;
+
+  getUniqueClassName(): string {
+    return 'BiliHarmonyNativePlugin';
+  }
+
+  onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.channel = new MethodChannel(binding.getBinaryMessenger(), CHANNEL_NAME);
+    this.channel.setMethodCallHandler(this);
+  }
+
+  onDetachedFromEngine(_binding: FlutterPluginBinding): void {
+    this.channel?.setMethodCallHandler(null);
+    this.channel = null;
+  }
+
+  onAttachedToAbility(binding: AbilityPluginBinding): void {
+    this.abilityContext = binding.getAbility().context;
+  }
+
+  onDetachedFromAbility(): void {
+    this.abilityContext = null;
+  }
+
+  onMethodCall(call: MethodCall, result: MethodResult): void {
+    const method: string = call.method;
+
+    if (method === 'getPlatformVersion') {
+      result.success(deviceInfo.osFullName || 'HarmonyOS');
+      return;
+    }
+
+    if (method === 'getCapabilities') {
+      const apiVersion: number = deviceInfo.sdkApiVersion ?? 0;
+      let pipEnabled: boolean = false;
+      try {
+        pipEnabled = PiPWindow.isPiPEnabled();
+      } catch (_) {}
+      const payload: Record<string, Object> = {
+        'apiVersion': apiVersion,
+        'osFullName': deviceInfo.osFullName ?? '',
+        'brand': deviceInfo.brand ?? '',
+        'model': deviceInfo.productModel ?? '',
+        'abiList': deviceInfo.abiList ?? '',
+        'supportsLiquidGlass': apiVersion >= 18,
+        'supportsPiP': pipEnabled,
+      };
+      result.success(payload);
+      return;
+    }
+
+    if (method === 'getMaterialCapabilities') {
+      const apiVersion: number = deviceInfo.sdkApiVersion ?? 0;
+      const supportsLiquidGlass: boolean = apiVersion >= 18;
+      const payload: Record<string, Object> = {
+        'apiVersion': apiVersion,
+        'supportsLiquidGlass': supportsLiquidGlass,
+        'supportsWindowBlur': apiVersion >= 12,
+        'recommendedBlurSigma': supportsLiquidGlass ? 26.0 : 20.0,
+      };
+      result.success(payload);
+      return;
+    }
+
+    if (method === 'configureWindowMaterial') {
+      const backgroundHex: string = typeof call.argument('backgroundHex') === 'string'
+        ? call.argument('backgroundHex') as string
+        : '';
+      const fullScreenLayout: boolean = call.argument('fullScreenLayout') !== false;
+      this.withWindow((win: window.Window): void => {
+        win.setWindowLayoutFullScreen(fullScreenLayout).catch((): void => {});
+        if (backgroundHex.length > 0) {
+          try {
+            win.setWindowBackgroundColor(backgroundHex);
+          } catch (_) {}
+        }
+      });
+      result.success(true);
+      return;
+    }
+
+    // Standalone device / window helpers (fallback if host BiliDevicePlugin is absent)
+    if (method === 'getBrightness') {
+      result.success(this.brightness);
+      return;
+    }
+    if (method === 'setBrightness') {
+      const value: number = typeof call.argument('brightness') === 'number'
+        ? call.argument('brightness') as number
+        : -1;
+      this.brightness = value < 0 ? 0.5 : Math.max(0.01, Math.min(1.0, value));
+      this.withWindow((win: window.Window): void => {
+        win.setWindowBrightness(value < 0 ? -1 : this.brightness).catch((): void => {});
+      });
+      result.success(null);
+      return;
+    }
+    if (method === 'getVolume') {
+      this.readVolume()
+        .then((v: number): void => result.success(v))
+        .catch((): void => result.success(0.5));
+      return;
+    }
+    if (method === 'setVolume') {
+      result.success(null);
+      return;
+    }
+    if (method === 'setKeepScreenOn') {
+      const on: boolean = call.argument('on') === true;
+      this.withWindow((win: window.Window): void => {
+        win.setWindowKeepScreenOn(on).catch((): void => {});
+      });
+      result.success(null);
+      return;
+    }
+    if (method === 'setOrientation') {
+      const mode: string = typeof call.argument('orientation') === 'string'
+        ? call.argument('orientation') as string
+        : 'auto';
+      const orientation: window.Orientation = mode === 'portrait'
+        ? window.Orientation.PORTRAIT
+        : mode === 'landscapeLeft'
+          ? window.Orientation.LANDSCAPE
+          : mode === 'landscapeRight'
+            ? window.Orientation.LANDSCAPE_INVERTED
+            : mode === 'sensorLandscape'
+              ? window.Orientation.AUTO_ROTATION_LANDSCAPE
+              : window.Orientation.AUTO_ROTATION;
+      this.withWindow((win: window.Window): void => {
+        win.setPreferredOrientation(orientation).catch((): void => {});
+      });
+      result.success(null);
+      return;
+    }
+    if (method === 'setSystemBarsVisible') {
+      const visible: boolean = call.argument('visible') !== false;
+      this.withWindow((win: window.Window): void => {
+        win.setWindowSystemBarEnable(visible ? ['status', 'navigation'] : []).catch((): void => {});
+      });
+      result.success(null);
+      return;
+    }
+    if (method === 'setImmersiveStyle') {
+      const statusLight: boolean = call.argument('statusLight') === true;
+      const navLight: boolean = call.argument('navLight') === true;
+      this.withWindow((win: window.Window): void => {
+        win.setWindowSystemBarProperties({
+          statusBarContentColor: statusLight ? '#FFFFFF' : '#000000',
+          navigationBarContentColor: navLight ? '#FFFFFF' : '#000000',
+        }).catch((): void => {});
+      });
+      result.success(null);
+      return;
+    }
+    if (method === 'haptic') {
+      const rawDuration: Object | undefined = call.argument('durationMs');
+      const durationMs: number = typeof rawDuration === 'number' && Number.isFinite(rawDuration)
+        ? Math.max(5, Math.min(200, Math.round(rawDuration)))
+        : 12;
+      try {
+        vibrator.startVibration(
+          { type: 'time', duration: durationMs },
+          { id: 0, usage: 'touch' },
+        ).catch((): void => {});
+      } catch (_) {}
+      result.success(null);
+      return;
+    }
+    if (method === 'getDeviceStatus') {
+      let netType: string = 'none';
+      try {
+        const netHandle: connection.NetHandle = connection.getDefaultNetSync();
+        if (netHandle.netId > 0) {
+          const caps: connection.NetCapabilities = connection.getNetCapabilitiesSync(netHandle);
+          const types: Array<connection.NetBearType> = caps.bearerTypes;
+          if (types.includes(connection.NetBearType.BEARER_WIFI)) netType = 'wifi';
+          else if (types.includes(connection.NetBearType.BEARER_CELLULAR)) netType = 'mobile';
+          else netType = 'other';
+        }
+      } catch (_) {}
+      const status: Record<string, Object> = {
+        'batteryLevel': batteryInfo.batterySOC,
+        'charging': batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.ENABLE ||
+          batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.FULL,
+        'network': netType,
+      };
+      result.success(status);
+      return;
+    }
+    if (method === 'getDeviceInfo') {
+      const info: Record<string, Object> = {
+        'brand': deviceInfo.brand,
+        'model': deviceInfo.productModel,
+        'osVersion': deviceInfo.osFullName,
+        'abi': deviceInfo.abiList,
+      };
+      result.success(info);
+      return;
+    }
+
+    // Standalone media export / systemShare helpers
+    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    if (method === 'saveImageToGallery') {
+      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const ext: string = this.sanitizeExt(typeof call.argument('ext') === 'string' ? call.argument('ext') as string : 'png');
+      const title: string = typeof call.argument('title') === 'string' && (call.argument('title') as string).length > 0
+        ? call.argument('title') as string
+        : 'PiliPlus';
+      if (ctx === null || bytes === null || bytes.byteLength === 0) {
+        result.success(false);
+        return;
+      }
+      this.saveImage(ctx, bytes, ext, title)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('GALLERY_FAILED', String(err), null));
+      return;
+    }
+    if (method === 'shareText') {
+      const text: string = typeof call.argument('text') === 'string' ? call.argument('text') as string : '';
+      const title: string = typeof call.argument('title') === 'string' ? call.argument('title') as string : 'PiliPlus';
+      if (ctx === null || text.length === 0) {
+        result.success(false);
+        return;
+      }
+      this.shareText(ctx, text, title)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+      return;
+    }
+    if (method === 'shareImageBytes') {
+      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const ext: string = this.sanitizeExt(typeof call.argument('ext') === 'string' ? call.argument('ext') as string : 'png');
+      const title: string = typeof call.argument('title') === 'string' ? call.argument('title') as string : '分享图片';
+      if (ctx === null || bytes === null || bytes.byteLength === 0) {
+        result.success(false);
+        return;
+      }
+      this.shareImageBytes(ctx, bytes, ext, title)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+      return;
+    }
+    if (method === 'shareFile') {
+      const filePath: string = typeof call.argument('filePath') === 'string' ? call.argument('filePath') as string : '';
+      const title: string = typeof call.argument('title') === 'string' ? call.argument('title') as string : '分享文件';
+      if (ctx === null || filePath.length === 0) {
+        result.success(false);
+        return;
+      }
+      this.shareFile(ctx, filePath, title)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+      return;
+    }
+    if (method === 'exportFileWithPicker') {
+      const sourcePath: string = typeof call.argument('sourcePath') === 'string' ? call.argument('sourcePath') as string : '';
+      const fileName: string = typeof call.argument('fileName') === 'string' ? call.argument('fileName') as string : 'export.mp4';
+      const suffix: string = typeof call.argument('suffix') === 'string' ? call.argument('suffix') as string : '.mp4';
+      if (ctx === null || sourcePath.length === 0) {
+        result.success(false);
+        return;
+      }
+      this.exportFileWithPicker(ctx, sourcePath, fileName, suffix)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('EXPORT_FAILED', String(err), null));
+      return;
+    }
+    if (method === 'saveBytesWithPicker') {
+      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const fileName: string = typeof call.argument('fileName') === 'string' ? call.argument('fileName') as string : 'export.bin';
+      const suffix: string = typeof call.argument('suffix') === 'string' ? call.argument('suffix') as string : '.bin';
+      if (ctx === null || bytes === null || bytes.byteLength === 0) {
+        result.success(false);
+        return;
+      }
+      this.saveBytesWithPicker(ctx, bytes, fileName, suffix)
+        .then((ok: boolean): void => result.success(ok))
+        .catch((err: Object): void => result.error('EXPORT_FAILED', String(err), null));
+      return;
+    }
+
+    result.notImplemented();
+  }
+
+  private withWindow(action: (win: window.Window) => void): void {
+    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    if (ctx === null) return;
+    window.getLastWindow(ctx).then((win: window.Window): void => {
+      action(win);
+    }).catch((): void => {});
+  }
+
+  private async readVolume(): Promise<number> {
+    const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
+    const group: audio.AudioVolumeGroupManager = await manager.getVolumeGroupManager(audio.DEFAULT_VOLUME_GROUP_ID);
+    const cur: number = await group.getVolume(audio.AudioVolumeType.MEDIA);
+    const max: number = await group.getMaxVolume(audio.AudioVolumeType.MEDIA);
+    return max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0.5;
+  }
+
+  private sanitizeExt(raw: string): string {
+    const cleaned: string = raw.trim().toLowerCase().replace(/^\.+/, '');
+    return /^[a-z0-9]{1,8}$/.test(cleaned) ? cleaned : 'png';
+  }
+
+  private async saveImage(
+    ctx: common.UIAbilityContext,
+    bytes: Uint8Array,
+    ext: string,
+    title: string,
+  ): Promise<boolean> {
+    const tempId: number = ++this.nextTempId;
+    const tempPath: string = ctx.cacheDir + '/native-photo-' + String(Date.now()) + '-' + String(tempId) + '.' + ext;
+    let helper: photoAccessHelper.PhotoAccessHelper | null = null;
+    try {
+      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await this.writeFileChunked(tempPath, data);
+      helper = photoAccessHelper.getPhotoAccessHelper(ctx);
+      const destUri: string = await helper.showSingleAssetCreationDialogEx(
+        fileUri.getUriFromPath(tempPath),
+        {
+          title: title,
+          fileNameExtension: ext,
+          photoType: photoAccessHelper.PhotoType.IMAGE,
+        },
+        true,
+      );
+      if (typeof destUri !== 'string' || destUri.length === 0) return false;
+      await this.writeFileChunked(destUri, data);
+      return true;
+    } finally {
+      if (helper !== null) {
+        try { await helper.release(); } catch (_) {}
+      }
+      try { await fs.unlink(tempPath); } catch (_) {}
+    }
+  }
+
+  private async shareText(ctx: common.UIAbilityContext, text: string, title: string): Promise<boolean> {
+    const sharedData: systemShare.SharedData = new systemShare.SharedData({
+      utd: utd.UniformDataType.PLAIN_TEXT,
+      content: text,
+      title: title,
+    });
+    const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
+    await controller.show(ctx, {
+      selectionMode: systemShare.SelectionMode.SINGLE,
+      previewMode: systemShare.SharePreviewMode.DEFAULT,
+    });
+    return true;
+  }
+
+  private async shareImageBytes(
+    ctx: common.UIAbilityContext,
+    bytes: Uint8Array,
+    ext: string,
+    title: string,
+  ): Promise<boolean> {
+    const tempId: number = ++this.nextTempId;
+    const tempPath: string = ctx.cacheDir + '/native-share-' + String(Date.now()) + '-' + String(tempId) + '.' + ext;
+    const lease: NativeShareTempLease = new NativeShareTempLease(tempPath);
+    let handedToSystem: boolean = false;
+    try {
+      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await this.writeFileChunked(tempPath, data);
+      const uri: string = fileUri.getUriFromPath(tempPath);
+      const mimeType: string = utd.getUniformDataTypeByFilenameExtension('.' + ext, utd.UniformDataType.IMAGE);
+      const sharedData: systemShare.SharedData = new systemShare.SharedData({
+        utd: mimeType,
+        title: title,
+        uri: uri,
+        thumbnailUri: uri,
+      });
+      const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
+      lease.attach(controller);
+      await controller.show(ctx, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DETAIL,
+      });
+      handedToSystem = true;
+      return true;
+    } finally {
+      if (!handedToSystem) lease.remove();
+    }
+  }
+
+  private async shareFile(ctx: common.UIAbilityContext, filePath: string, title: string): Promise<boolean> {
+    const uri: string = filePath.startsWith('file://') ? filePath : fileUri.getUriFromPath(filePath);
+    const dotIndex: number = filePath.lastIndexOf('.');
+    const extWithDot: string = dotIndex >= 0 ? filePath.substring(dotIndex).toLowerCase() : '';
+    const dataType: string = extWithDot.length > 1
+      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.GENERAL_FILE)
+      : utd.UniformDataType.GENERAL_FILE;
+    const sharedData: systemShare.SharedData = new systemShare.SharedData({
+      utd: dataType,
+      title: title,
+      uri: uri,
+    });
+    const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
+    await controller.show(ctx, {
+      selectionMode: systemShare.SelectionMode.SINGLE,
+      previewMode: systemShare.SharePreviewMode.DEFAULT,
+    });
+    return true;
+  }
+
+  private async exportFileWithPicker(
+    ctx: common.UIAbilityContext,
+    sourcePath: string,
+    fileName: string,
+    suffix: string,
+  ): Promise<boolean> {
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    options.newFileNames = [fileName];
+    options.fileSuffixChoices = [suffix];
+    const targets: Array<string> = await documentPicker.save(options);
+    if (targets.length === 0) return false;
+    const targetFile: fs.File = fs.openSync(
+      targets[0],
+      fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+    );
+    try {
+      await fs.copyFile(sourcePath, targetFile.fd);
+      return true;
+    } finally {
+      try { fs.closeSync(targetFile); } catch (_) {}
+    }
+  }
+
+  private async saveBytesWithPicker(
+    ctx: common.UIAbilityContext,
+    bytes: Uint8Array,
+    fileName: string,
+    suffix: string,
+  ): Promise<boolean> {
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+    options.newFileNames = [fileName];
+    options.fileSuffixChoices = [suffix];
+    const targets: Array<string> = await documentPicker.save(options);
+    if (targets.length === 0) return false;
+    const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    await this.writeFileChunked(targets[0], data);
+    return true;
+  }
+
+  private async writeFileChunked(path: string, data: ArrayBuffer): Promise<void> {
+    const file: fs.File = await fs.open(
+      path,
+      fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+    );
+    try {
+      let offset: number = 0;
+      while (offset < data.byteLength) {
+        const remaining: ArrayBuffer = offset === 0
+          ? data
+          : data.slice(offset, Math.min(data.byteLength, offset + WRITE_RETRY_BYTES));
+        const written: number = await fs.write(file.fd, remaining);
+        if (!Number.isInteger(written) || written <= 0 || written > remaining.byteLength) {
+          throw new Error('File write incomplete');
+        }
+        offset += written;
+      }
+    } finally {
+      try { fs.closeSync(file); } catch (_) {}
+    }
+  }
+}

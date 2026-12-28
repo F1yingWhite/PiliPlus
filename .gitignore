@@ -152,3 +152,12 @@ dist
 test*
 !/test/
 !/test/**
+
+# HarmonyOS (OHOS) ephemeral overrides & build artifacts
+pubspec_overrides.yaml
+.hvigor/
+ohos/.hvigor/
+ohos/oh_modules/
+ohos/entry/oh_modules/
+ohos/entry/build/
+ohos/build/

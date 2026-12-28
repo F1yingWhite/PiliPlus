@@ -7,6 +7,8 @@ import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
+import 'package:PiliPlus/harmony/harmony_overrides.dart';
+import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
@@ -94,6 +96,9 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
+  if (HarmonyPlatform.isHarmony) {
+    HarmonyOverrides.init();
+  }
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {
@@ -278,16 +283,22 @@ class MyApp extends StatelessWidget {
       darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
     }
 
+    final light = ThemeUtils.getThemeData(
+      colorScheme: lightScheme,
+      isDynamic: dynamicColor,
+    );
+    final dark = ThemeUtils.getThemeData(
+      isDark: true,
+      colorScheme: darkScheme,
+      isDynamic: dynamicColor,
+    );
     return (
-      ThemeUtils.lightTheme = ThemeUtils.getThemeData(
-        colorScheme: lightScheme,
-        isDynamic: dynamicColor,
-      ),
-      ThemeUtils.darkTheme = ThemeUtils.getThemeData(
-        isDark: true,
-        colorScheme: darkScheme,
-        isDynamic: dynamicColor,
-      ),
+      ThemeUtils.lightTheme = HarmonyPlatform.isHarmony
+          ? HarmonyOverrides.buildTheme(light)
+          : light,
+      ThemeUtils.darkTheme = HarmonyPlatform.isHarmony
+          ? HarmonyOverrides.buildTheme(dark)
+          : dark,
     );
   }
 
@@ -305,7 +316,9 @@ class MyApp extends StatelessWidget {
       supportedLocales: const [Locale("zh", "CN"), Locale("en", "US")],
       initialRoute: '/',
       getPages: Routes.getPages,
-      defaultTransition: Pref.pageTransition,
+      defaultTransition: HarmonyPlatform.isHarmony
+          ? (HarmonyOverrides.defaultTransition ?? Pref.pageTransition)
+          : Pref.pageTransition,
       builder: FlutterSmartDialog.init(
         toastBuilder: CustomToast.new,
         loadingBuilder: LoadingWidget.new,

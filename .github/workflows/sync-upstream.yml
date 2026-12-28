@@ -1,0 +1,546 @@
+name: Sync Upstream PiliPlus
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC (10:00 Asia/Shanghai)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      auto_merge:
+        description: "Auto-merge PR into main when merge is clean and checks pass"
+        required: false
+        default: false
+        type: boolean
+      force_build:
+        description: "Force build Android APK even if upstream has no new commits"
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: "Publish Android APK to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/bggRGjQaUbCoE/PiliPlus.git
+  UPSTREAM_BRANCH: main
+
+jobs:
+  prepare_sync:
+    name: Fetch & Merge Upstream
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      has_updates: ${{ steps.sync.outputs.has_updates }}
+      merge_status: ${{ steps.sync.outputs.merge_status }}
+      sync_branch: ${{ steps.sync.outputs.sync_branch }}
+      upstream_sha: ${{ steps.sync.outputs.upstream_sha }}
+      synced_sha: ${{ steps.sync.outputs.synced_sha }}
+      should_force_build: ${{ steps.sync.outputs.should_force_build }}
+      touched_hooks: ${{ steps.sync.outputs.touched_hooks }}
+      touched_pubspec: ${{ steps.sync.outputs.touched_pubspec }}
+
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+
+      - name: Merge upstream/main onto sync branch
+        id: sync
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_REPO" || git remote set-url upstream "$UPSTREAM_REPO"
+          git fetch origin main
+          git fetch upstream "$UPSTREAM_BRANCH" --tags
+
+          BASE_SHA=$(git rev-parse --short origin/main)
+          UPSTREAM_SHA=$(git rev-parse --short "upstream/$UPSTREAM_BRANCH")
+          SYNC_DATE=$(date -u +%Y%m%d)
+          SYNC_BRANCH="sync/upstream-${SYNC_DATE}"
+
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "sync_branch=$SYNC_BRANCH" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" origin/main; then
+            echo "Already up to date with upstream/$UPSTREAM_BRANCH ($UPSTREAM_SHA)."
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
+            echo "merge_status=up_to_date" >> "$GITHUB_OUTPUT"
+            echo "synced_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+            echo "should_force_build=$FORCE_BUILD" >> "$GITHUB_OUTPUT"
+            echo "touched_hooks=" >> "$GITHUB_OUTPUT"
+            echo "touched_pubspec=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Upstream Sync Status"
+              echo "- Already up to date with \`bggRGjQaUbCoE/PiliPlus@$UPSTREAM_SHA\`."
+              echo "- Force build Android APK: \`$FORCE_BUILD\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          MERGE_BASE=$(git merge-base origin/main "upstream/$UPSTREAM_BRANCH")
+          COMMIT_COUNT=$(git rev-list --count "${MERGE_BASE}..upstream/${UPSTREAM_BRANCH}")
+          git log --oneline --no-decorate -n 50 "${MERGE_BASE}..upstream/${UPSTREAM_BRANCH}" > /tmp/upstream_commits.txt
+          git diff --name-only "${MERGE_BASE}..upstream/${UPSTREAM_BRANCH}" > /tmp/upstream_changed.txt
+
+          # Thin-Hook (<10 HarmonyOS hooks) & Stream-Hook watchlist
+          HARMONY_HOOKS=(
+            "lib/main.dart"
+            "lib/router/app_pages.dart"
+            "lib/utils/platform_utils.dart"
+            "lib/utils/theme_utils.dart"
+            "lib/pages/main/view.dart"
+            "lib/pages/video/reply/widgets/reply_item_grpc.dart"
+            "lib/pages/common/reply/reply_footer_mixin.dart"
+            "lib/plugin/pl_player/controller.dart"
+            "lib/plugin/pl_player/view/view.dart"
+          )
+          STREAM_HOOKS=(
+            "lib/common/constants.dart"
+            "lib/http/api.dart"
+            "lib/http/video.dart"
+            "lib/utils/video_utils.dart"
+          )
+
+          TOUCHED_HARMONY=()
+          for f in "${HARMONY_HOOKS[@]}"; do
+            if grep -Fxq "$f" /tmp/upstream_changed.txt; then
+              TOUCHED_HARMONY+=("$f")
+            fi
+          done
+
+          TOUCHED_STREAM=()
+          for f in "${STREAM_HOOKS[@]}"; do
+            if grep -Fxq "$f" /tmp/upstream_changed.txt; then
+              TOUCHED_STREAM+=("$f")
+            fi
+          done
+
+          TOUCHED_PUBSPEC="false"
+          if grep -Fxq "pubspec.yaml" /tmp/upstream_changed.txt; then
+            TOUCHED_PUBSPEC="true"
+          fi
+
+          ALL_TOUCHED_HOOKS=("${TOUCHED_HARMONY[@]}" "${TOUCHED_STREAM[@]}")
+          TOUCHED_HOOKS_CSV=$(IFS=','; echo "${ALL_TOUCHED_HOOKS[*]:-}")
+          echo "touched_hooks=$TOUCHED_HOOKS_CSV" >> "$GITHUB_OUTPUT"
+          echo "touched_pubspec=$TOUCHED_PUBSPEC" >> "$GITHUB_OUTPUT"
+
+          # Snapshot protected HarmonyOS & custom paths present on origin/main
+          PROTECTED_PATHS=()
+          for p in lib/harmony ohos ohos_plugins lib/bili_stream .github/workflows/sync-upstream.yml .github/workflows/sync-and-build.yml docs/HARMONY_ARCHITECTURE.md; do
+            if git cat-file -e "origin/main:$p" 2>/dev/null; then
+              PROTECTED_PATHS+=("$p")
+            fi
+          done
+          while IFS= read -r tool_file; do
+            [ -n "$tool_file" ] && PROTECTED_PATHS+=("$tool_file")
+          done < <(git ls-tree -r --name-only origin/main -- 'tool/ohos_*' 2>/dev/null || true)
+
+          # Write reusable sync metadata report for verify_and_pr
+          mkdir -p /tmp/sync-meta
+          {
+            echo "## Upstream Sync Summary"
+            echo ""
+            echo "- **Upstream**: \`bggRGjQaUbCoE/PiliPlus@main\` (\`$UPSTREAM_SHA\`, **${COMMIT_COUNT}** new commits since \`$(git rev-parse --short "$MERGE_BASE")\`, base \`$BASE_SHA\`)"
+            echo "- **Branch**: \`$SYNC_BRANCH\`"
+            echo ""
+            echo "### Thin-Hook & Manifest Impact"
+            if [ "${#TOUCHED_HARMONY[@]}" -eq 0 ]; then
+              echo "- HarmonyOS thin-hook files (\`<10\` upstream files): **0 touched**"
+            else
+              echo "- HarmonyOS thin-hook files touched (${#TOUCHED_HARMONY[@]}):"
+              for f in "${TOUCHED_HARMONY[@]}"; do
+                echo "  - \`$f\`"
+              done
+            fi
+            if [ "${#TOUCHED_STREAM[@]}" -eq 0 ]; then
+              echo "- Stream-engine hook files: **0 touched**"
+            else
+              echo "- Stream-engine hook files touched (${#TOUCHED_STREAM[@]}):"
+              for f in "${TOUCHED_STREAM[@]}"; do
+                echo "  - \`$f\`"
+              done
+            fi
+            if [ "$TOUCHED_PUBSPEC" = "true" ]; then
+              echo "- \`pubspec.yaml\`: **modified upstream** (verify \`tool/ohos_pubspec.dart\` plugin overrides if dependencies changed)"
+            else
+              echo "- \`pubspec.yaml\`: untouched"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>Upstream commits (up to 50 of ${COMMIT_COUNT})</summary>"
+            echo ""
+            echo '```text'
+            cat /tmp/upstream_commits.txt
+            echo '```'
+            echo "</details>"
+          } > /tmp/sync-meta/report.md
+
+          # Attempt clean merge on sync/upstream-YYYYMMDD created from origin/main
+          git checkout -B "$SYNC_BRANCH" origin/main
+
+          set +e
+          git merge --no-edit --no-ff "upstream/$UPSTREAM_BRANCH" -m "chore(sync): merge upstream PiliPlus ($UPSTREAM_SHA)"
+          MERGE_EXIT=$?
+          set -e
+
+          if [ "$MERGE_EXIT" -eq 0 ]; then
+            # Integrity guard: ensure protected HarmonyOS / stream / CI paths were never clobbered
+            MISSING_PROTECTED=()
+            for p in "${PROTECTED_PATHS[@]}"; do
+              if [ ! -e "$p" ]; then
+                MISSING_PROTECTED+=("$p")
+              fi
+            done
+            if [ "${#MISSING_PROTECTED[@]}" -gt 0 ]; then
+              echo "::error::Merge unexpectedly removed protected paths: ${MISSING_PROTECTED[*]}"
+              exit 1
+            fi
+
+            if ! git push --force-with-lease origin "HEAD:refs/heads/$SYNC_BRANCH"; then
+              gh issue create \
+                --title "[Upstream Sync] Failed to push $SYNC_BRANCH ($UPSTREAM_SHA)" \
+                --body "Clean merge of \`bggRGjQaUbCoE/PiliPlus@$UPSTREAM_SHA\` succeeded, but pushing \`$SYNC_BRANCH\` was rejected (commonly because upstream modified \`.github/workflows/*\` and \`SYNC_PAT\` with \`workflow\` scope is not configured). Configure \`SYNC_PAT\` or sync locally." || true
+              exit 1
+            fi
+
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+            echo "merge_status=clean" >> "$GITHUB_OUTPUT"
+            echo "synced_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            echo "should_force_build=false" >> "$GITHUB_OUTPUT"
+            cat /tmp/sync-meta/report.md >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Merge conflict path: collect exact conflicting files (excluding isolated HarmonyOS dirs)
+          git diff --name-only --diff-filter=U > /tmp/all_conflicts.txt || true
+          grep -Ev '^(lib/harmony/|ohos/|ohos_plugins/|tool/ohos_)' /tmp/all_conflicts.txt > /tmp/conflicts.txt || true
+          git merge --abort || true
+
+          {
+            cat /tmp/sync-meta/report.md
+            echo ""
+            echo "## Merge Conflicts Detected"
+            echo ""
+            echo "Isolated HarmonyOS paths (\`lib/harmony/\`, \`ohos/\`, \`ohos_plugins/\`, \`tool/ohos_*\`) are conflict-free by architecture."
+            echo ""
+            echo "### Conflicting files"
+            if [ -s /tmp/conflicts.txt ]; then
+              while IFS= read -r cf; do
+                TAG=""
+                for h in "${HARMONY_HOOKS[@]}"; do
+                  [ "$cf" = "$h" ] && TAG=" _(HarmonyOS thin-hook)_"
+                done
+                for s in "${STREAM_HOOKS[@]}"; do
+                  [ "$cf" = "$s" ] && TAG=" _(Stream hook)_"
+                done
+                echo "- \`$cf\`${TAG}"
+              done < /tmp/conflicts.txt
+            else
+              echo "- _(Check git merge output; conflict list empty)_"
+            fi
+            echo ""
+            echo "### Quick Local Resolution (~2 minutes)"
+            echo '```bash'
+            echo "git fetch origin"
+            echo "git fetch upstream"
+            echo "git checkout -B ${SYNC_BRANCH} origin/main"
+            echo "git merge upstream/${UPSTREAM_BRANCH}"
+            echo "# Resolve the files listed above, then:"
+            echo "git commit"
+            echo "git push --force-with-lease origin ${SYNC_BRANCH}"
+            echo '```'
+          } > /tmp/conflict_body.md
+
+          cat /tmp/conflict_body.md >> "$GITHUB_STEP_SUMMARY"
+
+          # Push upstream/main to the sync branch so GitHub can render a real Draft PR with conflict diff
+          gh label create "upstream-sync" --color "0E8A16" --description "Automated upstream PiliPlus sync" 2>/dev/null || true
+          gh label create "merge-conflict" --color "D93F0B" --description "Needs manual conflict resolution" 2>/dev/null || true
+
+          PR_CREATED="false"
+          if git push --force-with-lease origin "upstream/${UPSTREAM_BRANCH}:refs/heads/${SYNC_BRANCH}"; then
+            EXISTING_PR=$(gh pr list --base main --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url' || true)
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" \
+                --title "chore(sync): [CONFLICT] Sync upstream PiliPlus ${SYNC_DATE} (${UPSTREAM_SHA})" \
+                --body-file /tmp/conflict_body.md \
+                --add-label "upstream-sync,merge-conflict" && PR_CREATED="true" || true
+            else
+              gh pr create \
+                --draft \
+                --base main \
+                --head "$SYNC_BRANCH" \
+                --title "chore(sync): [CONFLICT] Sync upstream PiliPlus ${SYNC_DATE} (${UPSTREAM_SHA})" \
+                --body-file /tmp/conflict_body.md \
+                --label "upstream-sync,merge-conflict" && PR_CREATED="true" || true
+            fi
+          fi
+
+          if [ "$PR_CREATED" != "true" ]; then
+            gh issue create \
+              --title "[Upstream Sync Conflict] PiliPlus ${SYNC_DATE} (${UPSTREAM_SHA})" \
+              --body-file /tmp/conflict_body.md \
+              --label "upstream-sync,merge-conflict" || true
+          fi
+
+          echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          echo "merge_status=conflict" >> "$GITHUB_OUTPUT"
+          echo "synced_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "should_force_build=false" >> "$GITHUB_OUTPUT"
+          echo "::error::Upstream merge hit conflicts. See Draft PR/Issue for the exact file list."
+          exit 1
+
+      - name: Upload sync metadata
+        if: steps.sync.outputs.merge_status == 'clean'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sync-meta
+          path: /tmp/sync-meta/report.md
+          retention-days: 1
+
+  verify_and_pr:
+    name: Analyze HarmonyOS + Stream & Open PR
+    needs: prepare_sync
+    if: needs.prepare_sync.outputs.merge_status == 'clean'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      merged: ${{ steps.pr.outputs.merged }}
+      pr_url: ${{ steps.pr.outputs.pr_url }}
+      main_sha: ${{ steps.pr.outputs.main_sha }}
+
+    steps:
+      - name: Checkout sync branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare_sync.outputs.sync_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+
+      - name: Download sync metadata
+        uses: actions/download-artifact@v7
+        with:
+          name: sync-meta
+          path: /tmp/sync-meta
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
+
+      - name: Apply upstream Android patches (required for full analyze)
+        shell: pwsh
+        run: lib/scripts/patch.ps1 android
+
+      - name: Verify flutter analyze & unit tests
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get
+
+          ANALYZE_OK="true"
+          TEST_OK="true"
+
+          # 1. Verify full lib/ (including lib/harmony/ against latest upstream lib/) has 0 compile errors
+          set +e
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib > /tmp/analyze_lib.log 2>&1
+          LIB_RC=$?
+          set -e
+          if [ "$LIB_RC" -ne 0 ]; then
+            ANALYZE_OK="false"
+          fi
+
+          # 2. Verify HarmonyOS module strictly for warnings & errors (allows Dart 3.12 compat style infos)
+          HARMONY_RC=0
+          if [ -d "lib/harmony" ]; then
+            set +e
+            flutter analyze --no-fatal-infos lib/harmony > /tmp/analyze_harmony.log 2>&1
+            HARMONY_RC=$?
+            set -e
+            if [ "$HARMONY_RC" -ne 0 ]; then
+              ANALYZE_OK="false"
+            fi
+          else
+            echo "lib/harmony not present yet (skipped)." > /tmp/analyze_harmony.log
+          fi
+
+          # 3. Verify custom stream engine & hooks (preserving original sync-and-build checks)
+          set +e
+          flutter analyze --no-fatal-infos lib/bili_stream lib/http/video.dart lib/utils/video_utils.dart lib/plugin/pl_player/controller.dart > /tmp/analyze_stream.log 2>&1
+          STREAM_RC=$?
+          set -e
+          if [ "$STREAM_RC" -ne 0 ]; then
+            ANALYZE_OK="false"
+          fi
+
+          # 4. Run unit tests
+          TEST_TARGETS=()
+          [ -f "test/bili_stream_test.dart" ] && TEST_TARGETS+=("test/bili_stream_test.dart")
+          while IFS= read -r ht; do
+            [ -n "$ht" ] && TEST_TARGETS+=("$ht")
+          done < <(find test -maxdepth 3 -name 'harmony*_test.dart' 2>/dev/null || true)
+
+          if [ "${#TEST_TARGETS[@]}" -gt 0 ]; then
+            set +e
+            flutter test "${TEST_TARGETS[@]}" > /tmp/flutter_test.log 2>&1
+            TEST_RC=$?
+            set -e
+            if [ "$TEST_RC" -ne 0 ]; then
+              TEST_OK="false"
+            fi
+          else
+            echo "No unit test targets found." > /tmp/flutter_test.log
+          fi
+
+          echo "analyze_ok=$ANALYZE_OK" >> "$GITHUB_OUTPUT"
+          echo "test_ok=$TEST_OK" >> "$GITHUB_OUTPUT"
+          echo "lib_rc=$LIB_RC" >> "$GITHUB_OUTPUT"
+          echo "harmony_rc=$HARMONY_RC" >> "$GITHUB_OUTPUT"
+          echo "stream_rc=$STREAM_RC" >> "$GITHUB_OUTPUT"
+
+      - name: Open PR (and optionally auto-merge)
+        id: pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: ${{ needs.prepare_sync.outputs.sync_branch }}
+          UPSTREAM_SHA: ${{ needs.prepare_sync.outputs.upstream_sha }}
+          ANALYZE_OK: ${{ steps.verify.outputs.analyze_ok }}
+          TEST_OK: ${{ steps.verify.outputs.test_ok }}
+          AUTO_MERGE: ${{ (github.event_name == 'schedule' || inputs.auto_merge == true) && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+
+          SYNC_DATE=$(date -u +%Y%m%d)
+          CHECKS_PASSED="false"
+          if [ "$ANALYZE_OK" = "true" ] && [ "$TEST_OK" = "true" ]; then
+            CHECKS_PASSED="true"
+          fi
+
+          {
+            cat /tmp/sync-meta/report.md
+            echo ""
+            echo "### Verification Checks"
+            echo "- \`flutter analyze\` (\`lib/\`, \`lib/harmony/\`, \`lib/bili_stream/\`): **$([ "$ANALYZE_OK" = "true" ] && echo "PASSED" || echo "FAILED")**"
+            echo "- \`flutter test\` (\`test/bili_stream_test.dart\` + \`test/harmony*_test.dart\`): **$([ "$TEST_OK" = "true" ] && echo "PASSED" || echo "FAILED")**"
+            echo "- Protected paths (\`lib/harmony/\`, \`ohos/\`, \`ohos_plugins/\`, \`tool/ohos_*\`, \`lib/bili_stream/\`): **intact**"
+            if [ "$ANALYZE_OK" != "true" ]; then
+              echo ""
+              echo "<details><summary>Analyzer errors</summary>"
+              echo ""
+              echo '```text'
+              tail -n 80 /tmp/analyze_lib.log /tmp/analyze_harmony.log /tmp/analyze_stream.log
+              echo '```'
+              echo "</details>"
+            fi
+            if [ "$TEST_OK" != "true" ]; then
+              echo ""
+              echo "<details><summary>Test failure output</summary>"
+              echo ""
+              echo '```text'
+              tail -n 80 /tmp/flutter_test.log
+              echo '```'
+              echo "</details>"
+            fi
+          } > /tmp/pr_body.md
+
+          cat /tmp/pr_body.md >> "$GITHUB_STEP_SUMMARY"
+
+          gh label create "upstream-sync" --color "0E8A16" --description "Automated upstream PiliPlus sync" 2>/dev/null || true
+          gh label create "auto-merge" --color "1D76DB" --description "Eligible for automated merge when checks pass" 2>/dev/null || true
+
+          LABELS="upstream-sync"
+          if [ "$AUTO_MERGE" = "true" ] && [ "$CHECKS_PASSED" = "true" ]; then
+            LABELS="upstream-sync,auto-merge"
+          fi
+
+          PR_TITLE="chore(sync): Sync upstream PiliPlus ${SYNC_DATE} (${UPSTREAM_SHA})"
+          if [ "$CHECKS_PASSED" != "true" ]; then
+            PR_TITLE="chore(sync): [CHECK FAILED] Sync upstream PiliPlus ${SYNC_DATE} (${UPSTREAM_SHA})"
+          fi
+
+          EXISTING_PR=$(gh pr list --base main --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url' || true)
+          PR_URL=""
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file /tmp/pr_body.md --add-label "$LABELS" || true
+            PR_URL="$EXISTING_PR"
+          else
+            CREATE_ARGS=(--base main --head "$SYNC_BRANCH" --title "$PR_TITLE" --body-file /tmp/pr_body.md --label "$LABELS")
+            if [ "$CHECKS_PASSED" != "true" ]; then
+              CREATE_ARGS+=(--draft)
+            fi
+            PR_URL=$(gh pr create "${CREATE_ARGS[@]}" || true)
+          fi
+
+          if [ -z "$PR_URL" ]; then
+            gh issue create --title "[Upstream Sync] PR creation fallback (${UPSTREAM_SHA})" --body-file /tmp/pr_body.md --label "upstream-sync" || true
+          fi
+
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+          MERGED="false"
+          if [ "$CHECKS_PASSED" = "true" ] && [ "$AUTO_MERGE" = "true" ] && [ -n "$PR_URL" ]; then
+            if gh pr merge "$PR_URL" --merge --delete-branch; then
+              MERGED="true"
+            else
+              gh pr merge "$PR_URL" --merge --auto --delete-branch || true
+              STATE=$(gh pr view "$PR_URL" --json state --jq .state || true)
+              [ "$STATE" = "MERGED" ] && MERGED="true"
+            fi
+          fi
+
+          MAIN_SHA=$(git ls-remote origin refs/heads/main | awk '{print substr($1, 1, 9)}')
+          echo "merged=$MERGED" >> "$GITHUB_OUTPUT"
+          echo "main_sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ "$CHECKS_PASSED" != "true" ]; then
+            echo "::error::Upstream merge was clean, but flutter analyze or tests failed. See Draft PR: $PR_URL"
+            exit 1
+          fi
+
+  build_android:
+    name: Build & Release Android APK
+    needs: [prepare_sync, verify_and_pr]
+    if: >-
+      always() && !cancelled() && needs.prepare_sync.result == 'success' && (
+        (needs.prepare_sync.outputs.merge_status == 'up_to_date' && needs.prepare_sync.outputs.should_force_build == 'true') ||
+        (needs.verify_and_pr.result == 'success' && needs.prepare_sync.outputs.merge_status == 'clean' && needs.verify_and_pr.outputs.merged == 'true')
+      )
+    uses: ./.github/workflows/sync-and-build.yml
+    secrets: inherit
+    with:
+      build_ref: main
+      upstream_sha: ${{ needs.prepare_sync.outputs.upstream_sha }}
+      synced_sha: ${{ needs.verify_and_pr.outputs.main_sha || needs.prepare_sync.outputs.synced_sha }}
+      publish_release: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release == true }}

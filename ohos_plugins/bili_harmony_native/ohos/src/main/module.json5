@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "bili_harmony_native",
+    "type": "har",
+    "deviceTypes": [
+      "default",
+      "phone",
+      "tablet"
+    ]
+  }
+}

@@ -2,7 +2,10 @@ import 'dart:io' show Platform;
 
 abstract final class PlatformUtils {
   @pragma("vm:platform-const")
-  static final bool isMobile = Platform.isAndroid || Platform.isIOS;
+  static final bool isOhos = Platform.operatingSystem == 'ohos';
+
+  @pragma("vm:platform-const")
+  static final bool isMobile = Platform.isAndroid || Platform.isIOS || isOhos;
 
   @pragma("vm:platform-const")
   static final bool isDesktop =

@@ -1,0 +1,13 @@
+{
+  "modelVersion": "5.1.0",
+  "name": "piliplus_ohos",
+  "version": "2.2.2",
+  "description": "PiliPlus HarmonyOS (OHOS) Flutter host",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.6"
+  }
+}

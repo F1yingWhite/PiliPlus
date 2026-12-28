@@ -1,0 +1,6 @@
+{
+  "name": "libbiliavmux.so",
+  "version": "1.0.0",
+  "description": "Local system AVC/AAC-LC MP4 muxing and verification",
+  "types": "./index.d.ts"
+}

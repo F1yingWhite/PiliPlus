@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "PiliPlus HarmonyOS Flutter Entry Module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "PiliPlus HarmonyOS Main Entry Ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "PiliPlus"
+    },
+    {
+      "name": "card_follow_updates_display",
+      "value": "Following Updates"
+    },
+    {
+      "name": "card_follow_updates_desc",
+      "value": "Recent videos from creators you follow"
+    }
+  ]
+}
