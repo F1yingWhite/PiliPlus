@@ -503,8 +503,9 @@ class HarmonyReplyThreadStickyHeaderDelegate
   Widget build(
     BuildContext context,
     double shrinkOffset,
-    bool overlapsContent,
-  ) {
+    bool overlapsContent, {
+    double? childExtent,
+  }) {
     return SizedBox(height: bar.preferredHeight, child: bar);
   }
 

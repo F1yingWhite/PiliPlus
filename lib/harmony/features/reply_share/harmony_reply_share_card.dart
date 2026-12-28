@@ -137,7 +137,7 @@ class HarmonyReplyShareCard extends StatelessWidget {
                       width: 50.0,
                       height: 50.0,
                       fit: BoxFit.cover,
-                      errorWidget: (_, _, _) => Image.asset(
+                      errorBuilder: (_, _, _) => Image.asset(
                         Assets.avatarPlaceHolder,
                         width: 50.0,
                         height: 50.0,
@@ -253,7 +253,7 @@ class HarmonyReplyShareCard extends StatelessWidget {
                 width: emoteSize,
                 height: emoteSize,
                 fit: BoxFit.contain,
-                errorWidget: (_, _, _) => Text(
+                errorBuilder: (_, _, _) => Text(
                   part.imageLabel.isNotEmpty ? part.imageLabel : '[表情]',
                   style: baseStyle,
                 ),
@@ -308,7 +308,7 @@ class HarmonyReplyShareCard extends StatelessWidget {
                   width: pictureSize,
                   height: pictureSize,
                   fit: BoxFit.contain,
-                  errorWidget: (_, _, _) => Icon(
+                  errorBuilder: (_, _, _) => Icon(
                     Icons.broken_image_outlined,
                     size: 24.0,
                     color: palette.mutedText,
@@ -383,7 +383,7 @@ class HarmonyReplyShareCard extends StatelessWidget {
                 width: 104.0,
                 height: 66.0,
                 fit: BoxFit.cover,
-                errorWidget: (_, _, _) => ColoredBox(
+                errorBuilder: (_, _, _) => ColoredBox(
                   color: palette.attachmentSlotBg,
                   child: Icon(
                     Icons.play_circle_outline_rounded,

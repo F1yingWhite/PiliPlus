@@ -312,15 +312,15 @@ class _HarmonyDockTabItem extends StatelessWidget {
                       ),
                     ),
                     if (item.badgeCount > 0)
-                      Positioned(
+                      const Positioned(
                         right: -6.0,
                         top: -3.0,
                         child: DecoratedBox(
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: HarmonyColorUtil.danger,
                             shape: BoxShape.circle,
                           ),
-                          child: const SizedBox(width: 7.0, height: 7.0),
+                          child: SizedBox(width: 7.0, height: 7.0),
                         ),
                       ),
                   ],

@@ -109,7 +109,9 @@ class HarmonyReplyThreadGuidesPainter extends CustomPainter {
     if (size.height <= 0.0 || size.width <= 0.0) return;
 
     final effectiveDepth = HarmonyReplyThreadGuideTokens.visualDepth(treeDepth);
-    final anchorY = branchAnchorY.clamp(12.0, math.max(12.0, size.height - 10));
+    final double anchorY = branchAnchorY
+        .clamp(12.0, math.max(12.0, size.height - 10.0))
+        .toDouble();
     final railPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = HarmonyReplyThreadGuideTokens.railStrokeWidth

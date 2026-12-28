@@ -274,7 +274,7 @@ abstract final class HarmonyTheme {
         iconColor: textSecondary,
         textColor: textPrimary,
       ),
-      pageTransitionsTheme: PageTransitionsTheme(
+      pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
           TargetPlatform.android: sinkBuilder,
           TargetPlatform.iOS: sinkBuilder,
