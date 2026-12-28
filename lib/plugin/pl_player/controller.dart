@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
+import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -886,7 +887,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       player.setProperty('force-window', 'no');
     }
 
-    player.setMediaHeader(userAgent: BrowserUa.pc, referer: HttpString.baseUrl);
+    player.setMediaHeader(
+      userAgent: BrowserUa.pc,
+      headers: const {'Referer': HttpString.baseUrl},
+    );
 
     _startListeners(player);
 
@@ -953,6 +957,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     assert(!isLive || seekTo == null);
+    BiliStreamEngine.applyMediaHeaders(player, dataSource);
     await player.open(
       Media(
         video,
@@ -1152,11 +1157,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               //   debugPrint("_buffered.value: ${_buffered.value}");
               // }
               if (isBuffering.value && buffered.value == 0) {
-                SmartDialog.showToast(
-                  '视频链接打开失败，重试中',
-                  displayTime: const Duration(milliseconds: 500),
+                BiliStreamEngine.failoverAndRefresh(
+                  _videoPlayerController,
+                  dataSource,
+                  event,
+                  fallbackRefresh: refreshPlayer,
+                  isLive: isLive,
                 );
-                refreshPlayer();
               }
             }),
           );

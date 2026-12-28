@@ -1,0 +1,179 @@
+name: Sync Upstream & Build Android APK
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC (10:00 Asia/Shanghai)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force build APK even if upstream has no new commits"
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        description: "Publish APK to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: sync-and-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Upstream PiliPlus
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      should_build: ${{ steps.sync_upstream.outputs.should_build }}
+      upstream_sha: ${{ steps.sync_upstream.outputs.upstream_sha }}
+      synced_sha: ${{ steps.sync_upstream.outputs.synced_sha }}
+
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+
+      - name: Rebase fork commits onto upstream/main
+        id: sync_upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git || \
+            git remote set-url upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git
+          git fetch upstream main --tags
+
+          UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with upstream/main ($UPSTREAM_SHA)."
+            echo "synced_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            if [ "$FORCE_BUILD" = "true" ]; then
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          echo "New upstream commits detected (upstream/main=$UPSTREAM_SHA). Rebasing..."
+          if ! git rebase upstream/main; then
+            git rebase --abort || true
+            gh issue create \
+              --title "[Auto-Sync] Rebase conflict with upstream $UPSTREAM_SHA" \
+              --body "Automatic rebase onto \`bggRGjQaUbCoE/PiliPlus@main\` (\`$UPSTREAM_SHA\`) hit a merge conflict. Please resolve locally with \`git fetch upstream && git rebase upstream/main && git push --force-with-lease\`." || true
+            exit 1
+          fi
+
+          if ! git push --force-with-lease origin HEAD:main; then
+            gh issue create \
+              --title "[Auto-Sync] Failed to push rebased main ($UPSTREAM_SHA)" \
+              --body "Rebase onto \`$UPSTREAM_SHA\` succeeded, but \`git push\` was rejected (often because upstream modified \`.github/workflows/*\` and \`SYNC_PAT\` with \`workflow\` scope is not configured). Either push locally or add a \`SYNC_PAT\` secret." || true
+            exit 1
+          fi
+
+          echo "synced_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
+  build_android:
+    name: Build & Release Android APK
+    needs: sync
+    if: needs.sync.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout synced main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+          cache-dependency-path: |
+            android/*.gradle*
+            android/**/gradle-wrapper.properties
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - name: Apply upstream Android patches
+        shell: pwsh
+        run: lib/scripts/patch.ps1 android
+
+      - name: Get dependencies & verify custom stream module
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
+          flutter pub get
+          flutter analyze lib/bili_stream lib/http/video.dart lib/utils/video_utils.dart lib/plugin/pl_player/controller.dart
+          flutter test test/bili_stream_test.dart
+
+      - name: Configure Android signing keystore (optional)
+        run: |
+          if [ -n "${{ secrets.SIGN_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.SIGN_KEYSTORE_BASE64 }}" | base64 --decode > android/app/key.jks
+            echo "storeFile=key.jks" > android/key.properties
+            echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> android/key.properties
+            echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> android/key.properties
+            echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> android/key.properties
+          fi
+
+      - name: Extract version metadata
+        shell: pwsh
+        run: lib/scripts/build.ps1 android
+
+      - name: Build Android Release APKs
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=pili_release.json --no-pub
+
+      - name: Rename APKs
+        shell: bash
+        run: |
+          for file in build/app/outputs/flutter-apk/app-*-release.apk; do
+            abi=$(echo "$file" | sed -E 's|.*app-(.*)-release\.apk|\1|')
+            mv "$file" "PiliPlus_Stream_${{ env.version }}_${abi}.apk"
+          done
+          ls -lh PiliPlus_Stream_*.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish_release == true
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: stream-${{ needs.sync.outputs.upstream_sha }}-${{ needs.sync.outputs.synced_sha }}
+          name: PiliPlus Stream (${{ env.version }})
+          body: |
+            自动同步上游 `bggRGjQaUbCoE/PiliPlus@${{ needs.sync.outputs.upstream_sha }}` 并集成：
+            - App gRPC `PlayViewUnite` 优先取流（失败自动回退 Web WBI）
+            - 动态 CDN 加速与 PCDN/MCDN 拦截改写
+            - 播放链路报错自动冷却坏节点并切换备用 UPOS 镜像
+          files: PiliPlus_Stream_*.apk
+          make_latest: true
+
+      - name: Upload arm64-v8a artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Android_arm64-v8a
+          path: PiliPlus_Stream_*_arm64-v8a.apk
