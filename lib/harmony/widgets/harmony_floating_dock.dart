@@ -1,9 +1,9 @@
 import 'dart:async' show Timer;
-import 'dart:ui' show ImageFilter;
 
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/harmony/motion/harmony_motion.dart';
 import 'package:PiliPlus/harmony/theme/harmony_tokens.dart';
+import 'package:PiliPlus/harmony/widgets/harmony_native_glass_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Navigation item model for [HarmonyFloatingDock].
@@ -136,35 +136,29 @@ class _HarmonyFloatingDockState extends State<HarmonyFloatingDock> {
 
                 Widget capsule;
                 if (glassOn) {
-                  capsule = ClipRRect(
-                    borderRadius: pillRadius,
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: HarmonySurfaceTokens.dockBlurSigma,
-                        sigmaY: HarmonySurfaceTokens.dockBlurSigma,
-                      ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: HarmonySurfaceTokens.glassBg(
-                            isDark,
-                          ).withValues(alpha: isDark ? 0.72 : 0.78),
-                          borderRadius: pillRadius,
-                          border: Border.all(color: borderColor, width: 0.75),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors:
-                                HarmonySurfaceTokens.glassTopHighlightColors(
-                                  isDark,
-                                  isDock: true,
-                                ),
-                            stops: HarmonySurfaceTokens.glassTopHighlightStops,
-                          ),
+                  if (HarmonyNativeHdsGlassBackdrop.isSupported) {
+                    capsule = Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        HarmonyNativeHdsGlassBackdrop(
+                          height: barHeight,
+                          width: barWidth,
+                          isDark: isDark,
+                          clearSurface: true,
+                          isDock: true,
                         ),
-                        child: rowContent,
-                      ),
-                    ),
-                  );
+                        rowContent,
+                      ],
+                    );
+                  } else {
+                    capsule = HarmonyFlutterGlassBackdrop(
+                      borderRadius: barHeight / 2.0,
+                      isDark: isDark,
+                      clearSurface: true,
+                      isDock: true,
+                      child: rowContent,
+                    );
+                  }
                 } else {
                   capsule = DecoratedBox(
                     decoration: BoxDecoration(
@@ -177,11 +171,9 @@ class _HarmonyFloatingDockState extends State<HarmonyFloatingDock> {
                 }
 
                 return Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: pillRadius,
-                      boxShadow: HarmonySurfaceTokens.floatingShadow(isDark),
-                    ),
+                  child: HarmonyOuterGlassShadow(
+                    borderRadius: barHeight / 2.0,
+                    shadows: HarmonySurfaceTokens.floatingShadow(isDark),
                     child: SizedBox(
                       width: barWidth,
                       height: barHeight,

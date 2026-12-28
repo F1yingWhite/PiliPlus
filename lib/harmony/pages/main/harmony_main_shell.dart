@@ -1,3 +1,4 @@
+import 'dart:async' show StreamSubscription;
 import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -5,6 +6,7 @@ import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart'
     show routeObserver;
 import 'package:PiliPlus/harmony/adapters/harmony_home_adapter.dart';
+import 'package:PiliPlus/harmony/harmony_native_chrome.dart';
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/harmony/motion/harmony_motion.dart';
 import 'package:PiliPlus/harmony/pages/home/harmony_home_page.dart';
@@ -68,7 +70,12 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
   GetPageRoute<dynamic>? _subscribedRoute;
   Animation<double>? _secondaryAnimation;
   bool _trackSecondarySink = false;
+  bool _pushedNext = false;
+  bool _modalRouteCurrent = true;
+  bool _depsReady = false;
   DateTime? _lastBackPressedAt;
+  final List<StreamSubscription<dynamic>> _rxSubscriptions =
+      <StreamSubscription<dynamic>>[];
 
   ValueListenable<double> get _sinkListenable =>
       widget.sinkProgress ?? HarmonySinkProgress.instance;
@@ -88,6 +95,83 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
     if (!Platform.isMacOS) {
       PiliScheme.init();
     }
+    _attachNativeChromeListeners();
+  }
+
+  void _attachNativeChromeListeners() {
+    HarmonyNativeChrome.instance.bindShellCallbacks(
+      onDockTap: _adapter.selectTab,
+      onAvatarTap: _adapter.toMinePage,
+      onMessageTap: _adapter.openMessages,
+      onSearchTap: _adapter.openSearch,
+    );
+    HarmonyNativeChrome.instance.enabled.addListener(_syncNativeChrome);
+    HarmonyPlatform.glassEnabled.addListener(_syncNativeChrome);
+    HarmonyHandedness.isLeftHanded.addListener(_syncNativeChrome);
+    _sinkListenable.addListener(_syncNativeChrome);
+
+    void watch(RxInterface<dynamic>? rx) {
+      if (rx != null) {
+        _rxSubscriptions.add(rx.listen((_) => _syncNativeChrome()));
+      }
+    }
+
+    watch(_adapter.selectedIndex);
+    watch(_adapter.isLogin);
+    watch(_adapter.userFace);
+    watch(_adapter.isAnonymous);
+    watch(_adapter.msgUnReadCount);
+    watch(_adapter.dynCount);
+    watch(_adapter.barOffset);
+    watch(_adapter.showBottomBar);
+  }
+
+  void _syncNativeChrome({bool immediate = false}) {
+    if (!mounted ||
+        !_depsReady ||
+        !HarmonyNativeChrome.instance.enabled.value) {
+      return;
+    }
+    final useBottomNav = _adapter.useBottomNav;
+    final showDock = useBottomNav && _adapter.navigationBars.length > 1;
+    double dockHideFraction = 0.0;
+    if (_adapter.hideBottomBar) {
+      if (_adapter.barOffset != null) {
+        dockHideFraction = _adapter.syncDockHideFraction;
+      } else if (_adapter.showBottomBar != null) {
+        dockHideFraction = _adapter.showBottomBar!.value ? 0.0 : 1.0;
+      }
+    }
+    final dockItems = _adapter.navigationBars
+        .map(
+          (NavigationBarType type) => HarmonyNativeDockItem(
+            key: type.name,
+            label: type.label,
+            badgeCount: _adapter.badgeCountForNav(type),
+          ),
+        )
+        .toList(growable: false);
+    HarmonyNativeChrome.instance.updateShellState(
+      routeCurrent: _modalRouteCurrent && !_pushedNext,
+      activeShellTab: _adapter.selectedIndex.value,
+      activeNavKey: _adapter.currentNav?.name ?? 'home',
+      showDock: showDock,
+      dockHideFraction: dockHideFraction,
+      sinkProgress: _sinkListenable.value,
+      isDark: _colorScheme.brightness.isDark,
+      accentColor: _colorScheme.primary,
+      glassEnabled: HarmonyPlatform.glassEnabled.value,
+      reduceMotion: HarmonyMotionTokens.isReduced(context),
+      isLeftHanded: HarmonyHandedness.isLeftHanded.value,
+      avatarUrl: _adapter.userFace.value,
+      isLogin: _adapter.isLogin.value,
+      isAnonymous: _adapter.isAnonymous.value,
+      unreadCount: _adapter.unreadMessageCount,
+      dockItems: dockItems,
+      statusBarInset: _padding.top,
+      bottomInset: _padding.bottom,
+      immediate: immediate,
+    );
   }
 
   @override
@@ -95,6 +179,7 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
     super.didChangeDependencies();
     _padding = MediaQuery.viewPaddingOf(context);
     _colorScheme = ColorScheme.of(context);
+    _depsReady = true;
     final brightness = _colorScheme.brightness;
     NetworkImgLayer.reduce =
         NetworkImgLayer.reduceLuxColor != null && brightness.isDark;
@@ -110,6 +195,10 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
       _adapter.isPortrait = MediaQuery.isPortraitOf(context);
     }
     _attachRouteObservers();
+    final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final hidNow = _modalRouteCurrent && !routeCurrent;
+    _modalRouteCurrent = routeCurrent;
+    _syncNativeChrome(immediate: hidNow);
   }
 
   void _attachRouteObservers() {
@@ -162,20 +251,25 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
   @override
   void didPopNext() {
     addObserverMobile(this);
+    _pushedNext = false;
+    _modalRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     _adapter.onResumeOrReturn();
     if ((_secondaryAnimation?.value ?? 0.0) <= 0.001) {
       _trackSecondarySink = false;
       HarmonySinkProgress.instance.setRouteProgress(0.0);
     }
+    _syncNativeChrome(immediate: true);
     super.didPopNext();
   }
 
   @override
   void didPushNext() {
     removeObserverMobile(this);
+    _pushedNext = true;
     final pushedRoute = Get.currentRoute;
     _trackSecondarySink =
         pushedRoute == '/videoV' || pushedRoute.startsWith('/video');
+    _syncNativeChrome(immediate: true);
     super.didPushNext();
   }
 
@@ -188,6 +282,20 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
 
   @override
   void dispose() {
+    for (final sub in _rxSubscriptions) {
+      sub.cancel();
+    }
+    _rxSubscriptions.clear();
+    HarmonyNativeChrome.instance.enabled.removeListener(_syncNativeChrome);
+    HarmonyPlatform.glassEnabled.removeListener(_syncNativeChrome);
+    HarmonyHandedness.isLeftHanded.removeListener(_syncNativeChrome);
+    _sinkListenable.removeListener(_syncNativeChrome);
+    HarmonyNativeChrome.instance.unbindShellCallbacks(
+      onDockTap: _adapter.selectTab,
+      onAvatarTap: _adapter.toMinePage,
+      onMessageTap: _adapter.openMessages,
+      onSearchTap: _adapter.openSearch,
+    );
     _secondaryAnimation?.removeListener(_onSecondaryAnimationChanged);
     _secondaryAnimation = null;
     if (_subscribedRoute != null) {
@@ -304,65 +412,73 @@ class _HarmonyMainShellState extends State<HarmonyMainShell>
       return null;
     }
     return ValueListenableBuilder<bool>(
-      valueListenable: HarmonyPlatform.glassEnabled,
-      builder: (BuildContext ctx, bool glassOn, Widget? _) {
-        final dock = Obx(
-          () => HarmonyFloatingDock(
-            items: _adapter.buildDockItems(),
-            currentIndex: _adapter.selectedIndex.value,
-            onTap: _adapter.selectTab,
-            glassEnabled: glassOn,
-            sinkProgress: sinkProgress,
-          ),
-        );
-
-        if (_adapter.hideBottomBar) {
-          final barOffset = _adapter.barOffset;
-          if (barOffset != null) {
-            return Obx(() {
-              final hideFraction = _adapter.syncDockHideFraction;
-              final slideDown =
-                  hideFraction * (HarmonyLayoutTokens.dockBarHeight + 36.0);
-              return IgnorePointer(
-                ignoring: hideFraction >= 0.95,
-                child: Opacity(
-                  opacity: (1.0 - hideFraction).clamp(0.0, 1.0),
-                  child: Transform.translate(
-                    offset: Offset(0.0, slideDown),
-                    child: dock,
-                  ),
-                ),
-              );
-            });
-          }
-          final showBottomBar = _adapter.showBottomBar;
-          if (showBottomBar != null) {
-            final reduced = HarmonyMotionTokens.isReduced(ctx);
-            final duration = HarmonyMotionTokens.duration(
-              HarmonyMotionTokens.navigation,
-              reduced: reduced,
-            );
-            final curve = HarmonyMotionTokens.pressCurve(reduced: reduced);
-            return Obx(() {
-              final visible = showBottomBar.value;
-              return IgnorePointer(
-                ignoring: !visible,
-                child: AnimatedSlide(
-                  duration: duration,
-                  curve: curve,
-                  offset: Offset(0.0, visible ? 0.0 : 1.35),
-                  child: AnimatedOpacity(
-                    duration: duration,
-                    curve: curve,
-                    opacity: visible ? 1.0 : 0.0,
-                    child: dock,
-                  ),
-                ),
-              );
-            });
-          }
+      valueListenable: HarmonyNativeChrome.instance.enabled,
+      builder: (BuildContext _, bool nativeChromeOn, Widget? _) {
+        if (nativeChromeOn) {
+          return const SizedBox.shrink();
         }
-        return dock;
+        return ValueListenableBuilder<bool>(
+          valueListenable: HarmonyPlatform.glassEnabled,
+          builder: (BuildContext ctx, bool glassOn, Widget? _) {
+            final dock = Obx(
+              () => HarmonyFloatingDock(
+                items: _adapter.buildDockItems(),
+                currentIndex: _adapter.selectedIndex.value,
+                onTap: _adapter.selectTab,
+                glassEnabled: glassOn,
+                sinkProgress: sinkProgress,
+              ),
+            );
+
+            if (_adapter.hideBottomBar) {
+              final barOffset = _adapter.barOffset;
+              if (barOffset != null) {
+                return Obx(() {
+                  final hideFraction = _adapter.syncDockHideFraction;
+                  final slideDown =
+                      hideFraction * (HarmonyLayoutTokens.dockBarHeight + 36.0);
+                  return IgnorePointer(
+                    ignoring: hideFraction >= 0.95,
+                    child: Opacity(
+                      opacity: (1.0 - hideFraction).clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0.0, slideDown),
+                        child: dock,
+                      ),
+                    ),
+                  );
+                });
+              }
+              final showBottomBar = _adapter.showBottomBar;
+              if (showBottomBar != null) {
+                final reduced = HarmonyMotionTokens.isReduced(ctx);
+                final duration = HarmonyMotionTokens.duration(
+                  HarmonyMotionTokens.navigation,
+                  reduced: reduced,
+                );
+                final curve = HarmonyMotionTokens.pressCurve(reduced: reduced);
+                return Obx(() {
+                  final visible = showBottomBar.value;
+                  return IgnorePointer(
+                    ignoring: !visible,
+                    child: AnimatedSlide(
+                      duration: duration,
+                      curve: curve,
+                      offset: Offset(0.0, visible ? 0.0 : 1.35),
+                      child: AnimatedOpacity(
+                        duration: duration,
+                        curve: curve,
+                        opacity: visible ? 1.0 : 0.0,
+                        child: dock,
+                      ),
+                    ),
+                  );
+                });
+              }
+            }
+            return dock;
+          },
+        );
       },
     );
   }

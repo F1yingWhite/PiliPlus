@@ -10,6 +10,7 @@ import 'package:PiliPlus/harmony/features/reply_share/harmony_reply_share_model.
 import 'package:PiliPlus/harmony/features/reply_share/harmony_reply_share_sheet.dart';
 import 'package:PiliPlus/harmony/features/reply_tree/harmony_reply_thread_sheet.dart';
 import 'package:PiliPlus/harmony/harmony_native_bridge.dart';
+import 'package:PiliPlus/harmony/harmony_native_chrome.dart';
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/harmony/motion/harmony_motion.dart';
 import 'package:PiliPlus/harmony/pages/dynamics/harmony_dynamic_detail_page.dart';
@@ -75,6 +76,7 @@ abstract final class HarmonyOverrides {
       unawaited(
         HarmonyNativeBridge.configureWindowMaterial(fullScreenLayout: true),
       );
+      unawaited(HarmonyNativeChrome.instance.init());
     }
   }
 

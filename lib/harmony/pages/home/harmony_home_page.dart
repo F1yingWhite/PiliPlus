@@ -1,8 +1,10 @@
+import 'dart:async' show StreamSubscription;
 import 'dart:ui' show ImageFilter;
 
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/harmony/adapters/harmony_home_adapter.dart';
+import 'package:PiliPlus/harmony/harmony_native_chrome.dart';
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/harmony/motion/harmony_motion.dart';
 import 'package:PiliPlus/harmony/theme/harmony_tokens.dart';
@@ -56,6 +58,8 @@ class _HarmonyHomePageState extends CommonPageState<HarmonyHomePage>
   late final HarmonyHomeAdapter _homeAdapter;
   late final HarmonyMainAdapter _mainAdapter;
   late final HarmonyHeaderFadeController _headerFade;
+  late final ValueNotifier<double> _feedScrollOffset;
+  StreamSubscription<String>? _searchHintSub;
   int _lastTabIndex = 0;
 
   ValueListenable<double> get _sinkListenable =>
@@ -73,8 +77,48 @@ class _HarmonyHomePageState extends CommonPageState<HarmonyHomePage>
     _homeAdapter = HarmonyHomeAdapter(controller: widget.homeController);
     _mainAdapter = HarmonyMainAdapter(controller: widget.mainController);
     _headerFade = HarmonyHeaderFadeController();
+    _feedScrollOffset = ValueNotifier<double>(0.0);
     _lastTabIndex = _homeAdapter.tabController.index;
     _homeAdapter.tabController.addListener(_onTabControllerChanged);
+    _homeAdapter.tabController.animation?.addListener(_onTabAnimationTick);
+    _headerFade.addListener(_syncNativeHomeChrome);
+    HarmonyNativeChrome.instance.enabled.addListener(_syncNativeHomeChrome);
+    _searchHintSub = _homeAdapter.defaultSearch.listen(
+      (_) => _syncNativeHomeChrome(),
+    );
+    HarmonyNativeChrome.instance.bindHomeCallbacks(
+      onSearchTap: _homeAdapter.openSearch,
+      onSubTabTap: _homeAdapter.onTabTap,
+    );
+  }
+
+  void _onTabAnimationTick() {
+    if (!HarmonyNativeChrome.instance.enabled.value) return;
+    final pos =
+        _homeAdapter.tabController.animation?.value ??
+        _homeAdapter.tabController.index.toDouble();
+    HarmonyNativeChrome.instance.updateHomeState(homeTabPosition: pos);
+  }
+
+  void _syncNativeHomeChrome() {
+    if (!mounted || !HarmonyNativeChrome.instance.enabled.value) {
+      return;
+    }
+    final showHeader =
+        !_mainAdapter.useSideBar && MediaQuery.isPortraitOf(context);
+    final tabs = _homeAdapter.tabs;
+    final tabController = _homeAdapter.tabController;
+    final tabPos =
+        tabController.animation?.value ?? tabController.index.toDouble();
+    HarmonyNativeChrome.instance.updateHomeState(
+      showHeader: showHeader,
+      hasSubTabs: tabs.length > 1,
+      headerFade: showHeader ? _headerFade.value : 0.0,
+      searchHint: _homeAdapter.resolvedSearchHint,
+      homeTabs: tabs.map((HomeTabType t) => t.label).toList(growable: false),
+      homeTabIndex: tabController.index,
+      homeTabPosition: tabPos,
+    );
   }
 
   void _onTabControllerChanged() {
@@ -82,19 +126,40 @@ class _HarmonyHomePageState extends CommonPageState<HarmonyHomePage>
     if (currentIndex != _lastTabIndex) {
       _lastTabIndex = currentIndex;
       _headerFade.reset();
+      if (_feedScrollOffset.value != 0.0) {
+        _feedScrollOffset.value = 0.0;
+      }
     }
+    _syncNativeHomeChrome();
   }
 
   @override
   void dispose() {
+    _searchHintSub?.cancel();
+    _searchHintSub = null;
+    HarmonyNativeChrome.instance.enabled.removeListener(_syncNativeHomeChrome);
+    _headerFade.removeListener(_syncNativeHomeChrome);
+    _homeAdapter.tabController.animation?.removeListener(_onTabAnimationTick);
     _homeAdapter.tabController.removeListener(_onTabControllerChanged);
+    HarmonyNativeChrome.instance.unbindHomeCallbacks(
+      onSearchTap: _homeAdapter.openSearch,
+      onSubTabTap: _homeAdapter.onTabTap,
+    );
     _headerFade.dispose();
+    _feedScrollOffset.dispose();
     super.dispose();
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) {
       return false;
+    }
+    final pixels = notification.metrics.pixels.isFinite
+        ? notification.metrics.pixels.clamp(0.0, 240.0)
+        : 0.0;
+    if ((_feedScrollOffset.value - pixels).abs() > 0.5 ||
+        (pixels == 0.0 && _feedScrollOffset.value != 0.0)) {
+      _feedScrollOffset.value = pixels;
     }
     if (notification is ScrollUpdateNotification) {
       if (notification.metrics.pixels <= 0.5) {
@@ -177,15 +242,16 @@ class _HarmonyHomePageState extends CommonPageState<HarmonyHomePage>
     final showHeader =
         !_mainAdapter.useSideBar && MediaQuery.isPortraitOf(context);
     final hasSubTabs = _homeAdapter.tabs.length > 1;
+    _syncNativeHomeChrome();
 
     // Expanded top clearance keeps the first row of upstream video cards and
     // pull-to-refresh spinners completely unobstructed at scroll position 0,
-    // while collapsing smoothly upward on scroll so cards glide behind the
-    // progressive top blur & frosted glass capsules.
+    // while collapsing cleanly all the way to y = 0 once scrolled so colorful
+    // covers glide directly behind the top progressive blur & glass capsules
+    // (including when the search capsule re-expands mid-feed on upward scroll).
     final expandedContentTop = showHeader
         ? topInset + (hasSubTabs ? 100.0 : 58.0)
         : (hasSubTabs ? 50.0 : 6.0);
-    final collapseTravel = showHeader ? (hasSubTabs ? 46.0 : 26.0) : 0.0;
 
     final feedBody = onBuild(
       NotificationListener<ScrollNotification>(
@@ -202,124 +268,136 @@ class _HarmonyHomePageState extends CommonPageState<HarmonyHomePage>
     return ColoredBox(
       color: HarmonySurfaceTokens.pageBg(isDark),
       child: ValueListenableBuilder<bool>(
-        valueListenable: HarmonyPlatform.glassEnabled,
-        builder: (BuildContext ctx, bool glassOn, Widget? _) {
-          return Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              // 1. Upstream TabBarView feed (all PiliPlus tabs, filters & PTR)
-              ValueListenableBuilder<double>(
-                valueListenable: _headerFade,
-                builder: (BuildContext _, double fade, Widget? child) {
-                  final effectiveFade = showHeader ? fade.clamp(0.0, 1.0) : 0.0;
-                  final currentTop =
-                      expandedContentTop - collapseTravel * effectiveFade;
-                  return Padding(
-                    padding: EdgeInsets.only(top: currentTop),
-                    child: child,
-                  );
-                },
-                child: feedBody,
-              ),
-
-              // 2. Progressive top blur + protective mist overlay
-              if (showHeader || hasSubTabs)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  top: 0.0,
-                  child: ValueListenableBuilder<double>(
-                    valueListenable: _headerFade,
-                    builder: (BuildContext _, double fade, Widget? _) {
-                      final effectiveFade = showHeader
-                          ? fade.clamp(0.0, 1.0)
-                          : 0.0;
-                      return _HarmonyProgressiveTopBackdrop(
-                        statusBarInset: showHeader ? topInset : 0.0,
-                        withChannels: hasSubTabs,
-                        fade: effectiveFade,
-                        glassEnabled: glassOn,
-                      );
-                    },
+        valueListenable: HarmonyNativeChrome.instance.enabled,
+        builder: (BuildContext _, bool nativeChromeOn, Widget? _) {
+          return ValueListenableBuilder<bool>(
+            valueListenable: HarmonyPlatform.glassEnabled,
+            builder: (BuildContext ctx, bool glassOn, Widget? _) {
+              return Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  // 1. Upstream TabBarView feed (all PiliPlus tabs, filters & PTR)
+                  ValueListenableBuilder<double>(
+                    valueListenable: _feedScrollOffset,
+                    builder:
+                        (BuildContext _, double scrollOffset, Widget? child) {
+                          final currentTop = showHeader
+                              ? (expandedContentTop - scrollOffset).clamp(
+                                  0.0,
+                                  expandedContentTop,
+                                )
+                              : expandedContentTop;
+                          return Padding(
+                            padding: EdgeInsets.only(top: currentTop),
+                            child: child,
+                          );
+                        },
+                    child: feedBody,
                   ),
-                ),
 
-              // 3. Top liquid-glass header (Avatar + wide Search Capsule)
-              if (showHeader)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  top: 0.0,
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge(<Listenable>[
-                      _headerFade,
-                      HarmonyHandedness.isLeftHanded,
-                      _sinkListenable,
-                    ]),
-                    builder: (BuildContext _, Widget? _) {
-                      final sink = _sinkListenable.value.clamp(0.0, 1.0);
-                      final headerOpacity =
-                          (1.0 -
-                                  sink *
-                                      HarmonyMotionTokens
-                                          .sinkHeaderOpacityDelta)
-                              .clamp(0.0, 1.0);
-                      return Opacity(
-                        opacity: headerOpacity,
-                        child: Obx(
-                          () => HarmonyLiquidGlassHeader(
-                            searchHint: _homeAdapter.resolvedSearchHint,
-                            avatar: _buildHeaderAvatar(isDark),
-                            isLeftHanded: HarmonyHandedness.isLeftHanded.value,
-                            clearSurface: true,
-                            backdropInContent: true,
-                            fade: _headerFade.value,
+                  // 2. Progressive top blur + protective mist overlay (Flutter fallback
+                  // when native ArkUI HDS chrome is inactive)
+                  if (!nativeChromeOn && (showHeader || hasSubTabs))
+                    Positioned(
+                      left: 0.0,
+                      right: 0.0,
+                      top: 0.0,
+                      child: ValueListenableBuilder<double>(
+                        valueListenable: _headerFade,
+                        builder: (BuildContext _, double fade, Widget? _) {
+                          final effectiveFade = showHeader
+                              ? fade.clamp(0.0, 1.0)
+                              : 0.0;
+                          return _HarmonyProgressiveTopBackdrop(
+                            statusBarInset: showHeader ? topInset : 0.0,
+                            withChannels: hasSubTabs,
+                            fade: effectiveFade,
                             glassEnabled: glassOn,
-                            onSearchTap: _homeAdapter.openSearch,
-                            onAvatarTap: _mainAdapter.toMinePage,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                          );
+                        },
+                      ),
+                    ),
 
-              // 4. Floating pill sub-tabs bar + glass message button
-              if (hasSubTabs || showHeader)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  top: 0.0,
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge(<Listenable>[
-                      _headerFade,
-                      HarmonyHandedness.isLeftHanded,
-                      _sinkListenable,
-                    ]),
-                    builder: (BuildContext _, Widget? _) {
-                      final sink = _sinkListenable.value.clamp(0.0, 1.0);
-                      final subBarOpacity =
-                          (1.0 -
-                                  sink *
-                                      HarmonyMotionTokens
-                                          .sinkHeaderOpacityDelta)
-                              .clamp(0.0, 1.0);
-                      return Opacity(
-                        opacity: subBarOpacity,
-                        child: _HarmonyFloatingSubTabsBar(
-                          homeAdapter: _homeAdapter,
-                          mainAdapter: _mainAdapter,
-                          statusBarInset: showHeader ? topInset : 0.0,
-                          showHeader: showHeader,
-                          fade: showHeader ? _headerFade.value : 0.0,
-                          isLeftHanded: HarmonyHandedness.isLeftHanded.value,
-                          glassEnabled: glassOn,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
+                  // 3. Top liquid-glass header (Flutter fallback)
+                  if (!nativeChromeOn && showHeader)
+                    Positioned(
+                      left: 0.0,
+                      right: 0.0,
+                      top: 0.0,
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge(<Listenable>[
+                          _headerFade,
+                          HarmonyHandedness.isLeftHanded,
+                          _sinkListenable,
+                        ]),
+                        builder: (BuildContext _, Widget? _) {
+                          final sink = _sinkListenable.value.clamp(0.0, 1.0);
+                          final headerOpacity =
+                              (1.0 -
+                                      sink *
+                                          HarmonyMotionTokens
+                                              .sinkHeaderOpacityDelta)
+                                  .clamp(0.0, 1.0);
+                          return Opacity(
+                            opacity: headerOpacity,
+                            child: Obx(
+                              () => HarmonyLiquidGlassHeader(
+                                searchHint: _homeAdapter.resolvedSearchHint,
+                                avatar: _buildHeaderAvatar(isDark),
+                                isLeftHanded:
+                                    HarmonyHandedness.isLeftHanded.value,
+                                clearSurface: true,
+                                backdropInContent: true,
+                                fade: _headerFade.value,
+                                glassEnabled: glassOn,
+                                onSearchTap: _homeAdapter.openSearch,
+                                onAvatarTap: _mainAdapter.toMinePage,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                  // 4. Floating pill sub-tabs bar + glass message button (Flutter fallback)
+                  if (!nativeChromeOn && (hasSubTabs || showHeader))
+                    Positioned(
+                      left: 0.0,
+                      right: 0.0,
+                      top: 0.0,
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge(<Listenable>[
+                          _headerFade,
+                          HarmonyHandedness.isLeftHanded,
+                          _sinkListenable,
+                        ]),
+                        builder: (BuildContext _, Widget? _) {
+                          final sink = _sinkListenable.value.clamp(0.0, 1.0);
+                          final subBarOpacity =
+                              (1.0 -
+                                      sink *
+                                          HarmonyMotionTokens
+                                              .sinkHeaderOpacityDelta)
+                                  .clamp(0.0, 1.0);
+                          return Opacity(
+                            opacity: subBarOpacity,
+                            child: _HarmonyFloatingSubTabsBar(
+                              homeAdapter: _homeAdapter,
+                              mainAdapter: _mainAdapter,
+                              statusBarInset: showHeader ? topInset : 0.0,
+                              showHeader: showHeader,
+                              fade: showHeader ? _headerFade.value : 0.0,
+                              isLeftHanded:
+                                  HarmonyHandedness.isLeftHanded.value,
+                              glassEnabled: glassOn,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              );
+            },
           );
         },
       ),
@@ -363,24 +441,24 @@ class _HarmonyProgressiveTopBackdrop extends StatelessWidget {
                 children: <Widget>[
                   _BlurBand(
                     flex: 46,
-                    sigma: 14.0,
+                    sigma: 18.0,
                     tint: isDark
-                        ? const Color(0x380B0E14)
-                        : const Color(0x38F2F4F7),
+                        ? const Color(0x360B0E14)
+                        : const Color(0x36F6F8FC),
                   ),
                   _BlurBand(
                     flex: 32,
-                    sigma: 7.0,
+                    sigma: 9.0,
                     tint: isDark
                         ? const Color(0x1C0B0E14)
-                        : const Color(0x1CF2F4F7),
+                        : const Color(0x1CF6F8FC),
                   ),
                   _BlurBand(
                     flex: 22,
-                    sigma: 2.5,
+                    sigma: 3.5,
                     tint: isDark
                         ? const Color(0x0A0B0E14)
-                        : const Color(0x0AF2F4F7),
+                        : const Color(0x0AF6F8FC),
                   ),
                 ],
               ),
@@ -581,29 +659,49 @@ class _HarmonyFloatingSubTabsBarState
                           0,
                           tabs.length - 1,
                         );
-                        return SingleChildScrollView(
-                          controller: _tabsScrollController,
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: <Widget>[
-                              for (int i = 0; i < tabs.length; i++) ...<Widget>[
-                                if (i > 0) const SizedBox(width: 2.0),
-                                _HarmonySubTabPill(
-                                  key: _tabKeys[i],
-                                  label: tabs[i].label,
-                                  selected: visualIndex == i,
-                                  emphasis: (1.0 - (tabPosition - i).abs())
-                                      .clamp(0.0, 1.0),
-                                  isDark: isDark,
-                                  accent: accent,
-                                  reduced: reduced,
-                                  onTap: () => widget.homeAdapter.onTabTap(i),
-                                ),
+                        return ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (Rect bounds) {
+                            return const LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: <Color>[
+                                Color(0xFFFFFFFF),
+                                Color(0xFFFFFFFF),
+                                Color(0x00FFFFFF),
                               ],
-                            ],
+                              stops: <double>[0.0, 0.88, 1.0],
+                            ).createShader(bounds);
+                          },
+                          child: SingleChildScrollView(
+                            controller: _tabsScrollController,
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.only(right: 12.0),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: <Widget>[
+                                for (
+                                  int i = 0;
+                                  i < tabs.length;
+                                  i++
+                                ) ...<Widget>[
+                                  if (i > 0) const SizedBox(width: 2.0),
+                                  _HarmonySubTabPill(
+                                    key: _tabKeys[i],
+                                    label: tabs[i].label,
+                                    selected: visualIndex == i,
+                                    emphasis: (1.0 - (tabPosition - i).abs())
+                                        .clamp(0.0, 1.0),
+                                    isDark: isDark,
+                                    accent: accent,
+                                    reduced: reduced,
+                                    onTap: () => widget.homeAdapter.onTabTap(i),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         );
                       },

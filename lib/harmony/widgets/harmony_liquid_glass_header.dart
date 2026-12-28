@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/harmony/motion/harmony_motion.dart';
 import 'package:PiliPlus/harmony/theme/harmony_tokens.dart';
+import 'package:PiliPlus/harmony/widgets/harmony_native_glass_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Reusable HarmonyOS 7 frosted liquid-glass pill/capsule surface ported from
@@ -55,32 +56,30 @@ class HarmonyGlassCapsule extends StatelessWidget {
 
     Widget surface;
     if (glassOn) {
-      final sigma = clearSurface
-          ? HarmonySurfaceTokens.glassCapsuleClearBlurSigma
-          : HarmonySurfaceTokens.glassCapsuleBlurSigma;
-      surface = ClipRRect(
-        borderRadius: shapeRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: HarmonySurfaceTokens.glassCapsuleTint(
-                isDark,
+      if (HarmonyNativeHdsGlassBackdrop.isSupported) {
+        surface = Stack(
+          fit: StackFit.passthrough,
+          alignment: Alignment.center,
+          children: <Widget>[
+            Positioned.fill(
+              child: HarmonyNativeHdsGlassBackdrop(
+                height: height,
+                width: width,
+                isDark: isDark,
                 clearSurface: clearSurface,
               ),
-              borderRadius: shapeRadius,
-              border: Border.all(color: borderColor, width: borderWidth),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: HarmonySurfaceTokens.glassTopHighlightColors(isDark),
-                stops: HarmonySurfaceTokens.glassTopHighlightStops,
-              ),
             ),
-            child: _paddedChild(),
-          ),
-        ),
-      );
+            if (_paddedChild() != null) _paddedChild()!,
+          ],
+        );
+      } else {
+        surface = HarmonyFlutterGlassBackdrop(
+          borderRadius: radius,
+          isDark: isDark,
+          clearSurface: clearSurface,
+          child: _paddedChild(),
+        );
+      }
     } else {
       surface = DecoratedBox(
         decoration: BoxDecoration(
@@ -94,8 +93,9 @@ class HarmonyGlassCapsule extends StatelessWidget {
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: shapeRadius, boxShadow: shadows),
+    return HarmonyOuterGlassShadow(
+      borderRadius: radius,
+      shadows: shadows,
       child: SizedBox(width: width, height: height, child: surface),
     );
   }

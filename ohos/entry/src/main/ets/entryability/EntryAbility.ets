@@ -9,6 +9,7 @@ import { BiliAvSessionPlugin } from '../bili_plugins/BiliAvSessionPlugin';
 import { BiliVaultPlugin } from '../bili_plugins/BiliVaultPlugin';
 import { BiliMediaExportPlugin } from '../bili_plugins/BiliMediaExportPlugin';
 import { BiliWidgetPlugin } from '../bili_plugins/BiliWidgetPlugin';
+import { BiliChromePlugin } from '../bili_plugins/BiliChromePlugin';
 import {
   FOLLOW_FEED_ACTION,
   FOLLOW_LOGIN_ACTION,
@@ -41,6 +42,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new BiliVaultPlugin());
     flutterEngine.getPlugins()?.add(new BiliMediaExportPlugin());
     flutterEngine.getPlugins()?.add(this.widgetPlugin);
+    flutterEngine.getPlugins()?.add(new BiliChromePlugin());
   }
 
   private handleCardDeepLink(want: Want): void {

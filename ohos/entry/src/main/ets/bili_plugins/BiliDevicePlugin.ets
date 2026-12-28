@@ -1,4 +1,5 @@
 import {
+  EventChannel,
   MethodCall,
   MethodCallHandler,
   MethodChannel,
@@ -10,15 +11,69 @@ import {
   FlutterPlugin,
   FlutterPluginBinding,
 } from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/FlutterPlugin';
+import {
+  EventSink,
+  StreamHandler,
+} from '@ohos/flutter_ohos/src/main/ets/plugin/common/EventChannel';
 import { common } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { audio } from '@kit.AudioKit';
 import { batteryInfo, deviceInfo } from '@kit.BasicServicesKit';
 import { connection } from '@kit.NetworkKit';
 import { vibrator } from '@kit.SensorServiceKit';
 
+class OrientationStreamHandler implements StreamHandler {
+  private sink: EventSink | null = null;
+  private changeCallback: ((id: number) => void) | null = null;
+
+  onListen(_args: Object, events: EventSink): void {
+    this.sink = events;
+    this.emitCurrentOrientation();
+    try {
+      this.changeCallback = (_id: number): void => {
+        this.emitCurrentOrientation();
+      };
+      display.on('change', this.changeCallback);
+    } catch (_) {
+      this.changeCallback = null;
+    }
+  }
+
+  onCancel(_args: Object): void {
+    if (this.changeCallback !== null) {
+      try {
+        display.off('change', this.changeCallback);
+      } catch (_) {}
+      this.changeCallback = null;
+    }
+    this.sink = null;
+  }
+
+  private emitCurrentOrientation(): void {
+    const sink: EventSink | null = this.sink;
+    if (sink === null) return;
+    try {
+      const ori: display.Orientation = display.getDefaultDisplaySync().orientation;
+      let mapped: string = 'portraitUp';
+      if (ori === display.Orientation.LANDSCAPE) {
+        mapped = 'landscapeLeft';
+      } else if (ori === display.Orientation.PORTRAIT_INVERTED) {
+        mapped = 'portraitDown';
+      } else if (ori === display.Orientation.LANDSCAPE_INVERTED) {
+        mapped = 'landscapeRight';
+      }
+      const payload: Record<string, Object> = {
+        'orientation': mapped,
+        'isAutoRotate': true,
+      };
+      sink.success(payload);
+    } catch (_) {}
+  }
+}
+
 export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCallHandler {
   private methodChannel: MethodChannel | null = null;
+  private orientationChannel: EventChannel | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
   private brightness: number = 0.5;
 
@@ -29,11 +84,15 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/device');
     this.methodChannel.setMethodCallHandler(this);
+    this.orientationChannel = new EventChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/orientation');
+    this.orientationChannel.setStreamHandler(new OrientationStreamHandler());
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.methodChannel?.setMethodCallHandler(null);
     this.methodChannel = null;
+    this.orientationChannel?.setStreamHandler(null);
+    this.orientationChannel = null;
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {

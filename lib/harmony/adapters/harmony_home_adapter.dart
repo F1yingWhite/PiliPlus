@@ -379,11 +379,15 @@ class HarmonyHomeAdapter {
   RxString get defaultSearch => controller.defaultSearch;
 
   /// Resolved placeholder text for the liquid-glass search capsule.
+  ///
+  /// Always reads [HomeController.defaultSearch] before returning so callers
+  /// wrapped in `Obx` never trigger GetX's "no observable used" assertion when
+  /// `enableSearchWord` is `false` (PiliPlus's default on first launch).
   String get resolvedSearchHint {
+    final word = controller.defaultSearch.value.trim();
     if (!controller.enableSearchWord) {
       return defaultSearchPlaceholder;
     }
-    final word = controller.defaultSearch.value.trim();
     return word.isEmpty ? defaultSearchPlaceholder : word;
   }
 

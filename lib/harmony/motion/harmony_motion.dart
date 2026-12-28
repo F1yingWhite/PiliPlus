@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
+import 'package:get/get.dart' show GetPageRoute;
 import 'package:material_ui/material_ui.dart';
 
 /// Physics-backed [Curve] matching ArkUI's `curves.springMotion(response, dampingFraction)`.
@@ -413,8 +414,13 @@ Widget buildHarmonySinkTransition({
   );
 }
 
-/// Standalone [PageRouteBuilder] implementing HarmonyOS's launcher-style sink
+/// Standalone [GetPageRoute] implementing HarmonyOS's launcher-style sink
 /// transition (`wholeCardExpand: 420ms`, `popDuration: 460ms`).
+///
+/// Extends [GetPageRoute] (rather than [PageRouteBuilder]) so upstream PiliPlus
+/// widgets that rely on `Get.routing.route as GetPageRoute` (e.g.
+/// `RouteAwareMixin` and `PlPlayerController` route checks) and GetX's
+/// `PageRouteReportMixin` lifecycle tracking work seamlessly.
 ///
 /// When [onSinkProgress] is provided and this route sits directly above the
 /// root `'/'` shell (`HarmonyMainShell`), [HarmonySinkPageRoute] drives
@@ -424,44 +430,30 @@ Widget buildHarmonySinkTransition({
 /// horizontal slide or `HarmonySinkPageTransitionsBuilder` secondary sink)
 /// from double-animating `HarmonyMainShell` while preserving normal secondary
 /// transitions for non-root pages.
-class HarmonySinkPageRoute<T> extends PageRouteBuilder<T> {
+class HarmonySinkPageRoute<T> extends GetPageRoute<T> {
   HarmonySinkPageRoute({
-    required WidgetBuilder builder,
+    required this.builder,
     super.settings,
-    Rect? sourceRect,
+    this.sourceRect,
     this.onSinkProgress,
     Duration? transitionDuration,
     Duration? reverseTransitionDuration,
-    super.opaque = true,
+    this._opaque = true,
     super.maintainState = true,
-    super.fullscreenDialog = false,
-  }) : super(
-         transitionDuration:
-             transitionDuration ??
-             HarmonyCardHeroMotion.standard.wholeCardExpand,
-         reverseTransitionDuration:
-             reverseTransitionDuration ??
-             HarmonyCardHeroMotion.standard.popDuration,
-         pageBuilder:
-             (
-               BuildContext context,
-               Animation<double> animation,
-               Animation<double> secondaryAnimation,
-             ) => builder(context),
-         transitionsBuilder:
-             (
-               BuildContext context,
-               Animation<double> animation,
-               Animation<double> secondaryAnimation,
-               Widget child,
-             ) => buildHarmonySinkTransition(
-               context: context,
-               animation: animation,
-               secondaryAnimation: secondaryAnimation,
-               child: child,
-               sourceRect: sourceRect,
-             ),
-       );
+    this._fullscreenDialog = false,
+  }) : _transitionDuration =
+           transitionDuration ?? HarmonyCardHeroMotion.standard.wholeCardExpand,
+       _reverseTransitionDuration =
+           reverseTransitionDuration ??
+           HarmonyCardHeroMotion.standard.popDuration,
+       super(routeName: settings?.name);
+
+  final WidgetBuilder builder;
+  final Rect? sourceRect;
+  final Duration _transitionDuration;
+  final Duration _reverseTransitionDuration;
+  final bool _opaque;
+  final bool _fullscreenDialog;
 
   /// Optional callback notified with the curved `[0.0, 1.0]` background sink
   /// progress while this route is pushed directly above `'/'`.
@@ -469,6 +461,40 @@ class HarmonySinkPageRoute<T> extends PageRouteBuilder<T> {
 
   static HarmonySinkPageRoute<dynamic>? _activeSinkRoute;
   bool _isAboveRoot = false;
+
+  @override
+  bool get opaque => _opaque;
+
+  @override
+  bool get fullscreenDialog => _fullscreenDialog;
+
+  @override
+  Duration get transitionDuration => _transitionDuration;
+
+  @override
+  Duration get reverseTransitionDuration => _reverseTransitionDuration;
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition => null;
+
+  @override
+  Widget buildContent(BuildContext context) => builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return buildHarmonySinkTransition(
+      context: context,
+      animation: animation,
+      secondaryAnimation: secondaryAnimation,
+      child: child,
+      sourceRect: sourceRect,
+    );
+  }
 
   @override
   bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) {

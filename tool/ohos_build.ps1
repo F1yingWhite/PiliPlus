@@ -42,8 +42,11 @@ param(
   ),
   [ValidateSet('debug', 'profile', 'release')]
   [string]$BuildMode = 'debug',
-  [ValidateSet('ohos-arm64')]
-  [string]$TargetPlatform = 'ohos-arm64',
+  [ValidateSet('arm64-v8a', 'x86_64')]
+  [string]$TargetArch = 'arm64-v8a',
+  [ValidateSet('', 'ohos-arm64', 'ohos-x64')]
+  [string]$TargetPlatform = '',
+  [string]$NativeDir = '',
   [switch]$NoCodesign,
   [switch]$PubGetOnly,
   [switch]$ReportOnly,
@@ -63,6 +66,95 @@ $FlutterBat = Join-Path $FlutterOhosRoot 'bin\flutter.bat'
 $DartExe = Join-Path $FlutterOhosRoot 'bin\cache\dart-sdk\bin\dart.exe'
 $DartBat = if (Test-Path -LiteralPath $DartExe) { $DartExe } else { Join-Path $FlutterOhosRoot 'bin\dart.bat' }
 $OverridesPath = Join-Path $RepoRoot 'pubspec_overrides.yaml'
+
+if ([string]::IsNullOrWhiteSpace($TargetPlatform)) {
+  $TargetPlatform = if ($TargetArch -eq 'x86_64') { 'ohos-x64' } else { 'ohos-arm64' }
+} elseif ($TargetPlatform -eq 'ohos-x64') {
+  $TargetArch = 'x86_64'
+} elseif ($TargetPlatform -eq 'ohos-arm64' -and $TargetArch -eq 'x86_64') {
+  throw "[ohos_build] Conflicting arguments: -TargetArch x86_64 cannot be combined with -TargetPlatform ohos-arm64."
+}
+
+function Get-ExpectedElfMachine {
+  param([string]$Arch)
+  if ($Arch -eq 'x86_64') { return [uint16]0x3E }
+  if ($Arch -eq 'arm64-v8a') { return [uint16]0xB7 }
+  throw "[ohos_build] Unsupported architecture: $Arch"
+}
+
+function Assert-ElfBytesMatchArch {
+  param(
+    [byte[]]$Bytes,
+    [string]$Arch,
+    [string]$Label
+  )
+  if ($Bytes.Length -lt 20 -or $Bytes[0] -ne 0x7F -or $Bytes[1] -ne 0x45 -or $Bytes[2] -ne 0x4C -or $Bytes[3] -ne 0x46) {
+    throw "[ohos_build] '$Label' is not a valid ELF binary."
+  }
+  $expected = Get-ExpectedElfMachine -Arch $Arch
+  $actual = [BitConverter]::ToUInt16($Bytes, 18)
+  if ($actual -ne $expected) {
+    throw ("[ohos_build] ELF architecture mismatch for '{0}': expected {1} (0x{2:X2}), got 0x{3:X2}." -f $Label, $Arch, $expected, $actual)
+  }
+}
+
+function Assert-ElfFileMatchArch {
+  param(
+    [string]$FilePath,
+    [string]$Arch
+  )
+  $stream = [System.IO.File]::OpenRead($FilePath)
+  try {
+    $buf = New-Object byte[] 20
+    $read = $stream.Read($buf, 0, 20)
+    if ($read -lt 20) {
+      throw "[ohos_build] '$FilePath' is truncated (<20 bytes)."
+    }
+    Assert-ElfBytesMatchArch -Bytes $buf -Arch $Arch -Label $FilePath
+  } finally {
+    $stream.Dispose()
+  }
+}
+
+function Assert-HapNativeArch {
+  param(
+    [string]$HapPath,
+    [string]$Arch
+  )
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($HapPath)
+  try {
+    $soEntries = @($zip.Entries | Where-Object { $_.FullName -like '*.so' })
+    if ($soEntries.Count -eq 0) {
+      throw "[ohos_build] Built HAP '$HapPath' contains no native .so libraries."
+    }
+    $expectedPrefix = "libs/$Arch/"
+    foreach ($entry in $soEntries) {
+      if (-not $entry.FullName.StartsWith($expectedPrefix, [System.StringComparison]::Ordinal)) {
+        throw "[ohos_build] Built HAP '$HapPath' contains unexpected ABI entry '$($entry.FullName)' (expected prefix '$expectedPrefix')."
+      }
+      $s = $entry.Open()
+      try {
+        $buf = New-Object byte[] 20
+        $offset = 0
+        while ($offset -lt 20) {
+          $n = $s.Read($buf, $offset, 20 - $offset)
+          if ($n -le 0) { break }
+          $offset += $n
+        }
+        if ($offset -lt 20) {
+          throw "[ohos_build] Built HAP entry '$($entry.FullName)' is truncated (<20 bytes)."
+        }
+        Assert-ElfBytesMatchArch -Bytes $buf -Arch $Arch -Label "$HapPath::$($entry.FullName)"
+      } finally {
+        $s.Dispose()
+      }
+    }
+    Write-Host ("[ohos_build] Verified {0} native .so entries in {1} are ELF {2}." -f $soEntries.Count, (Split-Path -Leaf $HapPath), $Arch)
+  } finally {
+    $zip.Dispose()
+  }
+}
 
 if ($CleanOverrides) {
   if (Test-Path -LiteralPath $OverridesPath) {
@@ -385,7 +477,9 @@ function Sync-EphemeralLibOverlay {
 function Sync-EphemeralOhosOverlay {
   param(
     [string]$Repo,
-    [string]$WorkDir
+    [string]$WorkDir,
+    [string]$Arch = 'arm64-v8a',
+    [string]$NativeSourceDir = ''
   )
   $srcOhos = Join-Path $Repo 'ohos'
   $dstOhos = Join-Path $WorkDir 'ohos'
@@ -401,6 +495,27 @@ function Sync-EphemeralOhosOverlay {
 
   New-Item -ItemType Directory -Force -Path $dstOhos | Out-Null
   $skipNames = @('oh_modules', 'node_modules', '.hvigor', 'build', '.cxx', 'har', 'local.properties')
+
+  function Place-NativeLib {
+    param([string]$SrcPath, [string]$DstPath)
+    $parent = Split-Path -Parent $DstPath
+    if (-not (Test-Path -LiteralPath $parent)) {
+      New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $srcItem = Get-Item -LiteralPath $SrcPath
+    if (Test-Path -LiteralPath $DstPath) {
+      $existing = Get-Item -LiteralPath $DstPath
+      if ($existing.Length -eq $srcItem.Length -and $existing.LastWriteTimeUtc -eq $srcItem.LastWriteTimeUtc) {
+        return
+      }
+      Remove-Item -Force -LiteralPath $DstPath
+    }
+    try {
+      New-Item -ItemType HardLink -Path $DstPath -Target $SrcPath -ErrorAction Stop | Out-Null
+    } catch {
+      Copy-Item -Force -LiteralPath $SrcPath -Destination $DstPath
+    }
+  }
 
   foreach ($child in Get-ChildItem -LiteralPath $srcOhos -Force) {
     if ($skipNames -contains $child.Name) { continue }
@@ -421,24 +536,41 @@ function Sync-EphemeralOhosOverlay {
             }
           }
           New-Item -ItemType Directory -Force -Path $dstEChild | Out-Null
-          foreach ($libFile in Get-ChildItem -LiteralPath $eChild.FullName -Recurse -File) {
-            $relLib = $libFile.FullName.Substring($eChild.FullName.Length).TrimStart('\')
-            $dstLibFile = Join-Path $dstEChild $relLib
-            $dstLibParent = Split-Path -Parent $dstLibFile
-            if (-not (Test-Path -LiteralPath $dstLibParent)) {
-              New-Item -ItemType Directory -Force -Path $dstLibParent | Out-Null
-            }
-            if (Test-Path -LiteralPath $dstLibFile) {
-              $existing = Get-Item -LiteralPath $dstLibFile
-              if ($existing.Length -eq $libFile.Length -and $existing.LastWriteTimeUtc -eq $libFile.LastWriteTimeUtc) {
-                continue
+
+          if ($Arch -eq 'x86_64') {
+            # Remove any arm64-v8a or non-x86_64 directories so Hvigor never mixes ABIs.
+            foreach ($abiDir in Get-ChildItem -LiteralPath $dstEChild -Directory -ErrorAction SilentlyContinue) {
+              if ($abiDir.Name -ne 'x86_64') {
+                Remove-Item -Recurse -Force -LiteralPath $abiDir.FullName
               }
-              Remove-Item -Force -LiteralPath $dstLibFile
             }
-            try {
-              New-Item -ItemType HardLink -Path $dstLibFile -Target $libFile.FullName -ErrorAction Stop | Out-Null
-            } catch {
-              Copy-Item -Force -LiteralPath $libFile.FullName -Destination $dstLibFile
+            $dstX64Dir = Join-Path $dstEChild 'x86_64'
+            New-Item -ItemType Directory -Force -Path $dstX64Dir | Out-Null
+
+            $srcMpv = Join-Path $NativeSourceDir 'libmpv.so'
+            if (-not (Test-Path -LiteralPath $srcMpv)) {
+              throw "[ohos_build] Missing x86_64 libmpv.so in -NativeDir '$NativeSourceDir'."
+            }
+            Assert-ElfFileMatchArch -FilePath $srcMpv -Arch 'x86_64'
+            Place-NativeLib -SrcPath $srcMpv -DstPath (Join-Path $dstX64Dir 'libmpv.so')
+
+            $srcDep = Join-Path $NativeSourceDir 'libdep.so'
+            $dstDep = Join-Path $dstX64Dir 'libdep.so'
+            if (Test-Path -LiteralPath $srcDep) {
+              Assert-ElfFileMatchArch -FilePath $srcDep -Arch 'x86_64'
+              Place-NativeLib -SrcPath $srcDep -DstPath $dstDep
+            } elseif (Test-Path -LiteralPath $dstDep) {
+              Remove-Item -Force -LiteralPath $dstDep
+            }
+          } else {
+            # Remove any stale x86_64 directory when building default arm64-v8a.
+            $staleX64 = Join-Path $dstEChild 'x86_64'
+            if (Test-Path -LiteralPath $staleX64) {
+              Remove-Item -Recurse -Force -LiteralPath $staleX64
+            }
+            foreach ($libFile in Get-ChildItem -LiteralPath $eChild.FullName -Recurse -File) {
+              $relLib = $libFile.FullName.Substring($eChild.FullName.Length).TrimStart('\')
+              Place-NativeLib -SrcPath $libFile.FullName -DstPath (Join-Path $dstEChild $relLib)
             }
           }
         } elseif ($eChild.PSIsContainer) {
@@ -447,10 +579,69 @@ function Sync-EphemeralOhosOverlay {
           Copy-Item -Force -LiteralPath $eChild.FullName -Destination $dstEChild
         }
       }
+
+      if ($Arch -eq 'x86_64') {
+        $entryProfile = Join-Path $dstChild 'build-profile.json5'
+        $profileRaw = [System.IO.File]::ReadAllText($entryProfile)
+        $profilePatched = [regex]::Replace($profileRaw, '"abiFilters"\s*:\s*\[[^\]]*\]', '"abiFilters": ["x86_64"]')
+        [System.IO.File]::WriteAllText($entryProfile, $profilePatched, (New-Object System.Text.UTF8Encoding $false))
+
+        $cmakePath = Join-Path $dstChild 'src\main\cpp\CMakeLists.txt'
+        $cmakeRaw = [System.IO.File]::ReadAllText($cmakePath)
+        $cmakePatched = $cmakeRaw.Replace(
+          'if(NOT OHOS_ARCH STREQUAL "arm64-v8a")',
+          'if(NOT OHOS_ARCH STREQUAL "arm64-v8a" AND NOT OHOS_ARCH STREQUAL "x86_64")'
+        )
+        $hasDep = Test-Path -LiteralPath (Join-Path $dstChild 'libs\x86_64\libdep.so')
+        if (-not $hasDep) {
+          # Staged x86_64 libmpv.so statically bundles carrier dependencies (no libdep.so).
+          $depStart = $cmakePatched.IndexOf('add_library(mpv_dependencies')
+          $depEnd = $cmakePatched.IndexOf('add_library(bilimpv')
+          if ($depStart -ge 0 -and $depEnd -gt $depStart) {
+            $depReplacement = @"
+set_target_properties(mpv PROPERTIES IMPORTED_SONAME "libmpv.so")
+if(NOT EXISTS "`${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/`${OHOS_ARCH}/libmpv.so")
+  message(FATAL_ERROR "Missing reviewed player dependency: libmpv.so")
+endif()
+
+"@
+            $cmakePatched = $cmakePatched.Substring(0, $depStart) + $depReplacement + $cmakePatched.Substring($depEnd)
+          }
+        }
+        [System.IO.File]::WriteAllText($cmakePath, $cmakePatched, (New-Object System.Text.UTF8Encoding $false))
+      }
+
+      # Clear stale CMake caches and build intermediates for other ABIs so Hvigor doesn't reuse mismatched objects.
+      $otherAbi = if ($Arch -eq 'x86_64') { 'arm64-v8a' } else { 'x86_64' }
+      foreach ($cacheDirName in @('.cxx', 'build')) {
+        $cacheDir = Join-Path $dstChild $cacheDirName
+        if (Test-Path -LiteralPath $cacheDir) {
+          $otherFound = Get-ChildItem -LiteralPath $cacheDir -Recurse -Directory -Filter $otherAbi -ErrorAction SilentlyContinue
+          if ($otherFound) {
+            Remove-Item -Recurse -Force -LiteralPath $cacheDir
+          }
+        }
+      }
     } elseif ($child.PSIsContainer) {
       Copy-Item -Recurse -Force -LiteralPath $child.FullName -Destination $dstOhos
     } else {
       Copy-Item -Force -LiteralPath $child.FullName -Destination $dstChild
+    }
+  }
+
+  if ($Arch -eq 'x86_64') {
+    $rootProfile = Join-Path $dstOhos 'build-profile.json5'
+    if (Test-Path -LiteralPath $rootProfile) {
+      $rootRaw = [System.IO.File]::ReadAllText($rootProfile)
+      if ($rootRaw -notmatch '"abiFilters"') {
+        $rootPatched = [regex]::Replace(
+          $rootRaw,
+          '("runtimeOS"\s*:\s*"HarmonyOS",?)',
+          "`$1`n        `"buildOption`": { `"externalNativeOptions`": { `"abiFilters`": [`"x86_64`"] } },",
+          1
+        )
+        [System.IO.File]::WriteAllText($rootProfile, $rootPatched, (New-Object System.Text.UTF8Encoding $false))
+      }
     }
   }
 }
@@ -503,6 +694,18 @@ try {
     Write-Warning "[ohos_build] Upstream pubspec.yaml pins exact flutter: $requiredFlutter while SDK reports $installedFlutter. Re-run with -EphemeralWorkspace."
   }
 
+  if ($TargetArch -eq 'x86_64') {
+    if (-not $EphemeralWorkspace) {
+      throw "[ohos_build] -TargetArch x86_64 requires -EphemeralWorkspace so repository ohos/ remains arm64-v8a."
+    }
+    if ([string]::IsNullOrWhiteSpace($NativeDir) -or -not (Test-Path -LiteralPath $NativeDir)) {
+      throw "[ohos_build] -TargetArch x86_64 requires -NativeDir pointing to a directory containing x86_64 libmpv.so (and optional libdep.so)."
+    }
+    $NativeDir = (Resolve-Path -LiteralPath $NativeDir).Path
+    Write-Host "[ohos_build] TargetArch:   $TargetArch ($TargetPlatform)"
+    Write-Host "[ohos_build] NativeDir:    $NativeDir"
+  }
+
   $WorkDir = $RepoRoot
   if ($EphemeralWorkspace) {
     $WorkDir = Join-Path $RepoRoot $EphemeralDir
@@ -519,7 +722,7 @@ try {
       }
     }
     Sync-EphemeralLibOverlay -Repo $RepoRoot -WorkDir $WorkDir
-    Sync-EphemeralOhosOverlay -Repo $RepoRoot -WorkDir $WorkDir
+    Sync-EphemeralOhosOverlay -Repo $RepoRoot -WorkDir $WorkDir -Arch $TargetArch -NativeSourceDir $NativeDir
     foreach ($fileName in @('analysis_options.yaml', '.metadata')) {
       $src = Join-Path $RepoRoot $fileName
       $dst = Join-Path $WorkDir $fileName
@@ -577,7 +780,10 @@ try {
     $hapCandidates = Get-ChildItem -Recurse -File (Join-Path $WorkDir 'ohos\entry\build') -Filter '*.hap' -ErrorAction SilentlyContinue
     if ($hapCandidates) {
       Write-Host "[ohos_build] Built HAP artifacts:"
-      $hapCandidates | ForEach-Object { Write-Host "  $($_.FullName) ($($_.Length) bytes)" }
+      $hapCandidates | ForEach-Object {
+        Write-Host "  $($_.FullName) ($($_.Length) bytes)"
+        Assert-HapNativeArch -HapPath $_.FullName -Arch $TargetArch
+      }
     }
   } finally {
     Pop-Location

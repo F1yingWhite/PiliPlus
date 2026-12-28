@@ -21,6 +21,17 @@ abstract final class HarmonyPlatform {
   /// Reactive liquid-glass toggle (mirrors `AppTheme.KEY_GLASS_ENABLED`, default `true`).
   static final ValueNotifier<bool> glassEnabled = ValueNotifier<bool>(true);
 
+  /// Opt-in flag for native HarmonyOS 7 `HdsTabs` HCPP PlatformView glass.
+  ///
+  /// Defaults to `false`: verified on `flutter_ohos_350` + Mate 80 Pro Max
+  /// emulator that enabling HCPP (`enable_ohos_hybrid_composition`) with
+  /// multiple overlaid `PlatformView`s fails `SurfaceFrame::PerformSubmit` on
+  /// the background Flutter surface (freezing the feed on skeleton & causing
+  /// overlay ghosting). Keep Flutter's luminous frosted glass active instead.
+  static final ValueNotifier<bool> useNativeHdsGlass = ValueNotifier<bool>(
+    false,
+  );
+
   /// Reactive reduce-motion toggle (mirrors `MotionTokens.KEY_REDUCE_MOTION`, default `false`).
   static final ValueNotifier<bool> reduceMotion = ValueNotifier<bool>(false);
 
