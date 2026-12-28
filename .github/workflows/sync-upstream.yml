@@ -532,6 +532,8 @@ jobs:
   build_android:
     name: Build & Release Android APK
     needs: [prepare_sync, verify_and_pr]
+    permissions:
+      contents: write
     if: >-
       always() && !cancelled() && needs.prepare_sync.result == 'success' && (
         (needs.prepare_sync.outputs.merge_status == 'up_to_date' && needs.prepare_sync.outputs.should_force_build == 'true') ||
