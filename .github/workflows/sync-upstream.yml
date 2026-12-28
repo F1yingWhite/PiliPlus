@@ -403,6 +403,8 @@ jobs:
           set -e
           if [ "$LIB_RC" -ne 0 ]; then
             ANALYZE_OK="false"
+            echo "=== flutter analyze lib (rc=$LIB_RC) ==="
+            cat /tmp/analyze_lib.log
           fi
 
           # 2. Verify HarmonyOS module strictly for warnings & errors (allows Dart 3.12 compat style infos)
@@ -414,6 +416,8 @@ jobs:
             set -e
             if [ "$HARMONY_RC" -ne 0 ]; then
               ANALYZE_OK="false"
+              echo "=== flutter analyze lib/harmony (rc=$HARMONY_RC) ==="
+              cat /tmp/analyze_harmony.log
             fi
           else
             echo "lib/harmony not present yet (skipped)." > /tmp/analyze_harmony.log
@@ -426,6 +430,8 @@ jobs:
           set -e
           if [ "$STREAM_RC" -ne 0 ]; then
             ANALYZE_OK="false"
+            echo "=== flutter analyze stream (rc=$STREAM_RC) ==="
+            cat /tmp/analyze_stream.log
           fi
 
           # 4. Run unit tests
@@ -442,6 +448,8 @@ jobs:
             set -e
             if [ "$TEST_RC" -ne 0 ]; then
               TEST_OK="false"
+              echo "=== flutter test (rc=$TEST_RC) ==="
+              cat /tmp/flutter_test.log
             fi
           else
             echo "No unit test targets found." > /tmp/flutter_test.log
@@ -534,13 +542,22 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
 
           MERGED="false"
-          if [ "$CHECKS_PASSED" = "true" ] && [ "$AUTO_MERGE" = "true" ] && [ -n "$PR_URL" ]; then
-            if gh pr merge "$PR_URL" --merge --delete-branch; then
-              MERGED="true"
+          if [ "$CHECKS_PASSED" = "true" ] && [ "$AUTO_MERGE" = "true" ]; then
+            if [ -n "$PR_URL" ]; then
+              if gh pr merge "$PR_URL" --merge --delete-branch; then
+                MERGED="true"
+              else
+                gh pr merge "$PR_URL" --merge --auto --delete-branch || true
+                STATE=$(gh pr view "$PR_URL" --json state --jq .state || true)
+                [ "$STATE" = "MERGED" ] && MERGED="true"
+              fi
             else
-              gh pr merge "$PR_URL" --merge --auto --delete-branch || true
-              STATE=$(gh pr view "$PR_URL" --json state --jq .state || true)
-              [ "$STATE" = "MERGED" ] && MERGED="true"
+              # Fallback when GitHub Actions is not permitted to create PRs on the fork:
+              # push the already-verified clean merge commit directly to main.
+              if git push origin "HEAD:refs/heads/main"; then
+                MERGED="true"
+                git push origin --delete "$SYNC_BRANCH" || true
+              fi
             fi
           fi
 
