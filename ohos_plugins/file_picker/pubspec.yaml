@@ -1,0 +1,12 @@
+name: file_picker
+description: HarmonyOS (OHOS) override for file_picker v13 static API backed by BiliMediaExportPlugin (DocumentViewPicker).
+version: 13.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  cross_file: ^0.3.4
+  flutter:
+    sdk: flutter

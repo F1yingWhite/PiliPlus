@@ -311,8 +311,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     const dotIndex: number = filePath.lastIndexOf('.');
     const extWithDot: string = dotIndex >= 0 ? filePath.substring(dotIndex).toLowerCase() : '';
     const dataType: string = extWithDot.length > 1
-      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.GENERAL_FILE)
-      : utd.UniformDataType.GENERAL_FILE;
+      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.FILE)
+      : utd.UniformDataType.FILE;
     const isImage: boolean = extWithDot === '.png' || extWithDot === '.jpg' || extWithDot === '.jpeg' ||
       extWithDot === '.webp' || extWithDot === '.gif';
     const sharedData: systemShare.SharedData = new systemShare.SharedData({

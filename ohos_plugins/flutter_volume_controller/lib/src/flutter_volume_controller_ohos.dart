@@ -1,0 +1,203 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+/// Audio stream types matching `flutter_volume_controller` 2.x API.
+enum AudioStream {
+  voiceCall,
+  system,
+  ring,
+  music,
+  alarm,
+  notification,
+  bluetoothSco,
+}
+
+/// iOS audio session categories matching `flutter_volume_controller` 2.x API.
+enum AudioSessionCategory {
+  ambient,
+  soloAmbient,
+  playback,
+  record,
+  playAndRecord,
+  multiRoute,
+}
+
+/// HarmonyOS (OHOS) implementation of `FlutterVolumeController` bridged to
+/// `BiliDevicePlugin` (`com.piliplus.harmony/device`).
+abstract final class FlutterVolumeController {
+  static const MethodChannel _hostChannel = MethodChannel(
+    'com.piliplus.harmony/device',
+  );
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'com.piliplus.harmony/native',
+  );
+
+  static final StreamController<double> _volumeController =
+      StreamController<double>.broadcast();
+  static StreamSubscription<double>? _listenerSubscription;
+
+  static bool _showSystemUI = true;
+  static double _lastVolume = 0.5;
+  static double _volumeBeforeMute = 0.5;
+  static AudioStream _androidAudioStream = AudioStream.music;
+  static AudioSessionCategory _iosCategory = AudioSessionCategory.ambient;
+
+  /// Whether the system volume HUD is shown when volume changes.
+  static bool get showSystemUI => _showSystemUI;
+
+  static Future<T?> _invoke<T>(
+    String method, [
+    Map<String, Object?>? arguments,
+  ]) async {
+    try {
+      return await _hostChannel.invokeMethod<T>(method, arguments);
+    } on MissingPluginException {
+      try {
+        return await _nativeChannel.invokeMethod<T>(method, arguments);
+      } on MissingPluginException {
+        return null;
+      } on PlatformException {
+        return null;
+      }
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Reads the current normalized media volume (`[0.0, 1.0]`) from HarmonyOS
+  /// `@kit.AudioKit` `AudioVolumeManager`.
+  static Future<double?> getVolume({
+    AudioStream stream = AudioStream.music,
+  }) async {
+    final value = await _invoke<num>('getVolume');
+    if (value != null) {
+      _lastVolume = value.toDouble().clamp(0.0, 1.0);
+    }
+    return _lastVolume;
+  }
+
+  /// Sets normalized media volume (`[0.0, 1.0]`).
+  ///
+  /// Note: HarmonyOS restricts third-party writes to system stream volume;
+  /// `BiliDevicePlugin` acknowledges `setVolume` cleanly while Dart state
+  /// tracks the requested level.
+  static Future<void> setVolume(
+    double volume, {
+    AudioStream stream = AudioStream.music,
+  }) async {
+    final clamped = volume.clamp(0.0, 1.0);
+    _lastVolume = clamped;
+    if (clamped > 0.0) {
+      _volumeBeforeMute = clamped;
+    }
+    await _invoke<void>('setVolume', <String, Object?>{'volume': clamped});
+    if (_volumeController.hasListener) {
+      _volumeController.add(clamped);
+    }
+  }
+
+  /// Raises volume by [step] (`[0.0, 1.0]`).
+  static Future<void> raiseVolume(
+    double step, {
+    AudioStream stream = AudioStream.music,
+  }) async {
+    final current = await getVolume(stream: stream) ?? _lastVolume;
+    await setVolume((current + step).clamp(0.0, 1.0), stream: stream);
+  }
+
+  /// Lowers volume by [step] (`[0.0, 1.0]`).
+  static Future<void> lowerVolume(
+    double step, {
+    AudioStream stream = AudioStream.music,
+  }) async {
+    final current = await getVolume(stream: stream) ?? _lastVolume;
+    await setVolume((current - step).clamp(0.0, 1.0), stream: stream);
+  }
+
+  /// Returns whether the stream is currently muted.
+  static Future<bool?> getMute({AudioStream stream = AudioStream.music}) async {
+    final current = await getVolume(stream: stream) ?? _lastVolume;
+    return current <= 0.0;
+  }
+
+  /// Mutes or unmutes the audio stream.
+  static Future<void> setMute(
+    bool isMuted, {
+    AudioStream stream = AudioStream.music,
+  }) async {
+    if (isMuted) {
+      if (_lastVolume > 0.0) {
+        _volumeBeforeMute = _lastVolume;
+      }
+      await setVolume(0.0, stream: stream);
+    } else {
+      final target = _volumeBeforeMute > 0.0 ? _volumeBeforeMute : 0.5;
+      await setVolume(target, stream: stream);
+    }
+  }
+
+  /// Toggles mute state.
+  static Future<void> toggleMute({
+    AudioStream stream = AudioStream.music,
+  }) async {
+    final muted = await getMute(stream: stream) ?? false;
+    await setMute(!muted, stream: stream);
+  }
+
+  /// Controls whether system volume UI should be shown.
+  static Future<void> updateShowSystemUI(bool show) async {
+    _showSystemUI = show;
+  }
+
+  /// Returns the selected Android audio stream (no-op compatibility on OHOS).
+  static Future<AudioStream?> getAndroidAudioStream() async =>
+      _androidAudioStream;
+
+  /// Sets the Android audio stream (no-op compatibility on OHOS).
+  static Future<void> setAndroidAudioStream({
+    AudioStream stream = AudioStream.music,
+  }) async {
+    _androidAudioStream = stream;
+  }
+
+  /// Returns the selected iOS audio session category (no-op compatibility on OHOS).
+  static Future<AudioSessionCategory?> getIOSAudioSessionCategory() async =>
+      _iosCategory;
+
+  /// Sets the iOS audio session category (no-op compatibility on OHOS).
+  static Future<void> setIOSAudioSessionCategory({
+    AudioSessionCategory category = AudioSessionCategory.ambient,
+  }) async {
+    _iosCategory = category;
+  }
+
+  /// Registers a volume change listener.
+  ///
+  /// Replaces any previously registered listener to match upstream
+  /// `flutter_volume_controller` single-listener lifecycle semantics.
+  static StreamSubscription<double>? addListener(
+    void Function(double) listener, {
+    AudioStream stream = AudioStream.music,
+    AudioSessionCategory category = AudioSessionCategory.ambient,
+    bool emitOnStart = true,
+  }) {
+    _iosCategory = category;
+    _listenerSubscription?.cancel();
+    _listenerSubscription = _volumeController.stream.listen(listener);
+    if (emitOnStart) {
+      getVolume(stream: stream).then((value) {
+        if (value != null && _listenerSubscription != null) {
+          listener(value);
+        }
+      });
+    }
+    return _listenerSubscription;
+  }
+
+  /// Removes the active volume change listener, if any.
+  static void removeListener() {
+    _listenerSubscription?.cancel();
+    _listenerSubscription = null;
+  }
+}

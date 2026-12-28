@@ -1,0 +1,7 @@
+name: nativeapi
+description: Pure-Dart HarmonyOS (OHOS) no-op stub for nativeapi (avoids cnativeapi native_toolchain_c build hooks on OHOS).
+version: 0.6.3
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"

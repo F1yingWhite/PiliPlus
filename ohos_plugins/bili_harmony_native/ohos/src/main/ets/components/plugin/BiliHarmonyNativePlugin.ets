@@ -467,8 +467,8 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     const dotIndex: number = filePath.lastIndexOf('.');
     const extWithDot: string = dotIndex >= 0 ? filePath.substring(dotIndex).toLowerCase() : '';
     const dataType: string = extWithDot.length > 1
-      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.GENERAL_FILE)
-      : utd.UniformDataType.GENERAL_FILE;
+      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.FILE)
+      : utd.UniformDataType.FILE;
     const sharedData: systemShare.SharedData = new systemShare.SharedData({
       utd: dataType,
       title: title,

@@ -1,9 +1,9 @@
 // Pure-Dart (stdlib only) HarmonyOS pubspec_overrides.yaml & ephemeral workspace
 // generator for PiliPlus.
 //
-// Synchronized with the 91-dependency audit matrix (54 Pure Dart, 16 openharmony-sig
-// OHOS forks + 3 transitive/federated OHOS overrides, 7 custom ohos_plugins/ bridges,
-// 14 platform-only no-ops).
+// Synchronized with the 91-dependency audit matrix (54 Pure Dart, 14 openharmony-sig
+// OHOS forks + 3 transitive/federated OHOS overrides, 10 direct local ohos_plugins/
+// bridges & shims (+ bili_harmony_native), 13 platform-only no-ops).
 //
 // Reads upstream `pubspec.yaml` WITHOUT ever modifying it, preserves
 // non-conflicting upstream `dependency_overrides`, and generates:
@@ -38,17 +38,26 @@ class OverrideSpec {
     this.ref,
     required this.note,
     this.isTransitive = false,
-  })  : localPath = null,
-        versionConstraint = null;
+  }) : localPath = null,
+       versionConstraint = null;
 
   const OverrideSpec.path(
     this.localPath, {
     required this.note,
     this.isTransitive = false,
-  })  : url = null,
-        path = null,
-        ref = null,
-        versionConstraint = null;
+  }) : url = null,
+       path = null,
+       ref = null,
+       versionConstraint = null;
+
+  const OverrideSpec.version(
+    this.versionConstraint, {
+    required this.note,
+    this.isTransitive = false,
+  }) : url = null,
+       path = null,
+       ref = null,
+       localPath = null;
 
   final String? url;
   final String? path;
@@ -79,10 +88,12 @@ class OverrideSpec {
   }
 }
 
-/// Verified `openharmony-sig` GitCode OHOS plugin overrides (16 direct + 3
+/// Verified `openharmony-sig` GitCode OHOS plugin overrides (14 direct + 3
 /// transitive/federated), synced with `@pili-sdk-audit` matrix.
+/// Note: `file_picker` (v13 static API) and `native_device_orientation`
+/// (PiliPlus `OrientationParams` fork) now use local `ohos_plugins/` overrides.
 const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
-  // Direct OHOS plugin forks (16)
+  // Direct OHOS plugin forks (14)
   'path_provider': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/flutter_packages.git',
     path: 'packages/path_provider/path_provider',
@@ -145,8 +156,9 @@ const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
   ),
   'app_links': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/fluttertpc_app_links.git',
+    path: 'app_links',
     ref: 'br_7.2.2_ohos_pub_dev',
-    note: 'OHOS fork (exact v7.2.2 match)',
+    note: 'OHOS fork (exact v7.2.2 match; monorepo subdir app_links)',
   ),
   'audio_session': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/flutter_audio_session.git',
@@ -157,17 +169,7 @@ const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
     url: 'https://gitcode.com/openharmony-sig/fluttertpc_audio_service.git',
     path: 'audio_service',
     ref: 'br_v0.18.18_ohos',
-    note: 'OHOS fork (caveat: PiliPlus fork adds Android-only RemoteAndroidPlaybackInfo; AVSession bridge also available in bili_harmony_native)',
-  ),
-  'native_device_orientation': OverrideSpec.git(
-    url: 'https://gitcode.com/openharmony-sig/fluttertpc_native_device_orientation.git',
-    ref: 'br_2.1.3_ohos_dev',
-    note: 'OHOS fork (caveat: PiliPlus fork adds OrientationParams; thin Dart shim needed in Phase 2)',
-  ),
-  'file_picker': OverrideSpec.git(
-    url: 'https://gitcode.com/openharmony-sig/fluttertpc_file_picker.git',
-    ref: 'br_v10.3.8_ohos',
-    note: 'OHOS fork (caveat: v13 static FilePicker.pickFiles vs v10 FilePicker.platform.pickFiles; wrap in Phase 2)',
+    note: 'OHOS fork (compatible with PiliPlus audio_handler.dart 0.18.18 API surface)',
   ),
   'image_cropper': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/fluttertpc_image_cropper.git',
@@ -176,14 +178,9 @@ const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
     note: 'OHOS fork from openharmony-sig/fluttertpc_image_cropper',
   ),
 
-  // Transitive & federated OHOS overrides (3)
-  'shared_preferences': OverrideSpec.git(
-    url: 'https://gitcode.com/openharmony-sig/flutter_packages.git',
-    path: 'packages/shared_preferences/shared_preferences',
-    ref: 'br_shared_preferences-v2.5.4_ohos',
-    note: 'Transitive OHOS fork (via chat_bottom_container; proven in biliharmony ca439ed)',
-    isTransitive: true,
-  ),
+  // Transitive & federated OHOS overrides (2)
+  // Note: `shared_preferences` is no longer in the OHOS dependency graph now
+  // that `chat_bottom_container` is overridden by our pure-Dart local plugin.
   'sqflite': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/flutter_sqflite.git',
     path: 'sqflite',
@@ -198,47 +195,94 @@ const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
     note: 'Federated OHOS implementation for permission_handler_platform_interface',
     isTransitive: true,
   ),
-};
-
-/// Local HarmonyOS plugins under `ohos_plugins/`.
-const Map<String, OverrideSpec> kLocalOhosPluginOverrides = <String, OverrideSpec>{
-  'bili_harmony_native': OverrideSpec.path(
-    'ohos_plugins/bili_harmony_native',
-    note: 'Local HarmonyOS native plugin (photo gallery, systemShare, window/device, bilimpv/AVSession/PiP/AVMux, liquid glass, desktop widget)',
+  'win32': OverrideSpec.version(
+    '^5.10.1',
+    note: 'Align win32 with openharmony-sig flutter_plus_plugins & win32_registry (Windows-only, unused on OHOS)',
+    isTransitive: true,
   ),
 };
 
-/// 7 direct native plugins requiring custom `ohos_plugins/` bridges (backed by
-/// `ohos/entry/src/main/ets/bili_plugins/` and `ohos_plugins/bili_harmony_native`).
-const Map<String, String> kCustomBridgeNotes = <String, String>{
-  'media_kit': 'Bridged on OHOS via libbilimpv.so (BiliPlayerPlugin / HarmonyPlayerBridge)',
-  'media_kit_video': 'Bridged on OHOS via Flutter Texture + libbilimpv.so (HarmonyPlayerBridge)',
-  'media_kit_libs_video': 'Android/iOS/Desktop only; OHOS bundles libmpv.so + libdep.so in ohos/entry/libs/arm64-v8a',
-  'saver_gallery': 'Bridged on OHOS via photoAccessHelper (BiliMediaExportPlugin / HarmonyMediaExport)',
-  'flutter_volume_controller': 'Bridged on OHOS via @kit.AudioKit AudioVolumeManager (BiliDevicePlugin / HarmonyDevice)',
-  'screen_brightness_platform_interface': 'Bridged on OHOS via @kit.ArkUI window brightness + setAutoReset (BiliDevicePlugin / HarmonyDevice)',
-  'chat_bottom_container': 'Android/iOS keyboard height plugin; needs lightweight OHOS viewInsets shim in Phase 2',
-};
+/// Local HarmonyOS plugins & shims under `ohos_plugins/` (11 total:
+/// `bili_harmony_native` + 10 direct upstream dependency overrides).
+const Map<String, OverrideSpec> kLocalOhosPluginOverrides =
+    <String, OverrideSpec>{
+      'bili_harmony_native': OverrideSpec.path(
+        'ohos_plugins/bili_harmony_native',
+        note: 'Local HarmonyOS native plugin (photo gallery, systemShare, window/device, bilimpv/AVSession/PiP/AVMux, liquid glass, desktop widget)',
+      ),
+      'media_kit': OverrideSpec.path(
+        'ohos_plugins/media_kit',
+        note: 'Local OHOS media_kit bridge backed by libbilimpv.so via BiliPlayerPlugin (com.piliplus.harmony/player)',
+      ),
+      'media_kit_video': OverrideSpec.path(
+        'ohos_plugins/media_kit_video',
+        note: 'Local OHOS media_kit_video rendering Flutter Texture + subtitle overlay for libbilimpv.so',
+      ),
+      'media_kit_libs_video': OverrideSpec.path(
+        'ohos_plugins/media_kit_libs_video',
+        note: 'Local OHOS no-op package (libmpv.so + libdep.so + libbilimpv.so bundled natively in ohos/entry/libs/arm64-v8a)',
+      ),
+      'saver_gallery': OverrideSpec.path(
+        'ohos_plugins/saver_gallery',
+        note: 'Local OHOS saver_gallery bridge backed by BiliMediaExportPlugin (photoAccessHelper + DocumentViewPicker)',
+      ),
+      'flutter_volume_controller': OverrideSpec.path(
+        'ohos_plugins/flutter_volume_controller',
+        note: 'Local OHOS flutter_volume_controller bridge backed by BiliDevicePlugin (@kit.AudioKit AudioVolumeManager)',
+      ),
+      'screen_brightness_platform_interface': OverrideSpec.path(
+        'ohos_plugins/screen_brightness_platform_interface',
+        note: 'Local OHOS screen_brightness_platform_interface bridge backed by BiliDevicePlugin (@kit.ArkUI window brightness + autoReset)',
+      ),
+      'chat_bottom_container': OverrideSpec.path(
+        'ohos_plugins/chat_bottom_container',
+        note: 'Local OHOS chat_bottom_container driven by MediaQuery.viewInsetsOf(context).bottom / uiScale',
+      ),
+      'nativeapi': OverrideSpec.path(
+        'ohos_plugins/nativeapi',
+        note: 'Local pure-Dart nativeapi no-op stub (eliminates cnativeapi native_toolchain_c build hook on OHOS)',
+      ),
+      'file_picker': OverrideSpec.path(
+        'ohos_plugins/file_picker',
+        note: 'Local OHOS file_picker v13 static API shim backed by BiliMediaExportPlugin (DocumentViewPicker)',
+      ),
+      'native_device_orientation': OverrideSpec.path(
+        'ohos_plugins/native_device_orientation',
+        note: 'Local OHOS native_device_orientation shim matching PiliPlus OrientationParams fork',
+      ),
+      'window_manager': OverrideSpec.path(
+        'ohos_plugins/window_manager',
+        note: 'Local pure-Dart stub for desktop-only window_manager (eliminates nativeapi_flutter desktop compile deps on OHOS)',
+      ),
+      'screen_retriever': OverrideSpec.path(
+        'ohos_plugins/screen_retriever',
+        note: 'Local pure-Dart stub for desktop-only screen_retriever (eliminates nativeapi_flutter desktop compile deps on OHOS)',
+      ),
+      'tray_manager': OverrideSpec.path(
+        'ohos_plugins/tray_manager',
+        note: 'Local pure-Dart stub for desktop-only tray_manager (eliminates nativeapi_flutter desktop compile deps on OHOS)',
+      ),
+    };
 
-/// 14 desktop / Android / iOS-only plugins safely unused on OHOS.
-/// Note: `jni` and `nativeapi` use Dart `native_toolchain_c` build hooks; if
-/// `flutter build hap` rejects `ohos` target in `hook/build.dart`, add no-op
-/// OHOS stubs under `ohos_plugins/` and register them in `kLocalOhosPluginOverrides`.
+/// Remaining direct native plugins still needing custom `ohos_plugins/` bridges.
+/// All 7 original custom bridges (plus file_picker, native_device_orientation,
+/// and nativeapi) are now implemented in `kLocalOhosPluginOverrides`.
+const Map<String, String> kCustomBridgeNotes = <String, String>{};
+
+/// 13 desktop / Android / iOS-only plugins safely unused on OHOS.
+/// Note: `jni` (1.3.0) uses legacy `ffiPlugin` for android/linux/windows only
+/// with no `hook/build.dart`, so upstream `jni` compiles cleanly on OHOS.
 const Set<String> kPlatformNoOpPlugins = <String>{
   'audio_service_mpris',
   'dynamic_color',
   'flutter_displaymode',
   'jni',
   'live_photo_maker',
-  'nativeapi',
   'nm',
   'permission_handler_android',
   'permission_handler_apple',
-  'screen_retriever',
-  'tray_manager',
   'webview_all_linux',
   'win32',
-  'window_manager',
 };
 
 /// 54 pure-Dart / Flutter UI packages requiring no OHOS native code.
@@ -330,7 +374,9 @@ ParsedPubspec parsePubspec(File file) {
 
   void flushOverride() {
     if (currentOverrideName != null && currentOverrideBlock != null) {
-      upstreamOverrides[currentOverrideName!] = List<String>.from(currentOverrideBlock!);
+      upstreamOverrides[currentOverrideName!] = List<String>.from(
+        currentOverrideBlock!,
+      );
     }
     currentOverrideName = null;
     currentOverrideBlock = null;
@@ -342,7 +388,9 @@ ParsedPubspec parsePubspec(File file) {
   for (final rawLine in lines) {
     final trimmed = rawLine.trim();
     if (trimmed.isEmpty || trimmed.startsWith('#')) {
-      if (currentSection == 'dependency_overrides' && currentOverrideBlock != null && trimmed.isNotEmpty) {
+      if (currentSection == 'dependency_overrides' &&
+          currentOverrideBlock != null &&
+          trimmed.isNotEmpty) {
         currentOverrideBlock!.add(rawLine);
       }
       continue;
@@ -397,9 +445,11 @@ ParsedPubspec parsePubspec(File file) {
 }
 
 PluginCategory classifyPackage(String name) {
-  if (kLocalOhosPluginOverrides.containsKey(name)) return PluginCategory.localOhosPlugin;
+  if (kLocalOhosPluginOverrides.containsKey(name))
+    return PluginCategory.localOhosPlugin;
   if (kOhosForkOverrides.containsKey(name)) return PluginCategory.ohosFork;
-  if (kCustomBridgeNotes.containsKey(name)) return PluginCategory.needsCustomBridge;
+  if (kCustomBridgeNotes.containsKey(name))
+    return PluginCategory.needsCustomBridge;
   if (kPlatformNoOpPlugins.contains(name)) return PluginCategory.platformNoOp;
   if (kPureDartPackages.contains(name)) return PluginCategory.pureDart;
   return PluginCategory.unknown;
@@ -411,18 +461,29 @@ String buildOverridesYaml(
   bool includeTransitiveOhosForks = true,
 }) {
   final out = StringBuffer()
-    ..writeln('# GENERATED BY tool/ohos_pubspec.dart -- DO NOT COMMIT (gitignored).')
-    ..writeln('# Upstream pubspec.yaml remains 100% untouched for Android & daily sync.')
+    ..writeln(
+      '# GENERATED BY tool/ohos_pubspec.dart -- DO NOT COMMIT (gitignored).',
+    )
+    ..writeln(
+      '# Upstream pubspec.yaml remains 100% untouched for Android & daily sync.',
+    )
     ..writeln('#')
-    ..writeln('# Upstream environment: sdk=${parsed.sdkConstraint ?? "unknown"}, flutter=${parsed.flutterConstraint ?? "unknown"}')
-    ..writeln('# Recommended OHOS SDK: CPF-Flutter/flutter_flutter@oh-3.50.0-preview (Flutter 3.50.0 + Dart 3.14.0)')
+    ..writeln(
+      '# Upstream environment: sdk=${parsed.sdkConstraint ?? "unknown"}, flutter=${parsed.flutterConstraint ?? "unknown"}',
+    )
+    ..writeln(
+      '# Recommended OHOS SDK: CPF-Flutter/flutter_flutter@oh-3.50.0-preview (Flutter 3.50.0 + Dart 3.14.0)',
+    )
     ..writeln('dependency_overrides:');
 
   final emitted = <String>{};
 
   // 1. Local HarmonyOS plugins under ohos_plugins/
   for (final entry in kLocalOhosPluginOverrides.entries) {
-    for (final line in entry.value.toYamlLines(entry.key, pathPrefix: pathPrefix)) {
+    for (final line in entry.value.toYamlLines(
+      entry.key,
+      pathPrefix: pathPrefix,
+    )) {
       out.writeln(line);
     }
     emitted.add(entry.key);
@@ -431,25 +492,42 @@ String buildOverridesYaml(
   // 2. OHOS forks for direct dependencies + transitive/federated OHOS overrides
   final directSet = parsed.dependencies.toSet();
   for (final entry in kOhosForkOverrides.entries) {
-    if (!directSet.contains(entry.key) && !(includeTransitiveOhosForks && entry.value.isTransitive)) {
+    if (!directSet.contains(entry.key) &&
+        !(includeTransitiveOhosForks && entry.value.isTransitive)) {
       continue;
     }
-    for (final line in entry.value.toYamlLines(entry.key, pathPrefix: pathPrefix)) {
+    for (final line in entry.value.toYamlLines(
+      entry.key,
+      pathPrefix: pathPrefix,
+    )) {
       out.writeln(line);
     }
     emitted.add(entry.key);
   }
 
-  // 3. Preserve non-conflicting upstream dependency_overrides so git overrides
-  //    required by PiliPlus (e.g. media_kit forks, flutter_inappwebview_android/windows)
-  //    are never silently dropped.
+  // 3. Preserve non-conflicting upstream dependency_overrides except upstream
+  //    Android/iOS/Windows platform sub-packages superseded by OHOS overrides
+  //    (otherwise `pub get` still clones unused upstream git repositories).
+  const skippedUpstreamOverrides = <String>{
+    'media_kit_libs_android_video',
+    'media_kit_libs_ios_video',
+    'media_kit_libs_windows_video',
+    'media_kit_native_event_loop',
+    'flutter_inappwebview_android',
+    'flutter_inappwebview_windows',
+  };
   var wroteHeader = false;
   for (final entry in parsed.upstreamOverrides.entries) {
-    if (emitted.contains(entry.key)) continue;
+    if (emitted.contains(entry.key) ||
+        skippedUpstreamOverrides.contains(entry.key)) {
+      continue;
+    }
     if (!wroteHeader) {
       out
         ..writeln('')
-        ..writeln('  # Preserved from upstream pubspec.yaml dependency_overrides');
+        ..writeln(
+          '  # Preserved from upstream pubspec.yaml dependency_overrides',
+        );
       wroteHeader = true;
     }
     for (final line in entry.value) {
@@ -469,7 +547,9 @@ void printAuditReport(ParsedPubspec parsed) {
     counts[classifyPackage(dep)]!.add(dep);
   }
 
-  final transitiveCount = kOhosForkOverrides.values.where((OverrideSpec s) => s.isTransitive).length;
+  final transitiveCount = kOhosForkOverrides.values
+      .where((OverrideSpec s) => s.isTransitive)
+      .length;
 
   stdout
     ..writeln('=== PiliPlus OHOS Plugin Audit (from pubspec.yaml) ===')
@@ -477,16 +557,60 @@ void printAuditReport(ParsedPubspec parsed) {
     ..writeln('Upstream Flutter: ${parsed.flutterConstraint ?? "unspecified"}')
     ..writeln('Total direct dependencies: ${parsed.dependencies.length}')
     ..writeln('')
-    ..writeln('  [Pure Dart / Flutter]  (${counts[PluginCategory.pureDart]!.length}): ${counts[PluginCategory.pureDart]!.join(", ")}')
-    ..writeln('  [OHOS Git Forks]       (${counts[PluginCategory.ohosFork]!.length} direct + $transitiveCount transitive/federated): ${counts[PluginCategory.ohosFork]!.join(", ")}')
-    ..writeln('  [Local ohos_plugins/]  (${kLocalOhosPluginOverrides.length}): ${kLocalOhosPluginOverrides.keys.join(", ")}')
-    ..writeln('  [Custom OHOS Bridge]   (${counts[PluginCategory.needsCustomBridge]!.length}): ${counts[PluginCategory.needsCustomBridge]!.join(", ")}')
-    ..writeln('  [Platform No-Op]       (${counts[PluginCategory.platformNoOp]!.length}): ${counts[PluginCategory.platformNoOp]!.join(", ")}');
+    ..writeln(
+      '  [Pure Dart / Flutter]  (${counts[PluginCategory.pureDart]!.length}): ${counts[PluginCategory.pureDart]!.join(", ")}',
+    )
+    ..writeln(
+      '  [OHOS Git Forks]       (${counts[PluginCategory.ohosFork]!.length} direct + $transitiveCount transitive/federated): ${counts[PluginCategory.ohosFork]!.join(", ")}',
+    )
+    ..writeln(
+      '  [Local ohos_plugins/]  (${counts[PluginCategory.localOhosPlugin]!.length} direct + bili_harmony_native = ${kLocalOhosPluginOverrides.length} total): ${counts[PluginCategory.localOhosPlugin]!.join(", ")}',
+    )
+    ..writeln(
+      '  [Custom OHOS Bridge]   (${counts[PluginCategory.needsCustomBridge]!.length}): ${counts[PluginCategory.needsCustomBridge]!.join(", ")}',
+    )
+    ..writeln(
+      '  [Platform No-Op]       (${counts[PluginCategory.platformNoOp]!.length}): ${counts[PluginCategory.platformNoOp]!.join(", ")}',
+    );
   if (counts[PluginCategory.unknown]!.isNotEmpty) {
-    stdout.writeln('  [UNCLASSIFIED!]        (${counts[PluginCategory.unknown]!.length}): ${counts[PluginCategory.unknown]!.join(", ")}');
+    stdout.writeln(
+      '  [UNCLASSIFIED!]        (${counts[PluginCategory.unknown]!.length}): ${counts[PluginCategory.unknown]!.join(", ")}',
+    );
   } else {
     stdout.writeln('  [UNCLASSIFIED!]        (0): none');
   }
+}
+
+/// Detects whether the active Flutter SDK wrapping the running Dart binary
+/// reports `0.0.0-unknown` (as seen on shallow/preview `flutter_ohos_350`
+/// checkouts without git version tags), where any `environment.flutter` pin
+/// causes `flutter pub get` version solving to fail.
+bool _detectUnknownFlutterSdkVersion() {
+  try {
+    final dartExe = File(Platform.resolvedExecutable);
+    // <flutter_root>/bin/cache/dart-sdk/bin/dart(.exe)
+    final cacheDir = dartExe.parent.parent.parent;
+    final versionJson = File(
+      '${cacheDir.path}${Platform.pathSeparator}flutter.version.json',
+    );
+    if (versionJson.existsSync()) {
+      final raw = versionJson.readAsStringSync();
+      if (raw.contains('0.0.0-unknown')) {
+        return true;
+      }
+    }
+    final flutterRoot = cacheDir.parent.parent;
+    final versionFile = File(
+      '${flutterRoot.path}${Platform.pathSeparator}version',
+    );
+    if (versionFile.existsSync()) {
+      final raw = versionFile.readAsStringSync().trim();
+      if (raw.isEmpty || raw.contains('0.0.0-unknown')) {
+        return true;
+      }
+    }
+  } catch (_) {}
+  return false;
 }
 
 /// Writes an ephemeral OHOS build pubspec.yaml + pubspec_overrides.yaml into
@@ -502,6 +626,14 @@ void writeEphemeralWorkspace({
     ephemeralDir.createSync(recursive: true);
   }
 
+  final normalizedFlutter = flutterConstraint.trim().toLowerCase();
+  final unknownSdk = _detectUnknownFlutterSdkVersion();
+  final dropFlutterPin =
+      normalizedFlutter.isEmpty ||
+      normalizedFlutter == 'none' ||
+      normalizedFlutter == 'any' ||
+      unknownSdk;
+
   final patched = StringBuffer();
   var inEnvironment = false;
   var injectedNativePlugin = false;
@@ -516,7 +648,9 @@ void writeEphemeralWorkspace({
       patched.writeln(line);
       if (top.group(1) == 'dependencies' && !injectedNativePlugin) {
         patched
-          ..writeln('  # Injected for ephemeral OHOS build only (upstream pubspec.yaml untouched)')
+          ..writeln(
+            '  # Injected for ephemeral OHOS build only (upstream pubspec.yaml untouched)',
+          )
           ..writeln('  bili_harmony_native:')
           ..writeln('    path: ohos_plugins/bili_harmony_native');
         injectedNativePlugin = true;
@@ -529,7 +663,14 @@ void writeEphemeralWorkspace({
       continue;
     }
     if (inEnvironment && envFlutterRe.hasMatch(line)) {
-      patched.writeln('  flutter: "$flutterConstraint"');
+      if (dropFlutterPin) {
+        patched.writeln(
+          '  # flutter constraint omitted for OHOS preview SDK '
+          '(${unknownSdk ? "detected 0.0.0-unknown" : "requested $flutterConstraint"})',
+        );
+      } else {
+        patched.writeln('  flutter: "$flutterConstraint"');
+      }
       continue;
     }
 
@@ -543,9 +684,16 @@ void writeEphemeralWorkspace({
   File('${ephemeralDir.path}${Platform.pathSeparator}pubspec_overrides.yaml')
       .writeAsStringSync(overridesYaml);
 
+  final flutterSummary = dropFlutterPin
+      ? (unknownSdk ? 'omitted (SDK reports 0.0.0-unknown)' : 'omitted')
+      : flutterConstraint;
   stdout
-    ..writeln('Generated ephemeral OHOS pubspec.yaml (sdk: $sdkConstraint, flutter: $flutterConstraint) & pubspec_overrides.yaml in ${ephemeralDir.path}')
-    ..writeln('NOTE: Directory junctions for lib/, assets/, ohos/, ohos_plugins/ are managed by tool/ohos_build.ps1.');
+    ..writeln(
+      'Generated ephemeral OHOS pubspec.yaml (sdk: $sdkConstraint, flutter: $flutterSummary) & pubspec_overrides.yaml in ${ephemeralDir.path}',
+    )
+    ..writeln(
+      'NOTE: Directory junctions for lib/, assets/, ohos/, ohos_plugins/ are managed by tool/ohos_build.ps1.',
+    );
 }
 
 void main(List<String> args) {
@@ -555,13 +703,13 @@ void main(List<String> args) {
   var failOnUnknown = false;
   String? ephemeralDirPath;
   var ephemeralSdk = '>=3.14.0';
-  var ephemeralFlutter = '>=3.50.0';
+  var ephemeralFlutter = 'none';
 
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
-    if (arg == '--report') {
+    if (arg == '--report' || arg == '--report-only') {
       reportOnly = true;
-    } else if (arg == '--strict') {
+    } else if (arg == '--strict' || arg == '--strict-audit') {
       failOnUnknown = true;
     } else if (arg == '--pubspec' && i + 1 < args.length) {
       pubspecPath = args[++i];
@@ -576,13 +724,27 @@ void main(List<String> args) {
     } else if (arg == '--help' || arg == '-h') {
       stdout
         ..writeln('Usage: dart tool/ohos_pubspec.dart [options]')
-        ..writeln('  --pubspec <path>         Path to upstream pubspec.yaml (default: pubspec.yaml)')
-        ..writeln('  --output <path>          Output pubspec_overrides.yaml path (default: pubspec_overrides.yaml)')
-        ..writeln('  --report                 Print dependency classification report without writing files')
-        ..writeln('  --strict                 Exit non-zero if any dependency in pubspec.yaml is unclassified')
-        ..writeln('  --ephemeral-dir <dir>    Generate ephemeral OHOS workspace pubspec + overrides')
-        ..writeln('  --sdk <constraint>       Dart SDK constraint for --ephemeral-dir (default: ">=3.14.0")')
-        ..writeln('  --flutter <constraint>   Flutter constraint for --ephemeral-dir (default: ">=3.50.0")');
+        ..writeln(
+          '  --pubspec <path>         Path to upstream pubspec.yaml (default: pubspec.yaml)',
+        )
+        ..writeln(
+          '  --output <path>          Output pubspec_overrides.yaml path (default: pubspec_overrides.yaml)',
+        )
+        ..writeln(
+          '  --report / --report-only Print dependency classification report without writing files',
+        )
+        ..writeln(
+          '  --strict / --strict-audit Exit non-zero if any dependency in pubspec.yaml is unclassified',
+        )
+        ..writeln(
+          '  --ephemeral-dir <dir>    Generate ephemeral OHOS workspace pubspec + overrides',
+        )
+        ..writeln(
+          '  --sdk <constraint>       Dart SDK constraint for --ephemeral-dir (default: ">=3.14.0")',
+        )
+        ..writeln(
+          '  --flutter <constraint>   Flutter constraint for --ephemeral-dir (default: "none"; auto-omitted on 0.0.0-unknown SDK)',
+        );
       return;
     }
   }
@@ -601,7 +763,9 @@ void main(List<String> args) {
       .where((String d) => classifyPackage(d) == PluginCategory.unknown)
       .toList();
   if (failOnUnknown && unknowns.isNotEmpty) {
-    stderr.writeln('ERROR: Unclassified dependencies in pubspec.yaml: ${unknowns.join(", ")}');
+    stderr.writeln(
+      'ERROR: Unclassified dependencies in pubspec.yaml: ${unknowns.join(", ")}',
+    );
     exitCode = 3;
     return;
   }
@@ -623,5 +787,7 @@ void main(List<String> args) {
   final outFile = File(outputPath)..writeAsStringSync(yaml);
   stdout
     ..writeln('')
-    ..writeln('Wrote ${outFile.path} (${yaml.length} bytes). Upstream $pubspecPath was NOT modified.');
+    ..writeln(
+      'Wrote ${outFile.path} (${yaml.length} bytes). Upstream $pubspecPath was NOT modified.',
+    );
 }

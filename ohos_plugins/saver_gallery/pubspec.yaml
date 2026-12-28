@@ -1,0 +1,11 @@
+name: saver_gallery
+description: HarmonyOS (OHOS) override for saver_gallery backed by BiliMediaExportPlugin (photoAccessHelper & DocumentViewPicker).
+version: 5.0.2
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter

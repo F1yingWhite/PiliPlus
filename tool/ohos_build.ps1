@@ -3,20 +3,23 @@
   Zero-conflict HarmonyOS (OHOS) build helper for PiliPlus on Windows.
 
 .DESCRIPTION
-  1. Keeps upstream `pubspec.yaml` 100% clean for git & daily upstream sync.
-  2. Runs `tool/ohos_pubspec.dart` to generate gitignored `pubspec_overrides.yaml`
+  1. Keeps upstream `pubspec.yaml`, `lib/`, and `lib/scripts/patch.ps1` 100% clean
+     for git & daily upstream sync.
+  2. Auto-detects DevEco Studio (`DEVECO_SDK_HOME`, `JAVA_HOME`, `NODE_HOME`,
+     `ohpm`, `hvigorw`, `hdc`) and adds them to PATH.
+  3. Runs `tool/ohos_pubspec.dart` to generate gitignored `pubspec_overrides.yaml`
      (or an ephemeral OHOS workspace via `-EphemeralWorkspace`, which relaxes
-     upstream's exact `flutter: 3.50.4` pin to `>=3.50.0` for
-     `CPF-Flutter/flutter_flutter@oh-3.50.0-preview` and injects
-     `bili_harmony_native`).
-  3. Optionally applies PiliPlus's `lib/scripts/patch.ps1` framework patches to
-     the OHOS Flutter SDK + pub cache (`-ApplyFrameworkPatches`).
-  4. Runs `<flutter_ohos>\bin\flutter.bat pub get` and `flutter build hap`.
+     upstream's exact `flutter: 3.50.4` pin to `>=3.50.0` for `flutter_ohos_350`
+     and injects `bili_harmony_native`).
+  4. Optionally applies PiliPlus's framework + `material_ui` + `cupertino_ui`
+     patches idempotently using OHOS-adapted overrides in `tool/ohos_patches/`
+     (`-ApplyFrameworkPatches`).
+  5. Runs `<flutter_ohos>\bin\flutter.bat pub get` and `flutter build hap`.
 
 .EXAMPLE
   .\tool\ohos_build.ps1 -ReportOnly -StrictAudit
-  .\tool\ohos_build.ps1 -EphemeralWorkspace -PubGetOnly
-  .\tool\ohos_build.ps1 -EphemeralWorkspace -BuildMode debug -TargetPlatform ohos-arm64
+  .\tool\ohos_build.ps1 -EphemeralWorkspace -ApplyFrameworkPatches -PubGetOnly
+  .\tool\ohos_build.ps1 -EphemeralWorkspace -ApplyFrameworkPatches -BuildMode debug -NoCodesign
   .\tool\ohos_build.ps1 -CleanOverrides
 #>
 [CmdletBinding()]
@@ -30,10 +33,18 @@ param(
       'C:\src\flutter_ohos'
     }
   ),
+  [string]$DevEcoRoot = $(
+    if ($env:DEVECO_HOME) {
+      $env:DEVECO_HOME
+    } else {
+      'C:\Program Files\Huawei\DevEco Studio'
+    }
+  ),
   [ValidateSet('debug', 'profile', 'release')]
   [string]$BuildMode = 'debug',
-  [ValidateSet('ohos-arm64', 'ohos-x64')]
+  [ValidateSet('ohos-arm64')]
   [string]$TargetPlatform = 'ohos-arm64',
+  [switch]$NoCodesign,
   [switch]$PubGetOnly,
   [switch]$ReportOnly,
   [switch]$StrictAudit,
@@ -49,7 +60,8 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $FlutterBat = Join-Path $FlutterOhosRoot 'bin\flutter.bat'
-$DartBat = Join-Path $FlutterOhosRoot 'bin\dart.bat'
+$DartExe = Join-Path $FlutterOhosRoot 'bin\cache\dart-sdk\bin\dart.exe'
+$DartBat = if (Test-Path -LiteralPath $DartExe) { $DartExe } else { Join-Path $FlutterOhosRoot 'bin\dart.bat' }
 $OverridesPath = Join-Path $RepoRoot 'pubspec_overrides.yaml'
 
 if ($CleanOverrides) {
@@ -59,12 +71,12 @@ if ($CleanOverrides) {
   }
   $ephemeralFull = Join-Path $RepoRoot $EphemeralDir
   if (Test-Path -LiteralPath $ephemeralFull) {
-    # Remove junctions cleanly before removing directory tree
-    foreach ($dirName in @('lib', 'assets', 'ohos', 'ohos_plugins', 'tool')) {
-      $junc = Join-Path $ephemeralFull $dirName
-      if (Test-Path -LiteralPath $junc) {
-        cmd /c rmdir "$junc" 2>$null | Out-Null
-      }
+    # Remove any nested junctions cleanly before removing directory tree
+    $junctionPaths = Get-ChildItem -LiteralPath $ephemeralFull -Recurse -Force -ErrorAction SilentlyContinue |
+      Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
+      Sort-Object { $_.FullName.Length } -Descending
+    foreach ($jp in $junctionPaths) {
+      cmd /c rmdir "$($jp.FullName)" 2>$null | Out-Null
     }
     Remove-Item -Recurse -Force -LiteralPath $ephemeralFull
     Write-Host "[ohos_build] Removed ephemeral workspace $ephemeralFull"
@@ -79,6 +91,47 @@ if (-not (Test-Path -LiteralPath $DartBat)) {
   throw "dart not found at '$DartBat'."
 }
 
+function Initialize-DevEcoEnv {
+  param([string]$Root, [string]$FlutterRoot)
+  $pathEntries = New-Object System.Collections.Generic.List[string]
+  $pathEntries.Add((Join-Path $FlutterRoot 'bin'))
+
+  if (Test-Path -LiteralPath $Root) {
+    $sdkDir = Join-Path $Root 'sdk'
+    $jbrDir = Join-Path $Root 'jbr'
+    $nodeDir = Join-Path $Root 'tools\node'
+    $ohpmDir = Join-Path $Root 'tools\ohpm'
+    $hvigorDir = Join-Path $Root 'tools\hvigor'
+    $toolchainsDir = Join-Path $sdkDir 'default\openharmony\toolchains'
+
+    if (Test-Path -LiteralPath $sdkDir) { $env:DEVECO_SDK_HOME = $sdkDir }
+    if (Test-Path -LiteralPath $jbrDir) { $env:JAVA_HOME = $jbrDir }
+    if (Test-Path -LiteralPath $nodeDir) { $env:NODE_HOME = $nodeDir }
+    if (Test-Path -LiteralPath $ohpmDir) { $env:OHPM_HOME = $ohpmDir }
+    if (Test-Path -LiteralPath $hvigorDir) { $env:HVIGOR_HOME = $hvigorDir }
+
+    foreach ($p in @(
+      (Join-Path $ohpmDir 'bin'),
+      (Join-Path $hvigorDir 'bin'),
+      $nodeDir,
+      (Join-Path $jbrDir 'bin'),
+      $toolchainsDir
+    )) {
+      if (Test-Path -LiteralPath $p) { $pathEntries.Add($p) }
+    }
+  }
+
+  $env:Path = ($pathEntries -join ';') + ';' + $env:Path
+  # GitCode OHOS plugin mirrors include large example LFS binaries (e.g. audio_service
+  # example mp4) whose LFS endpoint requires auth; skip LFS smudge during pub get.
+  $env:GIT_LFS_SKIP_SMUDGE = '1'
+  # If a short PUB_CACHE junction (C:\.pc) exists, prefer it to avoid Windows
+  # 260-char MAX_PATH errors on deep monorepo paths in openharmony-sig/flutter_packages.
+  if (-not $env:PUB_CACHE -and (Test-Path -LiteralPath 'C:\.pc')) {
+    $env:PUB_CACHE = 'C:\.pc'
+  }
+}
+
 function Assert-PubspecClean {
   param([string]$Stage)
   $diff = & git -C $RepoRoot diff -- pubspec.yaml 2>$null
@@ -87,10 +140,328 @@ function Assert-PubspecClean {
   }
 }
 
+function Test-OhosSigningConfigured {
+  param([string]$OhosRoot)
+  $profilePath = Join-Path $OhosRoot 'build-profile.json5'
+  if (Test-Path -LiteralPath $profilePath) {
+    $raw = Get-Content -Raw -LiteralPath $profilePath
+    if ($raw -match 'signingConfigs"\s*:\s*\[\s*\{') {
+      return $true
+    }
+  }
+  $signFile = Join-Path $OhosRoot '.sign\sign-config.json5'
+  if (Test-Path -LiteralPath $signFile) {
+    $raw = Get-Content -Raw -LiteralPath $signFile
+    if ($raw -match 'signingConfigs"\s*:\s*\[\s*\{') {
+      return $true
+    }
+  }
+  return $false
+}
+
+function Apply-PatchIdempotent {
+  param(
+    [string]$TargetDir,
+    [string]$PatchPath,
+    [string]$Label
+  )
+  $tmpPatch = [System.IO.Path]::GetTempFileName()
+  $prevEap = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $lfContent = ([System.IO.File]::ReadAllText($PatchPath)) -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllText($tmpPatch, $lfContent, (New-Object System.Text.UTF8Encoding $false))
+
+    & git -C $TargetDir apply --check -R $tmpPatch 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      Write-Host "  [patch] already applied: $Label"
+      return
+    }
+    $errOut = & git -C $TargetDir apply $tmpPatch 2>&1
+    if ($LASTEXITCODE -ne 0) {
+      throw "[ohos_build] Failed to apply patch '$Label' in '$TargetDir': $($errOut -join ' | ')"
+    }
+    Write-Host "  [patch] applied: $Label"
+  } finally {
+    $ErrorActionPreference = $prevEap
+    Remove-Item -LiteralPath $tmpPatch -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Invoke-OhosFrameworkPatches {
+  param(
+    [string]$FlutterRoot,
+    [string]$Repo
+  )
+  Write-Host "[ohos_build] Applying PiliPlus Flutter SDK patches to $FlutterRoot ..."
+  $frameworkPatchNames = @(
+    'modal_barrier.patch',
+    'text_selection.patch',
+    'mouse_cursor.patch',
+    'image_anim.patch',
+    'layout_builder.patch',
+    'navigation_drawer.patch',
+    'popup_menu.patch',
+    'fab.patch',
+    'null_safety_for_selectable_region.patch',
+    'selectable_region.patch',
+    'editable_text.patch',
+    'text_field.patch',
+    'scroll_position.patch',
+    'scrollable.patch',
+    'scrollable_gesture.patch',
+    'draggable_scrollable_sheet.patch',
+    'scaffold.patch',
+    'text.patch',
+    'text_painter.patch',
+    'sliver.patch',
+    'double_tap_gesture.patch',
+    'media_query.patch',
+    'hero.patch',
+    'sliver_list.patch',
+    'sliver_persistent_header.patch',
+    'bottom_sheet_android.patch',
+    'scroll_view.patch',
+    'navigator.patch'
+  )
+
+  foreach ($name in $frameworkPatchNames) {
+    $ohosOverride = Join-Path $Repo "tool\ohos_patches\$name"
+    $upstreamPatch = Join-Path $Repo "lib\scripts\$name"
+    if (Test-Path -LiteralPath $ohosOverride) {
+      Apply-PatchIdempotent -TargetDir $FlutterRoot -PatchPath $ohosOverride -Label "ohos_patches/$name"
+    } elseif (Test-Path -LiteralPath $upstreamPatch) {
+      Apply-PatchIdempotent -TargetDir $FlutterRoot -PatchPath $upstreamPatch -Label "lib/scripts/$name"
+    } else {
+      throw "[ohos_build] Missing patch file: $upstreamPatch"
+    }
+  }
+}
+
+function Invoke-OhosPubCachePatches {
+  param([string]$Repo)
+  $pubCache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { Join-Path $env:LOCALAPPDATA 'Pub\Cache' }
+  $hostedDir = Join-Path $pubCache 'hosted\pub.dev'
+  if (-not (Test-Path -LiteralPath $hostedDir)) {
+    throw "[ohos_build] Pub cache hosted directory not found: $hostedDir"
+  }
+
+  $materialUiDir = Get-ChildItem -LiteralPath $hostedDir -Directory |
+    Where-Object { $_.Name -like 'material_ui-*' } |
+    Sort-Object Name |
+    Select-Object -Last 1
+  if (-not $materialUiDir) {
+    throw "[ohos_build] material_ui package not found in $hostedDir (run flutter pub get first)"
+  }
+  Write-Host "[ohos_build] Applying material_ui patches to $($materialUiDir.FullName) ..."
+  $materialPatchNames = @(
+    'modal_barrier_material.patch',
+    'navigation_drawer.patch',
+    'popup_menu.patch',
+    'fab.patch',
+    'text_field.patch',
+    'scaffold.patch',
+    'tabs.patch',
+    'hero_controller.patch',
+    'app_bar.patch',
+    'flexible_space_bar.patch',
+    'bottom_sheet_android.patch'
+  )
+  foreach ($name in $materialPatchNames) {
+    $ohosOverride = Join-Path $Repo "tool\ohos_patches\material\$name"
+    $upstreamPatch = Join-Path $Repo "lib\scripts\material\$name"
+    $chosen = if (Test-Path -LiteralPath $ohosOverride) { $ohosOverride } else { $upstreamPatch }
+    Apply-PatchIdempotent -TargetDir $materialUiDir.FullName -PatchPath $chosen -Label "material/$name"
+  }
+
+  $cupertinoUiDir = Get-ChildItem -LiteralPath $hostedDir -Directory |
+    Where-Object { $_.Name -like 'cupertino_ui-*' } |
+    Sort-Object Name |
+    Select-Object -Last 1
+  if (-not $cupertinoUiDir) {
+    throw "[ohos_build] cupertino_ui package not found in $hostedDir (run flutter pub get first)"
+  }
+  Write-Host "[ohos_build] Applying cupertino_ui patches to $($cupertinoUiDir.FullName) ..."
+  $cupertinoPatchNames = @('nav_bar.patch')
+  foreach ($name in $cupertinoPatchNames) {
+    $ohosOverride = Join-Path $Repo "tool\ohos_patches\cupertino\$name"
+    $upstreamPatch = Join-Path $Repo "lib\scripts\cupertino\$name"
+    $chosen = if (Test-Path -LiteralPath $ohosOverride) { $ohosOverride } else { $upstreamPatch }
+    Apply-PatchIdempotent -TargetDir $cupertinoUiDir.FullName -PatchPath $chosen -Label "cupertino/$name"
+  }
+
+  # Add TargetPlatform.ohos arms to exhaustive TargetPlatform switches in pub-cache
+  # material_ui / cupertino_ui packages (Flutter-OHOS adds TargetPlatform.ohos).
+  $tpScript = Join-Path $Repo 'tool\ohos_patch_target_platform.dart'
+  if (Test-Path -LiteralPath $tpScript) {
+    & $DartBat $tpScript (Join-Path $materialUiDir.FullName 'lib') (Join-Path $cupertinoUiDir.FullName 'lib')
+    if ($LASTEXITCODE -ne 0) {
+      throw "[ohos_build] ohos_patch_target_platform.dart failed on pub cache (exit $LASTEXITCODE)"
+    }
+  }
+}
+
+function Sync-EphemeralLibOverlay {
+  param(
+    [string]$Repo,
+    [string]$WorkDir
+  )
+  $srcLib = Join-Path $Repo 'lib'
+  $dstLib = Join-Path $WorkDir 'lib'
+
+  # If dstLib is a legacy top-level junction, remove only the junction itself.
+  if (Test-Path -LiteralPath $dstLib) {
+    $item = Get-Item -LiteralPath $dstLib -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+      cmd /c rmdir "$dstLib" 2>$null | Out-Null
+    }
+  }
+
+  function Mount-OverlayLevel {
+    param([string]$SrcDir, [string]$DstDir, [string]$DescendName)
+    New-Item -ItemType Directory -Force -Path $DstDir | Out-Null
+    foreach ($child in Get-ChildItem -LiteralPath $SrcDir -Force) {
+      $dstChild = Join-Path $DstDir $child.Name
+      if ($child.Name -eq $DescendName) {
+        continue
+      }
+      if ($child.PSIsContainer) {
+        if (-not (Test-Path -LiteralPath $dstChild)) {
+          New-Item -ItemType Junction -Path $dstChild -Target $child.FullName | Out-Null
+        }
+      } else {
+        Copy-Item -Force -LiteralPath $child.FullName -Destination $dstChild
+      }
+    }
+  }
+
+  Mount-OverlayLevel -SrcDir $srcLib -DstDir $dstLib -DescendName 'common'
+  Mount-OverlayLevel -SrcDir (Join-Path $srcLib 'common') -DstDir (Join-Path $dstLib 'common') -DescendName 'widgets'
+  Mount-OverlayLevel -SrcDir (Join-Path $srcLib 'common\widgets') -DstDir (Join-Path $dstLib 'common\widgets') -DescendName 'flutter'
+
+  # Also overlay lib/utils/font_utils.dart so dead-code _initWindows() (win32 v6)
+  # compiles cleanly alongside openharmony-sig plugins' win32 v5 without touching upstream lib/.
+  $srcUtils = Join-Path $srcLib 'utils'
+  $dstUtils = Join-Path $dstLib 'utils'
+  if (Test-Path -LiteralPath $dstUtils) {
+    $uItem = Get-Item -LiteralPath $dstUtils -Force
+    if ($uItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+      cmd /c rmdir "$dstUtils" 2>$null | Out-Null
+    }
+  }
+  Mount-OverlayLevel -SrcDir $srcUtils -DstDir $dstUtils -DescendName 'font_utils.dart'
+  $srcFontUtils = Join-Path $srcUtils 'font_utils.dart'
+  $dstFontUtils = Join-Path $dstUtils 'font_utils.dart'
+  $fontRaw = [System.IO.File]::ReadAllText($srcFontUtils)
+  $fontPatched = $fontRaw `
+    -replace 'GetDC\(null\)', 'GetDC(0)' `
+    -replace 'const LPARAM\(0\)', '0' `
+    -replace 'ReleaseDC\(null, hdc\)', 'ReleaseDC(0, hdc)'
+  [System.IO.File]::WriteAllText($dstFontUtils, $fontPatched, (New-Object System.Text.UTF8Encoding $false))
+
+  # Copy only lib/common/widgets/flutter locally in .ohos_ephemeral so we can add
+  # TargetPlatform.ohos arms without touching upstream lib/.
+  $srcFlutterWidgets = Join-Path $srcLib 'common\widgets\flutter'
+  $dstFlutterWidgets = Join-Path $dstLib 'common\widgets\flutter'
+  if (Test-Path -LiteralPath $dstFlutterWidgets) {
+    $fwItem = Get-Item -LiteralPath $dstFlutterWidgets -Force
+    if ($fwItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+      cmd /c rmdir "$dstFlutterWidgets" 2>$null | Out-Null
+    } else {
+      Remove-Item -Recurse -Force -LiteralPath $dstFlutterWidgets
+    }
+  }
+  Copy-Item -Recurse -Force -LiteralPath $srcFlutterWidgets -Destination $dstFlutterWidgets
+
+  $tpScript = Join-Path $Repo 'tool\ohos_patch_target_platform.dart'
+  if (Test-Path -LiteralPath $tpScript) {
+    & $DartBat $tpScript $dstFlutterWidgets
+    if ($LASTEXITCODE -ne 0) {
+      throw "[ohos_build] ohos_patch_target_platform.dart failed on ephemeral lib overlay (exit $LASTEXITCODE)"
+    }
+  }
+}
+
+function Sync-EphemeralOhosOverlay {
+  param(
+    [string]$Repo,
+    [string]$WorkDir
+  )
+  $srcOhos = Join-Path $Repo 'ohos'
+  $dstOhos = Join-Path $WorkDir 'ohos'
+
+  # Remove legacy top-level junction so __dirname inside hvigorfile.ts resolves
+  # to .ohos_ephemeral/ohos (and path.dirname(__dirname) resolves to .ohos_ephemeral).
+  if (Test-Path -LiteralPath $dstOhos) {
+    $item = Get-Item -LiteralPath $dstOhos -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+      cmd /c rmdir "$dstOhos" 2>$null | Out-Null
+    }
+  }
+
+  New-Item -ItemType Directory -Force -Path $dstOhos | Out-Null
+  $skipNames = @('oh_modules', 'node_modules', '.hvigor', 'build', '.cxx', 'har', 'local.properties')
+
+  foreach ($child in Get-ChildItem -LiteralPath $srcOhos -Force) {
+    if ($skipNames -contains $child.Name) { continue }
+    $dstChild = Join-Path $dstOhos $child.Name
+    if ($child.Name -eq 'entry') {
+      New-Item -ItemType Directory -Force -Path $dstChild | Out-Null
+      foreach ($eChild in Get-ChildItem -LiteralPath $child.FullName -Force) {
+        if ($skipNames -contains $eChild.Name) { continue }
+        $dstEChild = Join-Path $dstChild $eChild.Name
+        if ($eChild.Name -eq 'libs') {
+          # Hvigor skips Windows directory junctions during ProcessLibs, which drops
+          # transitive native deps like libdep.so. Materialize real directories and
+          # NTFS hardlinks (or copy fallback) so ProcessLibs packages every .so.
+          if (Test-Path -LiteralPath $dstEChild) {
+            $libsItem = Get-Item -LiteralPath $dstEChild -Force
+            if ($libsItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+              cmd /c rmdir "$dstEChild" 2>$null | Out-Null
+            }
+          }
+          New-Item -ItemType Directory -Force -Path $dstEChild | Out-Null
+          foreach ($libFile in Get-ChildItem -LiteralPath $eChild.FullName -Recurse -File) {
+            $relLib = $libFile.FullName.Substring($eChild.FullName.Length).TrimStart('\')
+            $dstLibFile = Join-Path $dstEChild $relLib
+            $dstLibParent = Split-Path -Parent $dstLibFile
+            if (-not (Test-Path -LiteralPath $dstLibParent)) {
+              New-Item -ItemType Directory -Force -Path $dstLibParent | Out-Null
+            }
+            if (Test-Path -LiteralPath $dstLibFile) {
+              $existing = Get-Item -LiteralPath $dstLibFile
+              if ($existing.Length -eq $libFile.Length -and $existing.LastWriteTimeUtc -eq $libFile.LastWriteTimeUtc) {
+                continue
+              }
+              Remove-Item -Force -LiteralPath $dstLibFile
+            }
+            try {
+              New-Item -ItemType HardLink -Path $dstLibFile -Target $libFile.FullName -ErrorAction Stop | Out-Null
+            } catch {
+              Copy-Item -Force -LiteralPath $libFile.FullName -Destination $dstLibFile
+            }
+          }
+        } elseif ($eChild.PSIsContainer) {
+          Copy-Item -Recurse -Force -LiteralPath $eChild.FullName -Destination $dstChild
+        } else {
+          Copy-Item -Force -LiteralPath $eChild.FullName -Destination $dstEChild
+        }
+      }
+    } elseif ($child.PSIsContainer) {
+      Copy-Item -Recurse -Force -LiteralPath $child.FullName -Destination $dstOhos
+    } else {
+      Copy-Item -Force -LiteralPath $child.FullName -Destination $dstChild
+    }
+  }
+}
+
+Initialize-DevEcoEnv -Root $DevEcoRoot -FlutterRoot $FlutterOhosRoot
+
 Push-Location -LiteralPath $RepoRoot
 try {
   Write-Host "[ohos_build] Repo:         $RepoRoot"
   Write-Host "[ohos_build] flutter_ohos: $FlutterOhosRoot"
+  Write-Host "[ohos_build] DevEco SDK:   $env:DEVECO_SDK_HOME"
 
   $versionLines = & $FlutterBat --version
   $versionText = $versionLines -join "`n"
@@ -127,10 +498,9 @@ try {
   Assert-PubspecClean -Stage 'pre-build'
 
   if ($installedDart -and $requiredDart -and ($installedDart -lt $requiredDart)) {
-    Write-Warning "[ohos_build] SDK blocker: '$FlutterOhosRoot' has Flutter $installedFlutter / Dart $installedDart, but PiliPlus requires Flutter >=3.50 (material_ui split) & Dart >=$requiredDart (Future.pause)."
-    Write-Warning "[ohos_build] Install CPF-Flutter/flutter_flutter branch 'oh-3.50.0-preview' side-by-side at C:\src\flutter_ohos_350 (Flutter 3.50.0 + Dart 3.14.0), then re-run with -EphemeralWorkspace."
+    Write-Warning "[ohos_build] SDK blocker: '$FlutterOhosRoot' has Flutter $installedFlutter / Dart $installedDart, but PiliPlus requires Flutter >=3.50 & Dart >=$requiredDart."
   } elseif ($installedFlutter -and $requiredFlutter -and ($installedFlutter -ne $requiredFlutter) -and (-not $EphemeralWorkspace)) {
-    Write-Warning "[ohos_build] Upstream pubspec.yaml pins exact flutter: $requiredFlutter while SDK reports $installedFlutter. Re-run with -EphemeralWorkspace to relax to '$EphemeralFlutter' without touching pubspec.yaml."
+    Write-Warning "[ohos_build] Upstream pubspec.yaml pins exact flutter: $requiredFlutter while SDK reports $installedFlutter. Re-run with -EphemeralWorkspace."
   }
 
   $WorkDir = $RepoRoot
@@ -141,13 +511,15 @@ try {
     & $DartBat @dartArgs
     if ($LASTEXITCODE -ne 0) { throw "ohos_pubspec.dart ephemeral generation failed (exit $LASTEXITCODE)" }
 
-    foreach ($dirName in @('lib', 'assets', 'ohos', 'ohos_plugins', 'tool')) {
+    foreach ($dirName in @('assets', 'ohos_plugins', 'tool')) {
       $src = Join-Path $RepoRoot $dirName
       $dst = Join-Path $WorkDir $dirName
       if ((Test-Path -LiteralPath $src) -and (-not (Test-Path -LiteralPath $dst))) {
         New-Item -ItemType Junction -Path $dst -Target $src | Out-Null
       }
     }
+    Sync-EphemeralLibOverlay -Repo $RepoRoot -WorkDir $WorkDir
+    Sync-EphemeralOhosOverlay -Repo $RepoRoot -WorkDir $WorkDir
     foreach ($fileName in @('analysis_options.yaml', '.metadata')) {
       $src = Join-Path $RepoRoot $fileName
       $dst = Join-Path $WorkDir $fileName
@@ -167,19 +539,19 @@ try {
     & $FlutterBat pub get
     if ($LASTEXITCODE -ne 0) { throw "flutter pub get failed (exit $LASTEXITCODE)" }
 
+    # Hvigor rejects Windows directory junctions in modules[].srcPath; rewrite
+    # short PUB_CACHE junction (C:\.pc) and ephemeral ohos_plugins junction to real paths.
+    $pluginDepsPath = Join-Path $WorkDir '.flutter-plugins-dependencies'
+    if (Test-Path -LiteralPath $pluginDepsPath) {
+      $realPubCacheEsc = (Join-Path $env:LOCALAPPDATA 'Pub\Cache').Replace('\', '\\')
+      $rawDeps = [System.IO.File]::ReadAllText($pluginDepsPath)
+      $fixedDeps = $rawDeps.Replace('C:\\\\.pc\\\\', "$realPubCacheEsc\\\\").Replace('\\.ohos_ephemeral\\\\ohos_plugins\\\\', '\\ohos_plugins\\\\')
+      [System.IO.File]::WriteAllText($pluginDepsPath, $fixedDeps, (New-Object System.Text.UTF8Encoding $false))
+    }
+
     if ($ApplyFrameworkPatches) {
-      $patchScript = Join-Path $RepoRoot 'lib\scripts\patch.ps1'
-      if (Test-Path -LiteralPath $patchScript) {
-        Write-Host "[ohos_build] Applying PiliPlus framework patches against FLUTTER_ROOT=$FlutterOhosRoot ..."
-        $prevFlutterRoot = $env:FLUTTER_ROOT
-        try {
-          $env:FLUTTER_ROOT = $FlutterOhosRoot
-          & $patchScript android
-          if ($LASTEXITCODE -ne 0) { throw "patch.ps1 failed (exit $LASTEXITCODE)" }
-        } finally {
-          $env:FLUTTER_ROOT = $prevFlutterRoot
-        }
-      }
+      Invoke-OhosFrameworkPatches -FlutterRoot $FlutterOhosRoot -Repo $RepoRoot
+      Invoke-OhosPubCachePatches -Repo $RepoRoot
     }
 
     if ($PubGetOnly) {
@@ -187,8 +559,19 @@ try {
       exit 0
     }
 
-    Write-Host "[ohos_build] Running flutter build hap --$BuildMode --target-platform $TargetPlatform ..."
-    & $FlutterBat build hap "--$BuildMode" --target-platform $TargetPlatform
+    $effectiveNoCodesign = $NoCodesign.IsPresent
+    if (-not $effectiveNoCodesign -and -not (Test-OhosSigningConfigured -OhosRoot (Join-Path $WorkDir 'ohos'))) {
+      Write-Host "[ohos_build] No signingConfigs in ohos/build-profile.json5; enabling --no-codesign."
+      $effectiveNoCodesign = $true
+    }
+
+    $buildArgs = @('build', 'hap', "--$BuildMode", '--no-pub', '--target-platform', $TargetPlatform)
+    if ($effectiveNoCodesign) {
+      $buildArgs += '--no-codesign'
+    }
+
+    Write-Host "[ohos_build] Running flutter $($buildArgs -join ' ') ..."
+    & $FlutterBat @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "flutter build hap failed (exit $LASTEXITCODE)" }
 
     $hapCandidates = Get-ChildItem -Recurse -File (Join-Path $WorkDir 'ohos\entry\build') -Filter '*.hap' -ErrorAction SilentlyContinue

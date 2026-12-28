@@ -1,0 +1,11 @@
+name: window_manager
+description: HarmonyOS (OHOS) pure-Dart no-op stub for window_manager (desktop-only in PiliPlus).
+version: 0.7.2
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  nativeapi:
+    path: ../nativeapi

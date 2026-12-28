@@ -154,10 +154,15 @@ test*
 !/test/**
 
 # HarmonyOS (OHOS) ephemeral overrides & build artifacts
+.ohos_ephemeral/
 pubspec_overrides.yaml
 .hvigor/
 ohos/.hvigor/
+ohos/node_modules/
+ohos/local.properties
+ohos/har/
 ohos/oh_modules/
 ohos/entry/oh_modules/
 ohos/entry/build/
 ohos/build/
+ohos/entry/src/main/ets/plugins/GeneratedPluginRegistrant.ets

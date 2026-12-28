@@ -1,0 +1,11 @@
+name: flutter_volume_controller
+description: HarmonyOS (OHOS) override for flutter_volume_controller backed by BiliDevicePlugin (@kit.AudioKit AudioVolumeManager).
+version: 2.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter

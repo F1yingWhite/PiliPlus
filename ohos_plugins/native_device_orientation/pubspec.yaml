@@ -1,0 +1,11 @@
+name: native_device_orientation
+description: HarmonyOS (OHOS) override for PiliPlus's native_device_orientation fork (NativeDeviceOrientationPlatform + OrientationParams).
+version: 2.1.3
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter

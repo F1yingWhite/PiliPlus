@@ -1,0 +1,7 @@
+name: media_kit_libs_video
+description: HarmonyOS (OHOS) override for media_kit_libs_video; libmpv.so and libdep.so are bundled natively in ohos/entry/libs/arm64-v8a.
+version: 1.0.5
+publish_to: none
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
