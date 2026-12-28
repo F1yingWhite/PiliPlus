@@ -61,6 +61,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+          HAS_SYNC_PAT: ${{ secrets.SYNC_PAT != '' && 'true' || 'false' }}
           FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -214,6 +215,29 @@ jobs:
             if [ "${#MISSING_PROTECTED[@]}" -gt 0 ]; then
               echo "::error::Merge unexpectedly removed protected paths: ${MISSING_PROTECTED[*]}"
               exit 1
+            fi
+
+            # Built-in GITHUB_TOKEN cannot push commits that modify .github/workflows/*.
+            # When SYNC_PAT is not configured, keep origin/main's .github/workflows/ intact
+            # so upstream Linux/macOS/Windows workflow edits never block daily sync.
+            if [ "$HAS_SYNC_PAT" != "true" ]; then
+              SKIPPED_WF=$(git diff --name-only origin/main..HEAD -- .github/workflows/ || true)
+              if [ -n "$SKIPPED_WF" ]; then
+                echo "Preserving origin/main .github/workflows/ (no SYNC_PAT configured): $SKIPPED_WF"
+                git checkout origin/main -- .github/workflows/
+                # Also remove any newly added upstream workflow files
+                while IFS= read -r wf; do
+                  [ -z "$wf" ] && continue
+                  if ! git cat-file -e "origin/main:$wf" 2>/dev/null; then
+                    git rm -f "$wf"
+                  fi
+                done <<< "$SKIPPED_WF"
+                git commit --amend --no-edit
+                {
+                  echo ""
+                  echo "> Note: Skipped upstream \`.github/workflows/\` changes (\`$(echo "$SKIPPED_WF" | tr '\n' ' ')\`) because \`SYNC_PAT\` is not configured."
+                } >> /tmp/sync-meta/report.md
+              fi
             fi
 
             if ! git push --force-with-lease origin "HEAD:refs/heads/$SYNC_BRANCH"; then
