@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
@@ -249,6 +250,20 @@ abstract final class VideoHttp {
     bool voiceBalance = false,
     bool fallback = false,
   }) async {
+    if (!fallback) {
+      final unite = await BiliStreamEngine.tryPrimaryStream(
+        avid: avid,
+        bvid: bvid,
+        cid: cid,
+        qn: qn,
+        epid: epid,
+        videoType: videoType,
+        language: language,
+        voiceBalance: voiceBalance,
+      );
+      if (unite != null) return unite;
+    }
+
     final dmImgStr = Utils.base64EncodeRandomString(16, 64);
     final dmCoverImgStr = Utils.base64EncodeRandomString(32, 128);
     final params = await WbiSign.makSign({
@@ -356,6 +371,18 @@ abstract final class VideoHttp {
           voiceBalance: voiceBalance,
           fallback: fallback,
         );
+      }
+      if (!fallback && language == null) {
+        final rescue = await BiliStreamEngine.tryFallbackStream(
+          avid: avid,
+          bvid: bvid,
+          cid: cid,
+          qn: qn,
+          epid: epid,
+          videoType: videoType,
+          voiceBalance: voiceBalance,
+        );
+        if (rescue != null) return rescue;
       }
       return Error(_parseVideoErr(res.data['code'], res.data['message']));
     } catch (e, s) {
