@@ -152,6 +152,10 @@ class NativePlayer {
   int _sourceVersion = 0;
   int _seekRequestId = 0;
   bool _disposed = false;
+
+  /// Whether [dispose] has been called on this player instance.
+  bool get disposed => _disposed;
+
   bool _opened = false;
   bool _loaded = false;
   bool _bufferEmittedForSource = false;
