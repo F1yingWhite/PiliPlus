@@ -768,7 +768,7 @@ try {
       $effectiveNoCodesign = $true
     }
 
-    $buildArgs = @('build', 'hap', "--$BuildMode", '--no-pub', '--target-platform', $TargetPlatform)
+    $buildArgs = @('build', 'hap', "--$BuildMode", '--no-pub', '--target-platform', $TargetPlatform, '--dart-define=ENABLE_FLEX_OVERFLOW=false')
     if ($effectiveNoCodesign) {
       $buildArgs += '--no-codesign'
     }

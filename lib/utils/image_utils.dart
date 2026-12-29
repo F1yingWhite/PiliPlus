@@ -37,6 +37,17 @@ abstract final class ImageUtils {
       final res = await CacheManager.manager.getSingleFile(
         url.http2https,
       );
+      if (PlatformUtils.isOhos) {
+        final bytes = await res.readAsBytes();
+        final rawExt = path.extension(url.split('?').first).replaceFirst('.', '');
+        SmartDialog.dismiss();
+        await ShareUtils.shareImageBytes(
+          bytes,
+          ext: rawExt.isNotEmpty ? rawExt : 'jpg',
+          title: '分享图片',
+        );
+        return;
+      }
       SmartDialog.dismiss();
       await SharePlus.instance.share(
         ShareParams(
@@ -45,6 +56,7 @@ abstract final class ImageUtils {
         ),
       );
     } catch (e) {
+      SmartDialog.dismiss();
       SmartDialog.showToast(e.toString());
     }
   }

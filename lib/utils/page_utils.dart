@@ -2,8 +2,6 @@ import 'package:PiliPlus/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero_dialog_route.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/grpc/im.dart';
-import 'package:PiliPlus/harmony/harmony_overrides.dart';
-import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -19,7 +17,6 @@ import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/contact/view.dart';
 import 'package:PiliPlus/pages/fav_panel/view.dart';
 import 'package:PiliPlus/pages/share/view.dart';
-import 'package:PiliPlus/pages/video/view.dart';
 import 'package:PiliPlus/pages/video/widgets/video_bottom_sheet_layout.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
@@ -545,19 +542,6 @@ abstract final class PageUtils {
       secondRpIdKey: ?secondRpId,
       ...?extraArguments,
     };
-    if (HarmonyPlatform.isHarmony) {
-      return HarmonyOverrides.pushSinkRoute<void>(
-            builder: (context) => HarmonyOverrides.resolveHarmonyPage(
-              '/videoV',
-              () => const VideoDetailPageV(),
-              context: context,
-            ),
-            routeName: '/videoV',
-            arguments: arguments,
-            off: off,
-          ) ??
-          PageUtils.toDupNamed('/videoV', arguments: arguments, off: off);
-    }
     return PageUtils.toDupNamed('/videoV', arguments: arguments, off: off);
   }
 

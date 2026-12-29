@@ -1,5 +1,3 @@
-import 'package:PiliPlus/harmony/harmony_overrides.dart';
-import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/article_list/view.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
@@ -74,7 +72,7 @@ import 'package:PiliPlus/pages/whisper_detail/view.dart';
 import 'package:get/get.dart';
 
 class Routes {
-  static final List<GetPage<dynamic>> getPages = _applyHarmonyRoutes([
+  static final List<GetPage<dynamic>> getPages = [
     GetPage(name: '/', page: () => const MainApp()),
     // 首页(推荐)
     GetPage(name: '/home', page: () => const HomePage()),
@@ -181,19 +179,5 @@ class Routes {
     GetPage(name: '/memberGuard', page: () => const MemberGuard()),
     GetPage(name: '/bubble', page: () => const BubblePage()),
     GetPage(name: '/fansMedal', page: () => const FansMedalPage()),
-  ]);
-
-  static List<GetPage<dynamic>> _applyHarmonyRoutes(
-    List<GetPage<dynamic>> pages,
-  ) {
-    if (!HarmonyPlatform.isHarmony) return pages;
-    return pages
-        .map(
-          (p) => GetPage<dynamic>(
-            name: p.name,
-            page: () => HarmonyOverrides.resolveHarmonyPage(p.name, p.page),
-          ),
-        )
-        .toList(growable: false);
-  }
+  ];
 }

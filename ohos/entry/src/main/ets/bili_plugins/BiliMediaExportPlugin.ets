@@ -119,12 +119,15 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         : '';
       const title: string = typeof call.argument('title') === 'string'
         ? call.argument('title') as string
-        : 'PiliPlus';
+        : '';
+      const description: string = typeof call.argument('description') === 'string'
+        ? call.argument('description') as string
+        : '';
       if (text.length === 0) {
         result.success(false);
         return;
       }
-      this.shareText(ctx, text, title)
+      this.shareText(ctx, text, title, description)
         .then((ok: boolean): void => result.success(ok))
         .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
       return;
@@ -138,11 +141,14 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       const title: string = typeof call.argument('title') === 'string' && (call.argument('title') as string).length > 0
         ? call.argument('title') as string
         : '分享图片';
+      const description: string = typeof call.argument('description') === 'string'
+        ? call.argument('description') as string
+        : '';
       if (bytes === null || bytes.byteLength === 0) {
         result.success(false);
         return;
       }
-      this.shareImageBytes(ctx, bytes, ext, title)
+      this.shareImageBytes(ctx, bytes, ext, title, description)
         .then((ok: boolean): void => result.success(ok))
         .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
       return;
@@ -248,20 +254,46 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
   }
 
+  private detectImageExtension(bytes: Uint8Array, fallbackExt: string): string {
+    if (bytes.byteLength >= 8 &&
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
+      return 'png';
+    }
+    if (bytes.byteLength >= 6 &&
+      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+      return 'gif';
+    }
+    if (bytes.byteLength >= 3 &&
+      bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
+      return 'jpg';
+    }
+    if (bytes.byteLength >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+      return 'webp';
+    }
+    return this.sanitizeExtension(fallbackExt);
+  }
+
   private async shareText(
     ctx: common.UIAbilityContext,
     text: string,
     title: string,
+    description: string,
   ): Promise<boolean> {
+    const trimmed: string = text.trim();
+    const isUrl: boolean = /^https?:\/\//i.test(trimmed);
+    const resolvedTitle: string = title.trim().length > 0 ? title.trim() : trimmed;
     const sharedData: systemShare.SharedData = new systemShare.SharedData({
-      utd: utd.UniformDataType.PLAIN_TEXT,
+      utd: isUrl ? utd.UniformDataType.HYPERLINK : utd.UniformDataType.PLAIN_TEXT,
       content: text,
-      title: title,
+      title: resolvedTitle,
+      description: description,
     });
     const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
     await controller.show(ctx, {
       selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: systemShare.SharePreviewMode.DEFAULT,
+      previewMode: isUrl ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
     });
     return true;
   }
@@ -271,19 +303,22 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     bytes: Uint8Array,
     ext: string,
     title: string,
+    description: string,
   ): Promise<boolean> {
+    const detectedExt: string = this.detectImageExtension(bytes, ext);
     const tempId: number = ++this.nextTempId;
-    const tempPath: string = ctx.cacheDir + '/pili-share-' + String(Date.now()) + '-' + String(tempId) + '.' + ext;
+    const tempPath: string = ctx.cacheDir + '/pili-share-' + String(Date.now()) + '-' + String(tempId) + '.' + detectedExt;
     const lease: ShareTempFileLease = new ShareTempFileLease(tempPath);
     let handedToSystem: boolean = false;
     try {
       const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       await this.writeFileChunked(tempPath, data);
       const uri: string = fileUri.getUriFromPath(tempPath);
-      const mimeType: string = utd.getUniformDataTypeByFilenameExtension('.' + ext, utd.UniformDataType.IMAGE);
+      const mimeType: string = utd.getUniformDataTypeByFilenameExtension('.' + detectedExt, utd.UniformDataType.IMAGE);
       const sharedData: systemShare.SharedData = new systemShare.SharedData({
         utd: mimeType,
         title: title,
+        description: description,
         uri: uri,
         thumbnailUri: uri,
       });

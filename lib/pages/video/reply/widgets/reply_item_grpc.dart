@@ -24,8 +24,6 @@ import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
         Emote,
         MemberV2_Medal;
 import 'package:PiliPlus/grpc/reply.dart';
-import 'package:PiliPlus/harmony/harmony_overrides.dart';
-import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -1290,23 +1288,12 @@ class ReplyItemGrpc extends StatelessWidget {
             SavePanel.toSavePanel(upMid: upMid, item: item);
           },
           minLeadingWidth: 0,
-          leading: const Icon(Icons.save_alt, size: 19),
-          title: Text('保存评论', style: style),
-        ),
-        if (HarmonyPlatform.isHarmony)
-          ListTile(
-            onTap: () {
-              Get.back();
-              HarmonyOverrides.showReplyShareSheet(
-                context,
-                replyItem: item,
-                upMid: upMid?.toInt(),
-              );
-            },
-            minLeadingWidth: 0,
-            leading: const Icon(Icons.share_outlined, size: 19),
-            title: Text('分享评论卡片', style: style),
+          leading: Icon(
+            PlatformUtils.isOhos ? Icons.share_outlined : Icons.save_alt,
+            size: 19,
           ),
+          title: Text(PlatformUtils.isOhos ? '分享评论' : '保存评论', style: style),
+        ),
         if (getReplyChain != null && item.id != item.root)
           ListTile(
             onTap: () {
@@ -1314,8 +1301,11 @@ class ReplyItemGrpc extends StatelessWidget {
               SavePanel.toSavePanel(upMid: upMid, item: getReplyChain!());
             },
             minLeadingWidth: 0,
-            leading: const Icon(Icons.save_alt, size: 19),
-            title: Text('保存评论链', style: style),
+            leading: Icon(
+              PlatformUtils.isOhos ? Icons.share_outlined : Icons.save_alt,
+              size: 19,
+            ),
+            title: Text(PlatformUtils.isOhos ? '分享评论链' : '保存评论链', style: style),
           ),
         if (kDebugMode || item.mid == ownerMid)
           ListTile(

@@ -77,11 +77,13 @@ class ReloadScrollPhysics extends AlwaysScrollableScrollPhysics {
   }
 }
 
-final platformClampingPhysics = PlatformUtils.isDarwin
+final platformClampingPhysics =
+    PlatformUtils.isDarwin || PlatformUtils.isOhos
     ? const BouncingScrollPhysicsExt()
     : const ClampingScrollPhysics();
 
-final platformAlwaysClampingPhysics = PlatformUtils.isDarwin
+final platformAlwaysClampingPhysics =
+    PlatformUtils.isDarwin || PlatformUtils.isOhos
     ? const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysicsExt())
     : const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
 

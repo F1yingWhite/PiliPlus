@@ -538,7 +538,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
             ),
     );
 
-    if (PlatformUtils.isDarwin) {
+    if (PlatformUtils.isDarwin || PlatformUtils.isOhos) {
       if (widget.isClampingScrollPhysics) {
         return ScrollConfiguration(
           behavior: RefreshScrollBehavior(

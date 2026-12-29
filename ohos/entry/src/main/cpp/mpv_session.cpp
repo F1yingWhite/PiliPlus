@@ -190,14 +190,14 @@ constexpr ObservedProperty kCoreProperties[] = {
     {PropertyId::PausedForCache, "paused-for-cache", MPV_FORMAT_FLAG},
     {PropertyId::EofReached, "eof-reached", MPV_FORMAT_FLAG},
     {PropertyId::Speed, "speed", MPV_FORMAT_DOUBLE},
+    {PropertyId::HwdecCurrent, "hwdec-current", MPV_FORMAT_STRING},
+    {PropertyId::DemuxerCacheDuration, "demuxer-cache-duration", MPV_FORMAT_DOUBLE},
     {PropertyId::SourceTransfer, "video-params/gamma", MPV_FORMAT_STRING},
     {PropertyId::TargetTransfer, "video-target-params/gamma", MPV_FORMAT_STRING},
 };
 
 constexpr ObservedProperty kDiagnosticProperties[] = {
     {PropertyId::Volume, "volume", MPV_FORMAT_DOUBLE},
-    {PropertyId::HwdecCurrent, "hwdec-current", MPV_FORMAT_STRING},
-    {PropertyId::DemuxerCacheDuration, "demuxer-cache-duration", MPV_FORMAT_DOUBLE},
     {PropertyId::CacheSpeed, "cache-speed", MPV_FORMAT_INT64},
     {PropertyId::SourcePrimaries, "video-params/primaries", MPV_FORMAT_STRING},
     {PropertyId::SourceFormat, "video-params/pixelformat", MPV_FORMAT_STRING},
@@ -905,7 +905,7 @@ void EventLoop(const std::shared_ptr<Session> &session)
         // mpv retains a wake sent before the wait, so a concurrent close cannot
         // be lost between this guard and the blocking call.
         if (s.closing.load()) break;
-        mpv_event *event = mpv_wait_event(s.handle, active ? 0.1 : -1);
+        mpv_event *event = mpv_wait_event(s.handle, active ? 0.2 : -1);
         for (size_t i = 0; event && event->event_id != MPV_EVENT_NONE && i < 512 && !s.closing.load(); ++i) {
             ProcessEvent(s, *event);
             // Do not fetch event 513 and then discard it at the loop limit.
@@ -918,7 +918,7 @@ void EventLoop(const std::shared_ptr<Session> &session)
         // overwrite this sample. Never query mpv from the UI/N-API thread.
         const auto now = std::chrono::steady_clock::now();
         if (active && s.activeSeek < 0 && now >= nextAudioSample && !s.closing.load()) {
-            nextAudioSample = now + std::chrono::milliseconds(100);
+            nextAudioSample = now + std::chrono::milliseconds(200);
             RefreshAudioState(s);
         }
     }
@@ -1092,21 +1092,15 @@ std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFil
         // Keep this context for its lifetime, including hold-rate changes.
         SetOption(handle, "opengl-es", "yes");
         SetOption(handle, "egl-output-format", "auto");
-#if defined(__x86_64__)
-        const bool forceRgba8Fbo = true;
+        // Flutter OHOS imports the SurfaceTexture as 8-bit RGBA8888; using rgba8
+        // FBO and disabling per-pixel dithering avoids 2x mobile GPU bandwidth
+        // and shader overhead from default rgba16f FBOs.
         (void)emulatorCompat;
-#else
-        const bool forceRgba8Fbo = emulatorCompat;
-#endif
-        if (forceRgba8Fbo) {
-            // Emulator virtualized GLES drivers can fail or produce grid artifacts
-            // with 16f FBOs; match cached FBOs to RGBA8 SDR EGL output.
-            SetOption(handle, "fbo-format", "rgba8");
-        }
+        SetOption(handle, "fbo-format", "rgba8");
+        SetOption(handle, "dither-depth", "no");
         SetOption(handle, "ao", "ohaudio");
-        // Keep pitch correction resident at 1x. mpv's automatic speed filter
-        // otherwise drains and rebuilds the audio chain on each hold/release.
-        SetOption(handle, "af", "scaletempo2");
+        // Rely on mpv's built-in audio-pitch-correction (active only when speed != 1x)
+        // instead of keeping scaletempo2 running continuously at 1x speed.
         // ohcodec is in this fork's auto-safe whitelist. If unavailable or
         // decoding fails, libmpv's decoder fallback handles software decoding.
         SetOption(handle, "hwdec", "auto-safe");
