@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -14,8 +16,10 @@ import 'package:PiliPlus/pages/music/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -35,16 +39,69 @@ class SavePanel extends StatefulWidget {
     required this.item,
     // reply
     this.upMid,
+    this.directShare = false,
+    this.onDirectShareFinished,
     super.key,
   });
 
   final dynamic upMid;
   final dynamic item;
+  final bool directShare;
+  final VoidCallback? onDirectShareFinished;
 
   @override
   State<SavePanel> createState() => _SavePanelState();
 
+  static void shareDirect({dynamic upMid, dynamic item}) {
+    final overlay = Get.key.currentState?.overlay;
+    if (overlay == null) return;
+    late final OverlayEntry entry;
+    bool removed = false;
+    void removeEntry() {
+      if (removed) return;
+      removed = true;
+      entry.remove();
+    }
+
+    entry = OverlayEntry(
+      builder: (context) {
+        final cardWidth = math.min(MediaQuery.sizeOf(context).width, 525.0);
+        return IgnorePointer(
+          child: Opacity(
+            // Non-zero alpha (1/255) ensures Flutter paints the RepaintBoundary
+            // into its own full-opacity OffsetLayer while staying invisible.
+            opacity: 0.005,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: OverflowBox(
+                minWidth: cardWidth,
+                maxWidth: cardWidth,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                alignment: Alignment.topCenter,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SavePanel(
+                    upMid: upMid,
+                    item: item,
+                    directShare: true,
+                    onDirectShareFinished: removeEntry,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    overlay.insert(entry);
+  }
+
   static void toSavePanel({dynamic upMid, dynamic item}) {
+    if (PlatformUtils.isOhos) {
+      shareDirect(upMid: upMid, item: item);
+      return;
+    }
     Get.key.currentState!.push(
       PublishRoute(
         pageBuilder: (context, animation, secondaryAnimation) {
@@ -104,6 +161,94 @@ class _SavePanelState extends State<SavePanel>
       if (kDebugMode) debugPrint(uri);
     } else if (_item case final Iterable<ReplyInfo> i) {
       _parseReply(i.first);
+    }
+    if (widget.directShare) {
+      _runDirectShare();
+    }
+  }
+
+  String _resolveShareTitle() {
+    if (title?.trim().isNotEmpty == true) {
+      return title!.trim();
+    }
+    if (_item case final ReplyInfo i) {
+      final author = i.memberV2.basic.name.trim();
+      if (author.isNotEmpty) return '$author 的评论';
+    } else if (_item case final Iterable<ReplyInfo> chain when chain.isNotEmpty) {
+      final author = chain.first.memberV2.basic.name.trim();
+      if (author.isNotEmpty) return '$author 的评论';
+    }
+    return '分享$itemType';
+  }
+
+  String _resolveShareDescription() {
+    ReplyInfo? reply;
+    if (_item case final ReplyInfo i) {
+      reply = i;
+    } else if (_item case final Iterable<ReplyInfo> chain when chain.isNotEmpty) {
+      reply = chain.first;
+    }
+    if (reply != null) {
+      final author = reply.memberV2.basic.name.trim();
+      final msg = reply.content.message.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final combined = author.isNotEmpty && msg.isNotEmpty
+          ? '$author：$msg'
+          : (msg.isNotEmpty ? msg : author);
+      if (combined.length > 80) {
+        return '${combined.substring(0, 79)}…';
+      }
+      return combined;
+    }
+    if (uname?.trim().isNotEmpty == true) {
+      return '@${uname!.trim()}';
+    }
+    return '';
+  }
+
+  Future<void> _runDirectShare() async {
+    SmartDialog.showLoading(msg: '正在生成分享图');
+    try {
+      if (cover?.isNotEmpty == true) {
+        try {
+          await CacheManager.manager
+              .getSingleFile(cover!.http2https)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final boundary =
+          boundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
+      if (boundary == null) {
+        throw StateError('RepaintBoundary unavailable');
+      }
+      final size = boundary.size;
+      final maxDim = math.max(size.width, size.height);
+      final pixelRatio = maxDim > 0 ? (4096.0 / maxDim).clamp(1.5, 3.0) : 3.0;
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
+      final byteData = await image.toByteData(format: .png);
+      image.dispose();
+      final pngBytes = byteData?.buffer.asUint8List();
+      widget.onDirectShareFinished?.call();
+      SmartDialog.dismiss();
+      if (pngBytes == null || pngBytes.isEmpty) {
+        SmartDialog.showToast('生成分享图失败');
+        return;
+      }
+      await ShareUtils.shareImageBytes(
+        pngBytes,
+        ext: 'png',
+        title: _resolveShareTitle(),
+        description: _resolveShareDescription(),
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('direct share reply: $e');
+      widget.onDirectShareFinished?.call();
+      SmartDialog.dismiss();
+      SmartDialog.showToast('分享失败，请重试');
     }
   }
 
@@ -322,18 +467,27 @@ class _SavePanelState extends State<SavePanel>
       if (isShare) {
         Get.back();
         SmartDialog.dismiss();
-        SharePlus.instance.share(
-          ShareParams(
-            files: [
-              XFile.fromData(
-                pngBytes,
-                name: picName,
-                mimeType: 'image/png',
-              ),
-            ],
-            sharePositionOrigin: await ShareUtils.sharePositionOrigin,
-          ),
-        );
+        if (PlatformUtils.isOhos) {
+          await ShareUtils.shareImageBytes(
+            pngBytes,
+            ext: 'png',
+            title: _resolveShareTitle(),
+            description: _resolveShareDescription(),
+          );
+        } else {
+          SharePlus.instance.share(
+            ShareParams(
+              files: [
+                XFile.fromData(
+                  pngBytes,
+                  name: picName,
+                  mimeType: 'image/png',
+                ),
+              ],
+              sharePositionOrigin: await ShareUtils.sharePositionOrigin,
+            ),
+          );
+        }
       } else {
         final result = await ImageUtils.saveByteImg(
           bytes: pngBytes,
@@ -394,6 +548,162 @@ class _SavePanelState extends State<SavePanel>
         throw UnsupportedError(_item.toString());
     }
 
+    final card = Container(
+      padding: const .symmetric(horizontal: 12),
+      constraints: const BoxConstraints(maxWidth: 525),
+      child: RepaintBoundary(
+        key: boundaryKey,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            borderRadius: const .all(.circular(12)),
+          ),
+          child: AnimatedHeight(
+            vsync: this,
+            expand: showBottom,
+            curve: Curves.easeInOut,
+            duration: const Duration(milliseconds: 255),
+            child: Column(
+              mainAxisSize: .min,
+              crossAxisAlignment: .start,
+              children: [
+                IgnorePointer(child: child),
+                if (cover?.isNotEmpty == true && title?.isNotEmpty == true)
+                  Container(
+                    height: 81,
+                    margin: const .symmetric(horizontal: 12),
+                    padding: const .all(8),
+                    decoration: BoxDecoration(
+                      color: colorScheme.onInverseSurface,
+                      borderRadius: const .all(.circular(8)),
+                    ),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        NetworkImgLayer(
+                          src: cover!,
+                          height: coverSize,
+                          width: coverType == .def16_9
+                              ? coverSize * Style.aspectRatio16x9
+                              : coverSize,
+                          quality: 100,
+                          borderRadius: const .all(.circular(6)),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: .start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$title\n',
+                                  maxLines: 2,
+                                  overflow: .ellipsis,
+                                ),
+                              ),
+                              if (pubdate != null)
+                                Text(
+                                  softWrap: false,
+                                  DateFormatUtils.format(
+                                    pubdate,
+                                    format: dateFormat,
+                                  ),
+                                  style: TextStyle(
+                                    color: colorScheme.outline,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                showBottom
+                    ? Stack(
+                        clipBehavior: .none,
+                        children: [
+                          if (uri.isNotEmpty)
+                            Align(
+                              alignment: .centerRight,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisSize: .min,
+                                      crossAxisAlignment: .end,
+                                      spacing: 4,
+                                      children: [
+                                        if (uname?.isNotEmpty == true)
+                                          Text(
+                                            '@$uname',
+                                            maxLines: 1,
+                                            overflow: .ellipsis,
+                                            style: TextStyle(
+                                              color: colorScheme.primary,
+                                            ),
+                                          ),
+                                        Text(
+                                          '识别二维码，$viewType$itemType',
+                                          textAlign: .end,
+                                          style: TextStyle(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        Text(
+                                          DateFormatUtils.longFormatDs
+                                              .format(.now()),
+                                          textAlign: .end,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: colorScheme.outline,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => Utils.copyText(uri),
+                                    child: Container(
+                                      width: 88,
+                                      height: 88,
+                                      margin: const .all(12),
+                                      padding: const .all(3),
+                                      color: colorScheme.isDark
+                                          ? Colors.white
+                                          : colorScheme.surface,
+                                      child: PrettyQrView.data(
+                                        data: uri,
+                                        decoration: const PrettyQrDecoration(
+                                          shape: PrettyQrSquaresSymbol(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Align(
+                            alignment: .centerLeft,
+                            child: Image.asset(
+                              Assets.logo2,
+                              width: 100,
+                              cacheWidth: 100.cacheSize(context),
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      )
+                    : const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (widget.directShare) {
+      return card;
+    }
+
     return Stack(
       clipBehavior: .none,
       alignment: .center,
@@ -401,161 +711,7 @@ class _SavePanelState extends State<SavePanel>
         SingleChildScrollView(
           hitTestBehavior: .deferToChild,
           padding: .only(top: 12 + padding.top, bottom: 80 + padding.bottom),
-          child: Container(
-            padding: const .symmetric(horizontal: 12),
-            constraints: const BoxConstraints(maxWidth: 525),
-            child: RepaintBoundary(
-              key: boundaryKey,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: const .all(.circular(12)),
-                ),
-                child: AnimatedHeight(
-                  vsync: this,
-                  expand: showBottom,
-                  curve: Curves.easeInOut,
-                  duration: const Duration(milliseconds: 255),
-                  child: Column(
-                    mainAxisSize: .min,
-                    crossAxisAlignment: .start,
-                    children: [
-                      IgnorePointer(child: child),
-                      if (cover?.isNotEmpty == true &&
-                          title?.isNotEmpty == true)
-                        Container(
-                          height: 81,
-                          margin: const .symmetric(horizontal: 12),
-                          padding: const .all(8),
-                          decoration: BoxDecoration(
-                            color: colorScheme.onInverseSurface,
-                            borderRadius: const .all(.circular(8)),
-                          ),
-                          child: Row(
-                            spacing: 10,
-                            children: [
-                              NetworkImgLayer(
-                                src: cover!,
-                                height: coverSize,
-                                width: coverType == .def16_9
-                                    ? coverSize * Style.aspectRatio16x9
-                                    : coverSize,
-                                quality: 100,
-                                borderRadius: const .all(.circular(6)),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: .start,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '$title\n',
-                                        maxLines: 2,
-                                        overflow: .ellipsis,
-                                      ),
-                                    ),
-                                    if (pubdate != null)
-                                      Text(
-                                        softWrap: false,
-                                        DateFormatUtils.format(
-                                          pubdate,
-                                          format: dateFormat,
-                                        ),
-                                        style: TextStyle(
-                                          color: colorScheme.outline,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      showBottom
-                          ? Stack(
-                              clipBehavior: .none,
-                              children: [
-                                if (uri.isNotEmpty)
-                                  Align(
-                                    alignment: .centerRight,
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            mainAxisSize: .min,
-                                            crossAxisAlignment: .end,
-                                            spacing: 4,
-                                            children: [
-                                              if (uname?.isNotEmpty == true)
-                                                Text(
-                                                  '@$uname',
-                                                  maxLines: 1,
-                                                  overflow: .ellipsis,
-                                                  style: TextStyle(
-                                                    color: colorScheme.primary,
-                                                  ),
-                                                ),
-                                              Text(
-                                                '识别二维码，$viewType$itemType',
-                                                textAlign: .end,
-                                                style: TextStyle(
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
-                                              ),
-                                              Text(
-                                                DateFormatUtils.longFormatDs
-                                                    .format(.now()),
-                                                textAlign: .end,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: colorScheme.outline,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        GestureDetector(
-                                          onTap: () => Utils.copyText(uri),
-                                          child: Container(
-                                            width: 88,
-                                            height: 88,
-                                            margin: const .all(12),
-                                            padding: const .all(3),
-                                            color: colorScheme.isDark
-                                                ? Colors.white
-                                                : colorScheme.surface,
-                                            child: PrettyQrView.data(
-                                              data: uri,
-                                              decoration:
-                                                  const PrettyQrDecoration(
-                                                    shape:
-                                                        PrettyQrSquaresSymbol(),
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                Align(
-                                  alignment: .centerLeft,
-                                  child: Image.asset(
-                                    Assets.logo2,
-                                    width: 100,
-                                    cacheWidth: 100.cacheSize(context),
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : const SizedBox(height: 12),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          child: card,
         ),
         Positioned(
           left: 0,

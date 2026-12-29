@@ -20,6 +20,7 @@ import {
   TextureRegistry,
 } from '@ohos/flutter_ohos/src/main/ets/view/TextureRegistry';
 import { common } from '@kit.AbilityKit';
+import { display } from '@kit.ArkUI';
 import { media } from '@kit.MediaKit';
 import { image } from '@kit.ImageKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -117,6 +118,7 @@ class OhosPlayerSession {
   audioCandidateIndex: number = 0;
   headers: Record<string, string> = {};
   proxy: string = '';
+  lastStateKey: string = '';
 
   constructor(
     sessionId: number,
@@ -534,9 +536,9 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       const caFile: string = await this.ensureCaFile();
       if (session.released) return;
       const emulatorCompat: boolean = this.isEmulatorOrUnverifiedDevice();
-      // Enable diagnostic property observation so demuxer cache duration, speed,
-      // hwdec, dropped frames, and video FPS are always available to Flutter.
-      const handle: number = await bilimpv.create(session.surfaceId, caFile, true, emulatorCompat);
+      // Keep diagnostics disabled by default to avoid 16 per-frame mpv property
+      // observers waking the native loop; hwdec & cache duration are in core props.
+      const handle: number = await bilimpv.create(session.surfaceId, caFile, false, emulatorCompat);
       if (session.released) {
         try {
           await bilimpv.release(handle);
@@ -592,9 +594,20 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     if (session.explicitViewportWidth > 0 && session.explicitViewportHeight > 0) return;
     let targetW: number = Math.round(videoW);
     let targetH: number = Math.round(videoH);
-    const maxDim: number = 3840;
-    if (targetW > maxDim || targetH > maxDim) {
-      const scale: number = Math.min(maxDim / targetW, maxDim / targetH);
+    let maxLong: number = 1920;
+    let maxShort: number = 1080;
+    try {
+      const d: display.Display = display.getDefaultDisplaySync();
+      if (d.width > 0 && d.height > 0) {
+        maxLong = Math.max(1280, Math.min(2560, Math.max(d.width, d.height)));
+        maxShort = Math.max(720, Math.min(1440, Math.min(d.width, d.height)));
+      }
+    } catch (_) {}
+    const isLandscapeVideo: boolean = targetW >= targetH;
+    const capW: number = isLandscapeVideo ? maxLong : maxShort;
+    const capH: number = isLandscapeVideo ? maxShort : maxLong;
+    if (targetW > capW || targetH > capH) {
+      const scale: number = Math.min(capW / targetW, capH / targetH);
       targetW = Math.max(2, Math.round(targetW * scale));
       targetH = Math.max(2, Math.round(targetH * scale));
     }
@@ -1451,11 +1464,11 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         if (session.released) return;
         if (session.useMpv && session.mpvHandle > 0 && session.mpvOpened) {
           this.pollMpvSession(session);
-        } else {
+        } else if (!session.paused || session.buffering) {
           this.emitState(session);
         }
       });
-    }, 100);
+    }, 250);
   }
 
   private stopTicker(): void {
@@ -1467,13 +1480,18 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   private emitState(session: OhosPlayerSession): void {
     if (this.eventSink === null) return;
+    const hwdecVal: string = session.hwdec.length > 0 ? session.hwdec : (session.useMpv ? 'libmpv' : 'ohos_avplayer');
+    const bufferedMs: number = Math.max(session.positionMs, session.bufferedMs);
+    const stateKey: string = `${session.sourceVersion}|${session.positionMs}|${session.durationMs}|${bufferedMs}|${session.width}x${session.height}|${session.rotation}|${session.paused ? 1 : 0}|${session.buffering ? 1 : 0}|${session.eof ? 1 : 0}|${session.loaded ? 1 : 0}|${session.rate}|${hwdecVal}`;
+    if (stateKey === session.lastStateKey) return;
+    session.lastStateKey = stateKey;
     const payload: Record<string, Object> = {
       'sessionId': session.sessionId,
       'type': 'state',
       'sourceVersion': session.sourceVersion,
       'position': session.positionMs / 1000,
       'duration': session.durationMs / 1000,
-      'bufferedSeconds': Math.max(session.positionMs, session.bufferedMs) / 1000,
+      'bufferedSeconds': bufferedMs / 1000,
       'cacheSpeed': session.cacheSpeed,
       'width': session.width,
       'height': session.height,
@@ -1484,7 +1502,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       'loaded': session.loaded,
       'preloaded': session.preloaded,
       'speed': session.rate,
-      'hwdec': session.hwdec.length > 0 ? session.hwdec : (session.useMpv ? 'libmpv' : 'ohos_avplayer'),
+      'hwdec': hwdecVal,
       'droppedFrames': session.droppedFrames,
       'videoFps': session.videoFps,
     };

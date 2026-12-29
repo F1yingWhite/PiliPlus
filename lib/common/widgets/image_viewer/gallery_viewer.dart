@@ -498,7 +498,9 @@ class _GalleryViewerState extends State<GalleryViewer>
   void _onLongPress() {
     final item = widget.sources[_currIndex.value];
     if (item.sourceType == .fileImage) return;
-    HapticFeedback.mediumImpact();
+    if (!PlatformUtils.isOhos) {
+      HapticFeedback.mediumImpact();
+    }
     showDialog(
       context: context,
       builder: (context) => SimpleDialog(

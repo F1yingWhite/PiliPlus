@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
@@ -7,8 +8,6 @@ import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
-import 'package:PiliPlus/harmony/harmony_overrides.dart';
-import 'package:PiliPlus/harmony/harmony_platform.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
@@ -56,6 +55,49 @@ WebViewEnvironment? webViewEnvironment;
 
 EdgeInsets? tmpPadding;
 
+final ValueNotifier<EdgeInsets> _ohosCutoutPx = ValueNotifier<EdgeInsets>(
+  EdgeInsets.zero,
+);
+
+EdgeInsets _parseOhosCutoutPx(Object? raw) {
+  if (raw is! Map) return EdgeInsets.zero;
+  double read(String key) {
+    final v = raw[key];
+    return v is num && v.isFinite && v > 0 ? v.toDouble() : 0.0;
+  }
+
+  return EdgeInsets.fromLTRB(
+    read('left'),
+    read('top'),
+    read('right'),
+    read('bottom'),
+  );
+}
+
+void _initOhosCutoutInsets() {
+  if (!PlatformUtils.isOhos) return;
+  const deviceChannel = MethodChannel('com.piliplus.harmony/device');
+  const cutoutEvents = EventChannel('com.piliplus.harmony/cutout');
+  deviceChannel
+      .invokeMethod<Object?>('getCutoutInsets')
+      .then((value) {
+        final next = _parseOhosCutoutPx(value);
+        if (_ohosCutoutPx.value != next) {
+          _ohosCutoutPx.value = next;
+        }
+      })
+      .catchError((_) {});
+  cutoutEvents.receiveBroadcastStream().listen(
+    (event) {
+      final next = _parseOhosCutoutPx(event);
+      if (_ohosCutoutPx.value != next) {
+        _ohosCutoutPx.value = next;
+      }
+    },
+    onError: (_) {},
+  );
+}
+
 Future<void> _initDownPath() async {
   if (PlatformUtils.isDesktop) {
     final customDownPath = Pref.downloadPath;
@@ -96,9 +138,6 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  if (HarmonyPlatform.isHarmony) {
-    HarmonyOverrides.init();
-  }
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {
@@ -148,6 +187,7 @@ void main() async {
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
 
   if (PlatformUtils.isMobile) {
+    _initOhosCutoutInsets();
     SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -293,12 +333,8 @@ class MyApp extends StatelessWidget {
       isDynamic: dynamicColor,
     );
     return (
-      ThemeUtils.lightTheme = HarmonyPlatform.isHarmony
-          ? HarmonyOverrides.buildTheme(light)
-          : light,
-      ThemeUtils.darkTheme = HarmonyPlatform.isHarmony
-          ? HarmonyOverrides.buildTheme(dark)
-          : dark,
+      ThemeUtils.lightTheme = light,
+      ThemeUtils.darkTheme = dark,
     );
   }
 
@@ -316,8 +352,9 @@ class MyApp extends StatelessWidget {
       supportedLocales: const [Locale("zh", "CN"), Locale("en", "US")],
       initialRoute: '/',
       getPages: Routes.getPages,
-      defaultTransition: HarmonyPlatform.isHarmony
-          ? (HarmonyOverrides.defaultTransition ?? Pref.pageTransition)
+      defaultTransition:
+          PlatformUtils.isOhos && Pref.pageTransition == Transition.native
+          ? Transition.cupertino
           : Pref.pageTransition,
       builder: FlutterSmartDialog.init(
         toastBuilder: CustomToast.new,
@@ -331,7 +368,7 @@ class MyApp extends StatelessWidget {
         routeObserver,
         FlutterSmartDialog.observer,
       ],
-      scrollBehavior: PlatformUtils.isDesktop
+      scrollBehavior: PlatformUtils.isDesktop || PlatformUtils.isOhos
           ? const CustomScrollBehavior()
           : null,
     );
@@ -341,36 +378,70 @@ class MyApp extends StatelessWidget {
     final uiScale = Pref.uiScale;
     final mediaQuery = MediaQuery.of(context);
     final textScaler = TextScaler.linear(Pref.defaultTextScale);
-    if (uiScale != 1.0) {
-      child = MediaQuery(
-        data: mediaQuery.copyWith(
-          textScaler: textScaler,
-          size: mediaQuery.size / uiScale,
-          padding: tmpPadding ?? mediaQuery.padding / uiScale,
-          viewInsets: mediaQuery.viewInsets / uiScale,
-          viewPadding: tmpPadding ?? mediaQuery.viewPadding / uiScale,
-          devicePixelRatio: mediaQuery.devicePixelRatio * uiScale,
-        ),
-        child: child!,
-      );
-    } else {
-      child = MediaQuery(
-        data: mediaQuery.copyWith(
-          textScaler: textScaler,
-          padding: tmpPadding,
-          viewPadding: tmpPadding,
-        ),
-        child: child!,
-      );
-    }
-    if (PlatformUtils.isDesktop) {
-      child = BackDetector(
-        onBack: _onBack,
-        child: child,
-      );
-    }
+    final savedTmpPadding = tmpPadding;
     tmpPadding = null;
-    return child;
+
+    Widget buildWithCutout(EdgeInsets cutoutPx) {
+      final effectiveDpr = mediaQuery.devicePixelRatio * uiScale;
+      final cutoutDp = effectiveDpr > 0 && cutoutPx != EdgeInsets.zero
+          ? cutoutPx / effectiveDpr
+          : EdgeInsets.zero;
+      final basePadding = savedTmpPadding ??
+          (uiScale != 1.0 ? mediaQuery.padding / uiScale : mediaQuery.padding);
+      final baseViewPadding = savedTmpPadding ??
+          (uiScale != 1.0
+              ? mediaQuery.viewPadding / uiScale
+              : mediaQuery.viewPadding);
+      final mergedPadding = cutoutDp == EdgeInsets.zero
+          ? (uiScale != 1.0 ? basePadding : savedTmpPadding)
+          : EdgeInsets.only(
+              left: math.max(basePadding.left, cutoutDp.left),
+              top: basePadding.top,
+              right: math.max(basePadding.right, cutoutDp.right),
+              bottom: basePadding.bottom,
+            );
+      final mergedViewPadding = cutoutDp == EdgeInsets.zero
+          ? (uiScale != 1.0 ? baseViewPadding : savedTmpPadding)
+          : EdgeInsets.only(
+              left: math.max(baseViewPadding.left, cutoutDp.left),
+              top: math.max(baseViewPadding.top, cutoutDp.top),
+              right: math.max(baseViewPadding.right, cutoutDp.right),
+              bottom: math.max(baseViewPadding.bottom, cutoutDp.bottom),
+            );
+
+      Widget content = MediaQuery(
+        data: uiScale != 1.0
+            ? mediaQuery.copyWith(
+                textScaler: textScaler,
+                size: mediaQuery.size / uiScale,
+                padding: mergedPadding,
+                viewInsets: mediaQuery.viewInsets / uiScale,
+                viewPadding: mergedViewPadding,
+                devicePixelRatio: effectiveDpr,
+              )
+            : mediaQuery.copyWith(
+                textScaler: textScaler,
+                padding: mergedPadding,
+                viewPadding: mergedViewPadding,
+              ),
+        child: child!,
+      );
+      if (PlatformUtils.isDesktop) {
+        content = BackDetector(
+          onBack: _onBack,
+          child: content,
+        );
+      }
+      return content;
+    }
+
+    if (PlatformUtils.isOhos) {
+      return ValueListenableBuilder<EdgeInsets>(
+        valueListenable: _ohosCutoutPx,
+        builder: (_, EdgeInsets cutoutPx, _) => buildWithCutout(cutoutPx),
+      );
+    }
+    return buildWithCutout(EdgeInsets.zero);
   }
 
   /// from [DynamicColorBuilderState.initPlatformState]

@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,16 @@ const Set<PointerDeviceKind> desktopDragDevices = {
 
 class CustomScrollBehavior extends MaterialScrollBehavior {
   const CustomScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    if (PlatformUtils.isOhos) {
+      return const BouncingScrollPhysics(
+        parent: RangeMaintainingScrollPhysics(),
+      );
+    }
+    return super.getScrollPhysics(context);
+  }
 
   @override
   Widget buildScrollbar(
