@@ -334,14 +334,19 @@ class RefreshIndicatorState extends State<RefreshIndicator>
     }
     if (notification is ScrollUpdateNotification) {
       if (_status == RefreshIndicatorStatus.drag) {
+        if (notification.dragDetails == null &&
+            _valueColor.value!.a == _effectiveValueColor.a) {
+          // On iOS/OHOS (BouncingScrollPhysics) start the refresh when the
+          // Scrollable bounces back from the overscroll before subtracting the
+          // bounce-back delta (which would disarm _valueColor).
+          _show();
+          return false;
+        }
         _dragOffset = _dragOffset! - notification.scrollDelta!;
         _checkDragOffset();
 
         if (notification.dragDetails == null &&
             _valueColor.value!.a == _effectiveValueColor.a) {
-          // On iOS start the refresh when the Scrollable bounces back from the
-          // overscroll (ScrollNotification indicating this don't have dragDetails
-          // because the scroll activity is not directly triggered by a drag).
           _show();
         }
       }
@@ -405,6 +410,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
   // Stop showing the refresh indicator.
   Future<void> _dismiss(RefreshIndicatorStatus newMode) async {
     await Future<void>.value();
+    if (!mounted) return;
     // This can only be called from _show() when refreshing and
     // _handleScrollNotification in response to a ScrollEndNotification or
     // direction change.

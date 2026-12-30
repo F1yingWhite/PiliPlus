@@ -13,7 +13,6 @@ import {
   EventSink,
   StreamHandler,
 } from '@ohos/flutter_ohos/src/main/ets/plugin/common/EventChannel';
-import { PiPWindow } from '@kit.ArkUI';
 
 class PipEventHandler implements StreamHandler {
   private onSink: (sink: EventSink | null) => void;
@@ -54,11 +53,8 @@ export class BiliPipPlugin implements FlutterPlugin, MethodCallHandler {
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
     if (call.method === 'isSupported') {
-      let enabled: boolean = false;
-      try {
-        enabled = PiPWindow.isPiPEnabled();
-      } catch (_) {}
-      result.success(enabled);
+      // PiPWindow requires an ArkUI XComponentController; report unsupported while using Flutter Texture surface.
+      result.success(false);
       return;
     }
     if (call.method === 'enterPip') {

@@ -559,9 +559,9 @@ napi_value Poll(napi_env env, napi_callback_info info)
         napi_create_object(env, &item);
         PutString(env, item, "kind", event.kind);
         PutNumber(env, item, "request", event.request);
-        // Use the last actually observed native position after the drained
-        // batch, including property updates coalesced behind playback-restart.
-        PutNumber(env, item, "position", state.position);
+        // Prefer audio clock when valid, else fall back to observed time-pos.
+        const double eventPos = state.audioPts >= 0 ? state.audioPts : state.position;
+        PutNumber(env, item, "position", eventPos);
         PutNumber(env, item, "errorCode", event.errorCode);
         napi_set_element(env, list, index++, item);
     }

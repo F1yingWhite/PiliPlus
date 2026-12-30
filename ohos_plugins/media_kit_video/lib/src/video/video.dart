@@ -76,12 +76,14 @@ class VideoState extends State<Video> {
               }
 
               final dpr = MediaQuery.devicePixelRatioOf(context);
+              final quarterTurns =
+                  ((ctr.player.videoRotationNotifier.value ~/ 90) % 4 + 4) % 4;
               final rawH = rect.height / dpr;
               final rawW = widget.aspectRatio == null
                   ? rect.width / dpr
-                  : rawH * widget.aspectRatio!;
-              final quarterTurns =
-                  ((ctr.player.videoRotationNotifier.value ~/ 90) % 4 + 4) % 4;
+                  : (quarterTurns.isOdd
+                        ? rawH / widget.aspectRatio!
+                        : rawH * widget.aspectRatio!);
 
               return FittedBox(
                 fit: widget.fit,

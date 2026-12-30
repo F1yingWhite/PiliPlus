@@ -246,11 +246,12 @@ class _ChatBottomPanelContainerState<T>
   @override
   Widget build(BuildContext context) {
     final rawInset = MediaQuery.viewInsetsOf(context).bottom;
-    final uiScale = widget.controller.uiScale;
-    final scaledInset = rawInset > 0 ? rawInset / uiScale : 0.0;
+    final scaledInset = rawInset > 0 ? rawInset : 0.0;
 
     if (scaledInset > 0) {
-      widget.controller.updateKeyboardHeight(scaledInset);
+      if (scaledInset >= _lastScaledInset) {
+        widget.controller.updateKeyboardHeight(scaledInset);
+      }
       _keyboardWasVisible = true;
       _pendingKeyboardOpen = false;
       if (widget.inputFocusNode.hasFocus &&
@@ -275,7 +276,8 @@ class _ChatBottomPanelContainerState<T>
 
     switch (panelType) {
       case ChatBottomPanelType.none:
-        final bottom = widget.safeAreaBottom ?? 0.0;
+        final bottom =
+            widget.safeAreaBottom ?? MediaQuery.viewPaddingOf(context).bottom;
         if (bottom <= 0) {
           return const SizedBox.shrink();
         }

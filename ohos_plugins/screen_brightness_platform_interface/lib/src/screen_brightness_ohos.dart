@@ -147,7 +147,6 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
       return;
     }
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
       unawaited(resetApplicationScreenBrightness());
     }
@@ -166,8 +165,11 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
 
   @override
   Future<void> setSystemScreenBrightness(double brightness) async {
-    final clamped = brightness.clamp(0.0, 1.0);
+    final clamped = brightness.clamp(0.01, 1.0);
     _lastKnownBrightness = clamped;
+    _applicationBrightness = clamped;
+    _hasApplicationChanged = true;
+    _syncLifecycleObserver();
     await _invoke<void>('setBrightness', <String, Object?>{
       'brightness': clamped,
     });
@@ -190,7 +192,7 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
 
   @override
   Future<void> setApplicationScreenBrightness(double brightness) async {
-    final clamped = brightness.clamp(0.0, 1.0);
+    final clamped = brightness.clamp(0.01, 1.0);
     _applicationBrightness = clamped;
     _lastKnownBrightness = clamped;
     _hasApplicationChanged = true;
@@ -243,5 +245,5 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
   }
 
   @override
-  Future<bool> get canChangeSystemBrightness async => true;
+  Future<bool> get canChangeSystemBrightness async => false;
 }

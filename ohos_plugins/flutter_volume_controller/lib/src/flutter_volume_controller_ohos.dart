@@ -32,10 +32,14 @@ abstract final class FlutterVolumeController {
   static const MethodChannel _nativeChannel = MethodChannel(
     'com.piliplus.harmony/native',
   );
+  static const EventChannel _volumeEventChannel = EventChannel(
+    'com.piliplus.harmony/volume',
+  );
 
   static final StreamController<double> _volumeController =
       StreamController<double>.broadcast();
   static StreamSubscription<double>? _listenerSubscription;
+  static StreamSubscription<Object?>? _nativeVolumeSubscription;
 
   static bool _showSystemUI = true;
   static double _lastVolume = 0.5;
@@ -172,6 +176,35 @@ abstract final class FlutterVolumeController {
     _iosCategory = category;
   }
 
+  static void _ensureNativeVolumeStream() {
+    if (_nativeVolumeSubscription != null) return;
+    try {
+      _nativeVolumeSubscription = _volumeEventChannel
+          .receiveBroadcastStream()
+          .listen(
+            (Object? event) {
+              if (event is num) {
+                final clamped = event.toDouble().clamp(0.0, 1.0);
+                _lastVolume = clamped;
+                if (clamped > 0.0) {
+                  _volumeBeforeMute = clamped;
+                }
+                if (_volumeController.hasListener) {
+                  _volumeController.add(clamped);
+                }
+              }
+            },
+            onError: (Object _) {
+              _nativeVolumeSubscription?.cancel();
+              _nativeVolumeSubscription = null;
+            },
+            cancelOnError: true,
+          );
+    } catch (_) {
+      _nativeVolumeSubscription = null;
+    }
+  }
+
   /// Registers a volume change listener.
   ///
   /// Replaces any previously registered listener to match upstream
@@ -184,20 +217,24 @@ abstract final class FlutterVolumeController {
   }) {
     _iosCategory = category;
     _listenerSubscription?.cancel();
-    _listenerSubscription = _volumeController.stream.listen(listener);
+    final sub = _volumeController.stream.listen(listener);
+    _listenerSubscription = sub;
+    _ensureNativeVolumeStream();
     if (emitOnStart) {
       getVolume(stream: stream).then((value) {
-        if (value != null && _listenerSubscription != null) {
+        if (value != null && identical(_listenerSubscription, sub)) {
           listener(value);
         }
       });
     }
-    return _listenerSubscription;
+    return sub;
   }
 
   /// Removes the active volume change listener, if any.
   static void removeListener() {
     _listenerSubscription?.cancel();
     _listenerSubscription = null;
+    _nativeVolumeSubscription?.cancel();
+    _nativeVolumeSubscription = null;
   }
 }

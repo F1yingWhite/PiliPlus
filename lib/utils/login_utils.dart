@@ -8,6 +8,7 @@ import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/linux_cookie_manager.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -26,19 +27,29 @@ abstract final class LoginUtils {
       webViewEnvironment: webViewEnvironment,
     );
     return Future.wait(
-      cookies.map(
-        (cookie) => webManager.setCookie(
-          url: web.WebUri(
-            '${Platform.isWindows ? 'https://' : ''}${cookie.domain}',
-          ),
-          name: cookie.name,
-          value: cookie.value,
-          path: cookie.path ?? '/',
-          domain: cookie.domain,
-          isSecure: cookie.secure,
-          isHttpOnly: cookie.httpOnly,
-        ),
-      ),
+      cookies.map((cookie) async {
+        final rawDomain = (cookie.domain ?? '').trim();
+        final String cookieUrl;
+        if (PlatformUtils.isOhos) {
+          final host = rawDomain.replaceFirst(RegExp(r'^\.+'), '');
+          cookieUrl = 'https://${host.isNotEmpty ? host : 'bilibili.com'}';
+        } else if (Platform.isWindows) {
+          cookieUrl = 'https://$rawDomain';
+        } else {
+          cookieUrl = rawDomain;
+        }
+        try {
+          await webManager.setCookie(
+            url: web.WebUri(cookieUrl),
+            name: cookie.name,
+            value: cookie.value,
+            path: cookie.path ?? '/',
+            domain: cookie.domain,
+            isSecure: cookie.secure,
+            isHttpOnly: cookie.httpOnly,
+          );
+        } catch (_) {}
+      }),
     );
   }
 

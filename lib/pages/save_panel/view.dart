@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
@@ -98,7 +99,8 @@ class SavePanel extends StatefulWidget {
   }
 
   static void toSavePanel({dynamic upMid, dynamic item}) {
-    if (PlatformUtils.isOhos) {
+    if (PlatformUtils.isOhos &&
+        (item is ReplyInfo || item is Iterable<ReplyInfo>)) {
       shareDirect(upMid: upMid, item: item);
       return;
     }
@@ -194,8 +196,9 @@ class _SavePanelState extends State<SavePanel>
       final combined = author.isNotEmpty && msg.isNotEmpty
           ? '$author：$msg'
           : (msg.isNotEmpty ? msg : author);
-      if (combined.length > 80) {
-        return '${combined.substring(0, 79)}…';
+      final chars = combined.characters;
+      if (chars.length > 80) {
+        return '${chars.take(79)}…';
       }
       return combined;
     }
@@ -207,6 +210,8 @@ class _SavePanelState extends State<SavePanel>
 
   Future<void> _runDirectShare() async {
     SmartDialog.showLoading(msg: '正在生成分享图');
+    Uint8List? pngBytes;
+    Object? shareError;
     try {
       if (cover?.isNotEmpty == true) {
         try {
@@ -227,29 +232,32 @@ class _SavePanelState extends State<SavePanel>
       }
       final size = boundary.size;
       final maxDim = math.max(size.width, size.height);
-      final pixelRatio = maxDim > 0 ? (4096.0 / maxDim).clamp(1.5, 3.0) : 3.0;
+      final pixelRatio = maxDim > 0 ? (4096.0 / maxDim).clamp(0.5, 3.0) : 3.0;
       final image = await boundary.toImage(pixelRatio: pixelRatio);
       final byteData = await image.toByteData(format: .png);
       image.dispose();
-      final pngBytes = byteData?.buffer.asUint8List();
-      widget.onDirectShareFinished?.call();
-      SmartDialog.dismiss();
-      if (pngBytes == null || pngBytes.isEmpty) {
-        SmartDialog.showToast('生成分享图失败');
-        return;
-      }
-      await ShareUtils.shareImageBytes(
-        pngBytes,
-        ext: 'png',
-        title: _resolveShareTitle(),
-        description: _resolveShareDescription(),
-      );
+      pngBytes = byteData?.buffer.asUint8List();
     } catch (e) {
+      shareError = e;
       if (kDebugMode) debugPrint('direct share reply: $e');
+    } finally {
       widget.onDirectShareFinished?.call();
-      SmartDialog.dismiss();
-      SmartDialog.showToast('分享失败，请重试');
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
+    if (shareError != null) {
+      SmartDialog.showToast('分享失败，请重试');
+      return;
+    }
+    if (pngBytes == null || pngBytes.isEmpty) {
+      SmartDialog.showToast('生成分享图失败');
+      return;
+    }
+    await ShareUtils.shareImageBytes(
+      pngBytes,
+      ext: 'png',
+      title: _resolveShareTitle(),
+      description: _resolveShareDescription(),
+    );
   }
 
   static String _reply2Uri(

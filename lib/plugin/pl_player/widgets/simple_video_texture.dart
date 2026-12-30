@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -27,28 +28,69 @@ class SimpleVideoState extends State<SimpleVideo> {
   late bool _visible =
       widget.controller.player.state.width > 0 &&
       widget.controller.player.state.height > 0;
+  late int _quarterTurns = _computeQuarterTurns(
+    widget.controller.player.state.videoParams.rotate,
+  );
 
-  late final StreamSubscription<(int, int)> _subscription;
+  StreamSubscription<(int, int)>? _subscription;
+  StreamSubscription<dynamic>? _videoParamsSubscription;
+
+  static int _computeQuarterTurns(int? degrees) {
+    final deg = degrees ?? 0;
+    return ((deg ~/ 90) % 4 + 4) % 4;
+  }
+
+  void _attachSubscriptions() {
+    _subscription?.cancel();
+    _videoParamsSubscription?.cancel();
+    final player = widget.controller.player;
+    _visible = player.state.width > 0 && player.state.height > 0;
+    _quarterTurns = PlatformUtils.isOhos
+        ? _computeQuarterTurns(player.state.videoParams.rotate)
+        : 0;
+    // Do not show the video frame until width & height are available.
+    _subscription = player.stream.size.listen((value) {
+      final visible = value.$1 > 0 && value.$2 > 0;
+      if (_visible != visible) {
+        _visible = visible;
+        if (mounted && !widget.controller.player.disposed) {
+          // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
+          widget.controller.rect.notifyListeners();
+        }
+      }
+    });
+    if (PlatformUtils.isOhos) {
+      _videoParamsSubscription = player.stream.videoParams.listen((vp) {
+        final turns = _computeQuarterTurns(vp.rotate);
+        if (_quarterTurns != turns) {
+          _quarterTurns = turns;
+          if (mounted && !widget.controller.player.disposed) {
+            // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
+            widget.controller.rect.notifyListeners();
+          }
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    // --------------------------------------------------
-    // Do not show the video frame until width & height are available.
-    // Since [ValueNotifier<Rect?>] inside [VideoController] only gets updated by the render loop (i.e. it will not fire when video's width & height are not available etc.), it's important to handle this separately here.
-    _subscription = widget.controller.player.stream.size.listen((value) {
-      final visible = value.$1 > 0 && value.$2 > 0;
-      if (_visible != visible) {
-        _visible = visible;
-        // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
-        widget.controller.rect.notifyListeners();
-      }
-    });
+    _attachSubscriptions();
+  }
+
+  @override
+  void didUpdateWidget(covariant SimpleVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _attachSubscriptions();
+    }
   }
 
   @override
   void dispose() {
-    _subscription.cancel();
+    _subscription?.cancel();
+    _videoParamsSubscription?.cancel();
     super.dispose();
   }
 
@@ -67,13 +109,21 @@ class SimpleVideoState extends State<SimpleVideo> {
         final id = ctr.id.value;
         final rect = ctr.rect.value;
         if (id != null && rect != null && _visible) {
-          return SizedBox(
-            width: widget.aspectRatio == null
-                ? rect.width / _devicePixelRatio
-                : rect.height / _devicePixelRatio * widget.aspectRatio!,
-            height: rect.height / _devicePixelRatio,
+          final rawH = rect.height / _devicePixelRatio;
+          final rawW = widget.aspectRatio == null
+              ? rect.width / _devicePixelRatio
+              : (_quarterTurns.isOdd
+                    ? rawH / widget.aspectRatio!
+                    : rawH * widget.aspectRatio!);
+          Widget tex = SizedBox(
+            width: rawW,
+            height: rawH,
             child: Texture(textureId: id, filterQuality: widget.filterQuality),
           );
+          if (_quarterTurns != 0) {
+            tex = RotatedBox(quarterTurns: _quarterTurns, child: tex);
+          }
+          return tex;
         }
         return const SizedBox();
       },

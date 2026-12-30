@@ -35,6 +35,7 @@ class PlDanmakuController {
 
   void reset(int cid) {
     _cid = cid;
+    _fileDmLoaded = false;
     _dmSegMap.clear();
     _requestedSeg.clear();
   }

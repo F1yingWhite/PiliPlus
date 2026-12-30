@@ -174,6 +174,7 @@ class CdnAccelerator {
     bool isAudio = false,
     bool disableAudioCDN = false,
     Set<String> excludeHosts = const <String>{},
+    bool allowCooldownFallback = true,
   }) {
     final urls = rawUrls.where((u) => u.isNotEmpty).toList(growable: false);
     if (urls.isEmpty) return '';
@@ -212,9 +213,14 @@ class CdnAccelerator {
         final src = uri.queryParameters['xy_usource'];
         if (src != null && src.isNotEmpty && isBiliCdnHost(src)) {
           final host = _isExcluded(src, excludeHosts)
-              ? _pickBestMirror(excludeHosts: excludeHosts)
+              ? _pickBestMirror(
+                  excludeHosts: excludeHosts,
+                  allowCooldownFallback: allowCooldownFallback,
+                )
               : src.toLowerCase();
-          szbdydRewritten ??= _replaceHost(uri, host);
+          if (host.isNotEmpty) {
+            szbdydRewritten ??= _replaceHost(uri, host);
+          }
           continue;
         }
       }
@@ -242,13 +248,20 @@ class CdnAccelerator {
       // mirror if it is rewritable and we already learned a faster healthy host.
       final parsed = Uri.parse(healthyCandidate);
       if (isUposRewritable(parsed) && _hostLatencyMs.isNotEmpty) {
-        final best = _pickBestMirror(excludeHosts: excludeHosts);
-        chosen = _replaceHost(parsed, best);
+        final best = _pickBestMirror(
+          excludeHosts: excludeHosts,
+          allowCooldownFallback: allowCooldownFallback,
+        );
+        chosen = best.isNotEmpty ? _replaceHost(parsed, best) : healthyCandidate;
       } else {
         chosen = healthyCandidate;
       }
     } else if (uposTemplate != null) {
-      final best = _pickBestMirror(excludeHosts: excludeHosts);
+      final best = _pickBestMirror(
+        excludeHosts: excludeHosts,
+        allowCooldownFallback: allowCooldownFallback,
+      );
+      if (best.isEmpty) return '';
       chosen = _replaceHost(Uri.parse(uposTemplate), best);
     } else if (szbdydRewritten != null) {
       chosen = szbdydRewritten;
@@ -287,7 +300,11 @@ class CdnAccelerator {
 
     final originalCandidates = _trackCandidates[failedUrl];
     if (originalCandidates != null && originalCandidates.isNotEmpty) {
-      final candidate = selectUrl(originalCandidates, excludeHosts: excluded);
+      final candidate = selectUrl(
+        originalCandidates,
+        excludeHosts: excluded,
+        allowCooldownFallback: false,
+      );
       if (candidate.isNotEmpty &&
           candidate != failedUrl &&
           !excluded.contains(_extractHost(candidate))) {
@@ -313,6 +330,68 @@ class CdnAccelerator {
     }
 
     return null;
+  }
+
+  /// Returns ordered healthy backup URLs for [selectedUrl] so native libmpv
+  /// (`bili-dash-video` / `bili-dash-audio`) can failover across CDN mirrors
+  /// immediately on connect/open failure without dropping the session.
+  List<String> backupUrlsFor(
+    String selectedUrl, {
+    Set<String> excludeHosts = const <String>{},
+    int maxCount = 5,
+  }) {
+    if (selectedUrl.isEmpty || maxCount <= 0) return const <String>[];
+    final primaryUri = Uri.tryParse(selectedUrl);
+    if (primaryUri == null ||
+        (primaryUri.scheme != 'http' && primaryUri.scheme != 'https')) {
+      return const <String>[];
+    }
+
+    final seenHosts = <String>{
+      primaryUri.host.toLowerCase(),
+      ...excludeHosts.map((e) => e.toLowerCase()),
+    };
+    final out = <String>[];
+
+    // 1. Include healthy non-bad API-issued backup candidates first.
+    final originalCandidates = _trackCandidates[selectedUrl];
+    if (originalCandidates != null) {
+      for (final raw in originalCandidates) {
+        if (out.length >= maxCount) break;
+        final uri = Uri.tryParse(raw);
+        if (uri == null || uri.host.isEmpty) continue;
+        final host = uri.host.toLowerCase();
+        if (seenHosts.contains(host)) continue;
+        if (isBadHostOrUrl(uri) || isHostInCooldown(host)) continue;
+        seenHosts.add(host);
+        out.add(raw);
+      }
+    }
+
+    // 2. Append healthy UPOS mirrors if the stream path is UPOS-rewritable.
+    if (out.length < maxCount && isUposRewritable(primaryUri)) {
+      final mirrors =
+          candidatePool
+              .where((h) => !seenHosts.contains(h) && !isHostInCooldown(h))
+              .toList()
+            ..sort((a, b) {
+              final la = _hostLatencyMs[a];
+              final lb = _hostLatencyMs[b];
+              if (la != null && lb != null) return la.compareTo(lb);
+              if (la != null) return -1;
+              if (lb != null) return 1;
+              return candidatePool.indexOf(a).compareTo(
+                candidatePool.indexOf(b),
+              );
+            });
+      for (final host in mirrors) {
+        if (out.length >= maxCount) break;
+        seenHosts.add(host);
+        out.add(_replaceHost(primaryUri, host));
+      }
+    }
+
+    return out;
   }
 
   String _pickBestMirror({
@@ -418,17 +497,22 @@ class CdnAccelerator {
             final req = await client.getUrl(probeUrl).timeout(probeTimeout);
             req.headers
               ..set(HttpHeaders.rangeHeader, 'bytes=0-32767')
+              ..set(HttpHeaders.refererHeader, 'https://www.bilibili.com/')
               ..set(
                 HttpHeaders.userAgentHeader,
-                'Bilibili Freedoooooom/MarkII',
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
               );
             final res = await req.close().timeout(probeTimeout);
             if (res.statusCode == 200 || res.statusCode == 206) {
               await res.drain<void>().timeout(probeTimeout);
               recordHostSuccess(host, latencyMs: sw.elapsedMilliseconds);
-            } else if (res.statusCode == 403 || res.statusCode >= 500) {
+            } else if (res.statusCode >= 500) {
+              // Only blacklist on 5xx server failures; 403 during background
+              // probe indicates signature/header mismatch rather than a dead CDN.
               await res.drain<void>().timeout(probeTimeout);
               recordHostFailure(host);
+            } else {
+              await res.drain<void>().timeout(probeTimeout);
             }
           } catch (_) {
             // Probe timeout or transient error: leave cooldown untouched unless playback fails.

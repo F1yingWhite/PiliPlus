@@ -15,6 +15,7 @@ import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
@@ -151,6 +152,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   Future<void> skipToPrevious() {
     final func = onSkipToPrevious ?? _findIntroController()?.prevPlay;
     return func == null ? Future.syncValue(null) : Future.sync(func);
+  }
+
+  @override
+  Future<void> stop() async {
+    await pause();
+    await audioSessionHandler?.setActive(false);
+    await super.stop();
   }
 
   @override

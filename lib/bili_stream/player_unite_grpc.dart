@@ -266,7 +266,9 @@ abstract final class PlayerUniteGrpc {
     };
 
     if (videos.isNotEmpty) {
+      final durationSec = vod.number(3) > 0 ? (vod.number(3) / 1000).ceil() : 0;
       data['dash'] = {
+        'duration': durationSec,
         'video': videos,
         if (audios.isNotEmpty) 'audio': audios,
         'dolby': ?dolbyJson,

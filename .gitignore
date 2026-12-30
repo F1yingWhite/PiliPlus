@@ -166,3 +166,8 @@ ohos/entry/oh_modules/
 ohos/entry/build/
 ohos/build/
 ohos/entry/src/main/ets/plugins/GeneratedPluginRegistrant.ets
+ohos/.sign/
+*.p12
+*.p7b
+*.cer
+*.csr

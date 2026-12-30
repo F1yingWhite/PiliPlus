@@ -50,6 +50,9 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   private creating: Promise<avSession.AVSession | null> | null = null;
   private clickAgent: WantAgent | null = null;
   private backgroundActive: boolean = false;
+  private desiredBackground: boolean = false;
+  private backgroundTransition: Promise<void> | null = null;
+  private sessionGen: number = 0;
 
   getUniqueClassName(): string {
     return 'BiliAvSessionPlugin';
@@ -78,6 +81,13 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   }
 
   onDetachedFromAbility(): void {
+    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    this.desiredBackground = false;
+    if (ctx !== null && this.backgroundActive) {
+      this.backgroundActive = false;
+      backgroundTaskManager.stopBackgroundRunning(ctx).catch((): void => {});
+    }
+    this.clickAgent = null;
     this.abilityContext = null;
   }
 
@@ -122,9 +132,14 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx === null) return null;
 
+    const gen: number = this.sessionGen;
     this.creating = (async (): Promise<avSession.AVSession | null> => {
       try {
         const created: avSession.AVSession = await avSession.createAVSession(ctx, 'PiliPlus', 'audio');
+        if (gen !== this.sessionGen || this.abilityContext === null) {
+          try { await created.destroy(); } catch (_) {}
+          return null;
+        }
         created.on('play', (): void => this.emitCommand('play'));
         created.on('pause', (): void => this.emitCommand('pause'));
         created.on('stop', (): void => this.emitCommand('stop'));
@@ -136,6 +151,11 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
           await created.setLaunchAbility(agent);
         }
         await created.activate();
+        if (gen !== this.sessionGen || this.abilityContext === null) {
+          try { await created.deactivate(); } catch (_) {}
+          try { await created.destroy(); } catch (_) {}
+          return null;
+        }
         this.session = created;
         return created;
       } catch (err) {
@@ -189,31 +209,49 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   }
 
   private async setBackgroundAudio(enabled: boolean): Promise<boolean> {
-    const ctx: common.UIAbilityContext | null = this.abilityContext;
-    if (ctx === null) return false;
-    if (enabled === this.backgroundActive) return true;
-    try {
-      if (enabled) {
-        const agent: WantAgent | null = await this.ensureClickAgent(ctx);
-        if (agent === null) return false;
-        await backgroundTaskManager.startBackgroundRunning(
-          ctx,
-          backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK,
-          agent,
-        );
-        this.backgroundActive = true;
-      } else {
-        await backgroundTaskManager.stopBackgroundRunning(ctx);
-        this.backgroundActive = false;
-      }
-      return true;
-    } catch (err) {
-      hilog.warn(LOG_DOMAIN, LOG_TAG, 'backgroundTask toggle failed: %{public}s', String(err));
-      return false;
+    this.desiredBackground = enabled;
+    if (this.backgroundTransition !== null) {
+      await this.backgroundTransition;
+      return this.backgroundActive === enabled;
     }
+    const run: Promise<void> = (async (): Promise<void> => {
+      while (this.desiredBackground !== this.backgroundActive) {
+        const target: boolean = this.desiredBackground;
+        const ctx: common.UIAbilityContext | null = this.abilityContext;
+        if (ctx === null) break;
+        try {
+          if (target) {
+            const agent: WantAgent | null = await this.ensureClickAgent(ctx);
+            if (agent === null) break;
+            await backgroundTaskManager.startBackgroundRunning(
+              ctx,
+              backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK,
+              agent,
+            );
+            this.backgroundActive = true;
+          } else {
+            await backgroundTaskManager.stopBackgroundRunning(ctx);
+            this.backgroundActive = false;
+          }
+        } catch (err) {
+          hilog.warn(LOG_DOMAIN, LOG_TAG, 'backgroundTask toggle failed: %{public}s', String(err));
+          break;
+        }
+      }
+    })();
+    this.backgroundTransition = run;
+    try {
+      await run;
+    } finally {
+      if (this.backgroundTransition === run) {
+        this.backgroundTransition = null;
+      }
+    }
+    return this.backgroundActive === enabled;
   }
 
   private async releaseSession(): Promise<void> {
+    this.sessionGen++;
     await this.setBackgroundAudio(false);
     const current: avSession.AVSession | null = this.session;
     this.session = null;

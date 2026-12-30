@@ -11,11 +11,8 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
-    "metadata": [
-      {
-        "name": "flutter.engine.EnableImpeller",
-        "value": "true"
-      }
+    "querySchemes": [
+      "bilibili"
     ],
     "abilities": [
       {
@@ -38,20 +35,39 @@
             "actions": [
               "action.system.home"
             ]
-          }
-        ]
-      }
-    ],
-    "extensionAbilities": [
-      {
-        "name": "FollowUpdatesFormAbility",
-        "srcEntry": "./ets/widget/FollowUpdatesFormAbility.ets",
-        "type": "form",
-        "exported": true,
-        "metadata": [
+          },
           {
-            "name": "ohos.extension.form",
-            "resource": "$profile:follow_updates_form"
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "bilibili"
+              },
+              {
+                "scheme": "https",
+                "host": "www.bilibili.com"
+              },
+              {
+                "scheme": "https",
+                "host": "m.bilibili.com"
+              },
+              {
+                "scheme": "https",
+                "host": "live.bilibili.com"
+              },
+              {
+                "scheme": "https",
+                "host": "space.bilibili.com"
+              },
+              {
+                "scheme": "https",
+                "host": "b23.tv"
+              }
+            ]
           }
         ]
       }

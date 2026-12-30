@@ -90,6 +90,9 @@ abstract final class ImageUtils {
   }
 
   static FutureOr<bool> checkPermissionDependOnSdkInt() {
+    if (PlatformUtils.isOhos) {
+      return true;
+    }
     if (Platform.isAndroid) {
       if (DeviceUtils.sdkInt < 29) {
         return requestPer();
@@ -138,11 +141,15 @@ abstract final class ImageUtils {
         }
       } else {
         if (!silentDownImg) SmartDialog.showLoading(msg: '正在保存');
-        await saveFileImg(
-          filePath: videoPath,
-          fileName: videoName,
-          needToast: true,
-        );
+        try {
+          await saveFileImg(
+            filePath: videoPath,
+            fileName: videoName,
+            needToast: true,
+          );
+        } finally {
+          File(videoPath).tryDel();
+        }
       }
       return true;
     } catch (err) {
@@ -188,7 +195,18 @@ abstract final class ImageUtils {
             ),
           );
         }
-        await SaverGallery.saveFiles(saveList, skipIfExists: false);
+        final saveRes = await SaverGallery.saveFiles(
+          saveList,
+          skipIfExists: false,
+        );
+        if (!saveRes.isSuccess) {
+          SmartDialog.showToast(
+            saveRes.errorMessage?.isNotEmpty == true
+                ? saveRes.errorMessage!
+                : '取消或保存失败',
+          );
+          return false;
+        }
       } else {
         final uri = await FilePicker.pickDirectory();
         final dst = uri?.toFilePath();

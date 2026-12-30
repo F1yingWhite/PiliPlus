@@ -203,6 +203,10 @@ abstract final class SaverGallery {
     }
   }
 
+  static bool _isUserCancelled(String? message) {
+    return message != null && message.toLowerCase().contains('cancel');
+  }
+
   /// Batch saves a list of local files via [saveFile].
   static Future<SaveResult> saveFiles(
     List<SaveFileData> files, {
@@ -222,6 +226,9 @@ abstract final class SaverGallery {
       );
       if (!res.isSuccess) {
         errors.add(res.errorMessage ?? 'Failed to save ${item.fileName}');
+        if (_isUserCancelled(res.errorMessage)) {
+          break;
+        }
       }
     }
     if (errors.isEmpty) {
@@ -250,6 +257,9 @@ abstract final class SaverGallery {
       );
       if (!res.isSuccess) {
         errors.add(res.errorMessage ?? 'Failed to save ${item.fileName}');
+        if (_isUserCancelled(res.errorMessage)) {
+          break;
+        }
       }
     }
     if (errors.isEmpty) {

@@ -22,10 +22,11 @@ import 'package:media_kit/media_kit.dart';
 abstract final class BiliStreamEngine {
   static const int maxFailoversPerSession = 4;
   static const int _maxTrackedUrls = 256;
+  static const int _maxTrackedSessions = 64;
 
   static final LinkedHashSet<String> _grpcPathKeys = LinkedHashSet<String>();
-  static final Map<String, Set<String>> _sessionTriedHosts =
-      <String, Set<String>>{};
+  static final LinkedHashMap<String, Set<String>> _sessionTriedHosts =
+      LinkedHashMap<String, Set<String>>();
 
   static String _pathKey(String url) {
     final uri = Uri.tryParse(url);
@@ -43,6 +44,36 @@ abstract final class BiliStreamEngine {
     }
     while (_grpcPathKeys.length > _maxTrackedUrls) {
       _grpcPathKeys.remove(_grpcPathKeys.first);
+    }
+  }
+
+  /// Clears any stale gRPC path marker when Web WBI returns playurl for the
+  /// same video/path so [applyMediaHeaders] sends Web Referer headers cleanly.
+  static void unmarkWebUrls(PlayUrlModel model) {
+    void removeUrl(String? u) {
+      if (u == null || u.isEmpty) return;
+      _grpcPathKeys.remove(_pathKey(u));
+    }
+
+    if (model.dash case final dash?) {
+      if (dash.video case final videos?) {
+        for (final v in videos) {
+          removeUrl(v.baseUrl);
+          v.backupUrl?.forEach(removeUrl);
+        }
+      }
+      if (dash.audio case final audios?) {
+        for (final a in audios) {
+          removeUrl(a.baseUrl);
+          a.backupUrl?.forEach(removeUrl);
+        }
+      }
+    }
+    if (model.durl case final durls?) {
+      for (final d in durls) {
+        removeUrl(d.url);
+        d.backupUrl?.forEach(removeUrl);
+      }
     }
   }
 
@@ -64,8 +95,8 @@ abstract final class BiliStreamEngine {
     String? language,
     bool voiceBalance = false,
   }) async {
-    // AI dubbed language switching is Web-only.
-    if (language != null && language.isNotEmpty) return null;
+    // AI dubbed language switching and loudness normalization metadata come from Web WBI.
+    if ((language != null && language.isNotEmpty) || voiceBalance) return null;
 
     // Guest users rely on Web `try_look=1` for 1080p; logged-in App accounts get
     // full quality & much lower risk-control rate via App gRPC PlayViewUnite.
@@ -128,6 +159,17 @@ abstract final class BiliStreamEngine {
     );
   }
 
+  /// Returns ordered healthy backup URLs for [selectedUrl].
+  static List<String> backupUrlsFor(
+    String selectedUrl, {
+    Set<String> excludeHosts = const <String>{},
+  }) {
+    return CdnAccelerator.instance.backupUrlsFor(
+      selectedUrl,
+      excludeHosts: excludeHosts,
+    );
+  }
+
   /// Applies the matching media HTTP headers before `player.open(...)`.
   /// Uses `headers` map instead of mpv's sticky `referrer` option so switching
   /// between App gRPC streams (no Referer) and Web streams (with Referer) works
@@ -170,35 +212,45 @@ abstract final class BiliStreamEngine {
     final currentMedia = currentList.last;
 
     final sessionKey = _pathKey(dataSource.videoSource);
-    final tried = _sessionTriedHosts.putIfAbsent(sessionKey, () => <String>{});
+    final tried =
+        _sessionTriedHosts.remove(sessionKey) ?? <String>{};
+    _sessionTriedHosts[sessionKey] = tried;
+    while (_sessionTriedHosts.length > _maxTrackedSessions) {
+      _sessionTriedHosts.remove(_sessionTriedHosts.keys.first);
+    }
     if (tried.length >= maxFailoversPerSession) {
       SmartDialog.showToast(
-        '多条线路尝试失败，正在重新加载',
-        displayTime: const Duration(milliseconds: 900),
+        '多条线路尝试失败，请稍后重试或切换画质',
+        displayTime: const Duration(milliseconds: 1200),
       );
-      tried.clear();
-      return fallbackRefresh();
+      return null;
     }
 
     // Extract failing URL from mpv error message if present.
     final failedUrlMatch = RegExp(r'https?://[^\s,;]+').firstMatch(errorEvent);
     final failedUrlFromError = failedUrlMatch?.group(0);
+    String? failedHostFromError;
     if (failedUrlFromError != null) {
       final host = Uri.tryParse(failedUrlFromError)?.host.toLowerCase();
       if (host != null && host.isNotEmpty) {
+        failedHostFromError = host;
         tried.add(host);
         CdnAccelerator.instance.recordHostFailure(host);
       }
     }
 
     final currentUri = currentMedia.uri;
-    final rewrittenUri = _rewriteMediaUri(currentUri, tried);
+    final rewrittenUri = _rewriteMediaUri(
+      currentUri,
+      tried,
+      targetFailedHost: failedHostFromError,
+    );
     if (rewrittenUri == null || rewrittenUri == currentUri) {
       SmartDialog.showToast(
-        '视频链接打开失败，重试中',
-        displayTime: const Duration(milliseconds: 600),
+        '视频链接打开失败，请稍后重试',
+        displayTime: const Duration(milliseconds: 900),
       );
-      return fallbackRefresh();
+      return null;
     }
 
     if (kDebugMode) {
@@ -209,18 +261,72 @@ abstract final class BiliStreamEngine {
       displayTime: const Duration(milliseconds: 900),
     );
 
+    Map<String, dynamic>? nextExtras = currentMedia.extras;
+    if (nextExtras != null &&
+        (nextExtras.containsKey('bili-video-backups') ||
+            nextExtras.containsKey('bili-audio-backups'))) {
+      final updated = Map<String, dynamic>.from(nextExtras);
+      final urls = _extractUrlsFromUri(rewrittenUri);
+      if (urls.isNotEmpty) {
+        final vBackups = backupUrlsFor(urls.first, excludeHosts: tried);
+        if (vBackups.isNotEmpty) {
+          updated['bili-video-backups'] = vBackups.join('\n');
+        } else {
+          updated.remove('bili-video-backups');
+        }
+      }
+      if (urls.length >= 2) {
+        final aBackups = backupUrlsFor(urls[1], excludeHosts: tried);
+        if (aBackups.isNotEmpty) {
+          updated['bili-audio-backups'] = aBackups.join('\n');
+        } else {
+          updated.remove('bili-audio-backups');
+        }
+      }
+      nextExtras = updated;
+    }
+
     final nextMedia = Media(
       rewrittenUri,
       start: player.state.position,
-      extras: currentMedia.extras,
+      extras: nextExtras,
     );
     return player.open(nextMedia, play: true);
   }
 
+  static List<String> _extractUrlsFromUri(String mediaUri) {
+    if (!mediaUri.startsWith('edl://')) return <String>[mediaUri];
+    final out = <String>[];
+    final headerRe = RegExp(r'%(\d+)%');
+    var idx = 0;
+    while (idx < mediaUri.length) {
+      final m = headerRe.matchAsPrefix(mediaUri, idx);
+      if (m != null) {
+        final len = int.tryParse(m.group(1)!) ?? -1;
+        final payloadStart = m.end;
+        if (len >= 0 && payloadStart + len <= mediaUri.length) {
+          final payload = mediaUri.substring(payloadStart, payloadStart + len);
+          if (payload.startsWith('http://') || payload.startsWith('https://')) {
+            out.add(payload);
+          }
+          idx = payloadStart + len;
+          continue;
+        }
+      }
+      idx++;
+    }
+    return out;
+  }
+
   /// Rewrites either a plain `https://` URL or an mpv `edl://` dual-track URI
   /// (`%<len>%<video>;!new_stream;!no_chapters;%<len>%<audio>`) to the next
-  /// healthy UPOS mirror.
-  static String? _rewriteMediaUri(String mediaUri, Set<String> triedHosts) {
+  /// healthy UPOS mirror, preserving trailing `,length=...` segment options and
+  /// avoiding blacklisting healthy sibling tracks when [targetFailedHost] is known.
+  static String? _rewriteMediaUri(
+    String mediaUri,
+    Set<String> triedHosts, {
+    String? targetFailedHost,
+  }) {
     if (!mediaUri.startsWith('edl://')) {
       final failedHost = Uri.tryParse(mediaUri)?.host.toLowerCase();
       if (failedHost != null && failedHost.isNotEmpty) {
@@ -232,22 +338,48 @@ abstract final class BiliStreamEngine {
       );
     }
 
-    final edlEntryRe = RegExp(r'%(\d+)%(https?://[^;]+)');
+    final headerRe = RegExp(r'%(\d+)%');
+    final sb = StringBuffer();
+    var idx = 0;
     var changed = false;
-    final rewritten = mediaUri.replaceAllMapped(edlEntryRe, (match) {
-      final url = match.group(2)!;
-      final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-      if (host.isNotEmpty) triedHosts.add(host);
-      final next = CdnAccelerator.instance.nextFailoverUrl(
-        url,
-        alreadyTriedHosts: triedHosts,
-      );
-      if (next != null && next != url) {
-        changed = true;
-        return '%${next.length}%$next';
+    while (idx < mediaUri.length) {
+      final m = headerRe.matchAsPrefix(mediaUri, idx);
+      if (m != null) {
+        final len = int.tryParse(m.group(1)!) ?? -1;
+        final payloadStart = m.end;
+        if (len >= 0 && payloadStart + len <= mediaUri.length) {
+          final payload = mediaUri.substring(payloadStart, payloadStart + len);
+          final isHttp =
+              payload.startsWith('http://') || payload.startsWith('https://');
+          final host = isHttp
+              ? (Uri.tryParse(payload)?.host.toLowerCase() ?? '')
+              : '';
+          final shouldRewrite =
+              isHttp &&
+              (targetFailedHost == null ||
+                  targetFailedHost.isEmpty ||
+                  host == targetFailedHost);
+          if (shouldRewrite) {
+            if (host.isNotEmpty) triedHosts.add(host);
+            final next = CdnAccelerator.instance.nextFailoverUrl(
+              payload,
+              alreadyTriedHosts: triedHosts,
+            );
+            if (next != null && next != payload) {
+              changed = true;
+              sb.write('%${next.length}%$next');
+              idx = payloadStart + len;
+              continue;
+            }
+          }
+          sb.write(mediaUri.substring(idx, payloadStart + len));
+          idx = payloadStart + len;
+          continue;
+        }
       }
-      return match.group(0)!;
-    });
-    return changed ? rewritten : null;
+      sb.writeCharCode(mediaUri.codeUnitAt(idx));
+      idx++;
+    }
+    return changed ? sb.toString() : null;
   }
 }

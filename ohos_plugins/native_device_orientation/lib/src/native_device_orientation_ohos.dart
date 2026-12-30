@@ -84,6 +84,8 @@ class MethodChannelNativeDeviceOrientation
   StreamController<OrientationParams>? _controller;
   StreamSubscription<Object?>? _nativeSubscription;
   DeviceOrientation _lastOrientation = DeviceOrientation.portraitUp;
+  bool _checkIsAutoRotate = false;
+  int? _angleDegrees;
   bool _paused = false;
 
   static DeviceOrientation? _parseOrientation(Object? raw) {
@@ -108,15 +110,12 @@ class MethodChannelNativeDeviceOrientation
     }
   }
 
-  void _startNativeStream({
-    required bool checkIsAutoRotate,
-    required int? angleDegrees,
-  }) {
-    if (_nativeSubscription != null) return;
+  void _startNativeStream() {
+    if (_nativeSubscription != null || _paused) return;
     try {
       final stream = _eventChannel.receiveBroadcastStream(<String, Object?>{
-        'checkIsAutoRotate': checkIsAutoRotate,
-        'angleDegrees': angleDegrees,
+        'checkIsAutoRotate': _checkIsAutoRotate,
+        'angleDegrees': _angleDegrees,
       });
       _nativeSubscription = stream.listen(
         (Object? event) {
@@ -165,16 +164,22 @@ class MethodChannelNativeDeviceOrientation
     int? angleDegrees,
     DeviceOrientation defaultOrientation = DeviceOrientation.portraitUp,
   }) {
+    final configChanged =
+        _checkIsAutoRotate != checkIsAutoRotate ||
+        _angleDegrees != angleDegrees;
+    _checkIsAutoRotate = checkIsAutoRotate;
+    _angleDegrees = angleDegrees;
     _lastOrientation = defaultOrientation;
     _controller ??= StreamController<OrientationParams>.broadcast(
-      onListen: () {
-        _startNativeStream(
-          checkIsAutoRotate: checkIsAutoRotate,
-          angleDegrees: angleDegrees,
-        );
-      },
+      onListen: _startNativeStream,
       onCancel: _stopNativeStream,
     );
+    if (configChanged && _nativeSubscription != null) {
+      _stopNativeStream();
+      if (!_paused && (_controller?.hasListener ?? false)) {
+        _startNativeStream();
+      }
+    }
     return _controller!.stream;
   }
 
@@ -187,11 +192,15 @@ class MethodChannelNativeDeviceOrientation
   @override
   Future<void> pause() async {
     _paused = true;
+    _stopNativeStream();
   }
 
   @override
   Future<void> resume() async {
     _paused = false;
+    if (_controller?.hasListener ?? false) {
+      _startNativeStream();
+    }
   }
 }
 

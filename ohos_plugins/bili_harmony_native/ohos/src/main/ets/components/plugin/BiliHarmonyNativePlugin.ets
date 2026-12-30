@@ -10,7 +10,7 @@ import {
 } from '@ohos/flutter_ohos';
 import { common } from '@kit.AbilityKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
-import { PiPWindow, window } from '@kit.ArkUI';
+import { window } from '@kit.ArkUI';
 import { audio } from '@kit.AudioKit';
 import { batteryInfo, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
@@ -22,18 +22,25 @@ import { systemShare } from '@kit.ShareKit';
 const CHANNEL_NAME: string = 'com.piliplus.harmony/native';
 const WRITE_RETRY_BYTES: number = 64 * 1024;
 const SHARE_CLEANUP_GRACE_MS: number = 10000;
+const SHARE_CLEANUP_MAX_TTL_MS: number = 5 * 60 * 1000;
 
 class NativeShareTempLease {
   readonly path: string;
+  private readonly onRemoved: (lease: NativeShareTempLease) => void;
   private removed: boolean = false;
   private timerId: number = -1;
+  private maxTtlTimerId: number = -1;
   private controller: systemShare.ShareController | null = null;
   private readonly onFinished: () => void = (): void => {
     this.scheduleCleanup();
   };
 
-  constructor(path: string) {
+  constructor(path: string, onRemoved: (lease: NativeShareTempLease) => void) {
     this.path = path;
+    this.onRemoved = onRemoved;
+    this.maxTtlTimerId = setTimeout((): void => {
+      this.remove();
+    }, SHARE_CLEANUP_MAX_TTL_MS);
   }
 
   attach(controller: systemShare.ShareController): void {
@@ -56,12 +63,17 @@ class NativeShareTempLease {
       clearTimeout(this.timerId);
       this.timerId = -1;
     }
+    if (this.maxTtlTimerId >= 0) {
+      clearTimeout(this.maxTtlTimerId);
+      this.maxTtlTimerId = -1;
+    }
     if (this.controller !== null) {
       try { this.controller.off('shareCompleted', this.onFinished); } catch (_) {}
       try { this.controller.off('dismiss', this.onFinished); } catch (_) {}
       this.controller = null;
     }
     try { fs.unlinkSync(this.path); } catch (_) {}
+    this.onRemoved(this);
   }
 }
 
@@ -77,6 +89,7 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
   private abilityContext: common.UIAbilityContext | null = null;
   private brightness: number = 0.5;
   private nextTempId: number = 0;
+  private activeShareLeases: Set<NativeShareTempLease> = new Set<NativeShareTempLease>();
 
   getUniqueClassName(): string {
     return 'BiliHarmonyNativePlugin';
@@ -90,6 +103,11 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.channel?.setMethodCallHandler(null);
     this.channel = null;
+    const leases: Array<NativeShareTempLease> = Array.from(this.activeShareLeases);
+    for (let i = 0; i < leases.length; i++) {
+      leases[i].remove();
+    }
+    this.activeShareLeases.clear();
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {
@@ -110,10 +128,6 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
 
     if (method === 'getCapabilities') {
       const apiVersion: number = deviceInfo.sdkApiVersion ?? 0;
-      let pipEnabled: boolean = false;
-      try {
-        pipEnabled = PiPWindow.isPiPEnabled();
-      } catch (_) {}
       const payload: Record<string, Object> = {
         'apiVersion': apiVersion,
         'osFullName': deviceInfo.osFullName ?? '',
@@ -121,7 +135,7 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
         'model': deviceInfo.productModel ?? '',
         'abiList': deviceInfo.abiList ?? '',
         'supportsLiquidGlass': apiVersion >= 18,
-        'supportsPiP': pipEnabled,
+        'supportsPiP': false,
       };
       result.success(payload);
       return;
@@ -428,6 +442,18 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     return true;
   }
 
+  private resolveUtd(extWithDot: string, fallback: string): string {
+    if (extWithDot.length > 1) {
+      try {
+        const resolved: string = utd.getUniformDataTypeByFilenameExtension(extWithDot, fallback);
+        if (typeof resolved === 'string' && resolved.length > 0) {
+          return resolved;
+        }
+      } catch (_) {}
+    }
+    return fallback;
+  }
+
   private async shareImageBytes(
     ctx: common.UIAbilityContext,
     bytes: Uint8Array,
@@ -436,13 +462,16 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
   ): Promise<boolean> {
     const tempId: number = ++this.nextTempId;
     const tempPath: string = ctx.cacheDir + '/native-share-' + String(Date.now()) + '-' + String(tempId) + '.' + ext;
-    const lease: NativeShareTempLease = new NativeShareTempLease(tempPath);
+    const lease: NativeShareTempLease = new NativeShareTempLease(tempPath, (done: NativeShareTempLease): void => {
+      this.activeShareLeases.delete(done);
+    });
+    this.activeShareLeases.add(lease);
     let handedToSystem: boolean = false;
     try {
       const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       await this.writeFileChunked(tempPath, data);
       const uri: string = fileUri.getUriFromPath(tempPath);
-      const mimeType: string = utd.getUniformDataTypeByFilenameExtension('.' + ext, utd.UniformDataType.IMAGE);
+      const mimeType: string = this.resolveUtd('.' + ext, utd.UniformDataType.IMAGE);
       const sharedData: systemShare.SharedData = new systemShare.SharedData({
         utd: mimeType,
         title: title,
@@ -464,11 +493,11 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
 
   private async shareFile(ctx: common.UIAbilityContext, filePath: string, title: string): Promise<boolean> {
     const uri: string = filePath.startsWith('file://') ? filePath : fileUri.getUriFromPath(filePath);
-    const dotIndex: number = filePath.lastIndexOf('.');
-    const extWithDot: string = dotIndex >= 0 ? filePath.substring(dotIndex).toLowerCase() : '';
-    const dataType: string = extWithDot.length > 1
-      ? utd.getUniformDataTypeByFilenameExtension(extWithDot, utd.UniformDataType.FILE)
-      : utd.UniformDataType.FILE;
+    const slashIndex: number = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+    const baseName: string = slashIndex >= 0 ? filePath.substring(slashIndex + 1) : filePath;
+    const dotIndex: number = baseName.lastIndexOf('.');
+    const extWithDot: string = dotIndex > 0 ? baseName.substring(dotIndex).toLowerCase() : '';
+    const dataType: string = this.resolveUtd(extWithDot, utd.UniformDataType.FILE);
     const sharedData: systemShare.SharedData = new systemShare.SharedData({
       utd: dataType,
       title: title,

@@ -215,23 +215,22 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     } catch (_) {}
   }
 
+  Timer? _fallbackTimer;
+
   void _startPolling(InAppWebViewController ctr) {
     _pollTimer?.cancel();
+    _fallbackTimer?.cancel();
     _pollTimer = Timer.periodic(
       const Duration(milliseconds: 250),
       (_) => _probe(ctr),
     );
-    Timer(const Duration(seconds: 5), () {
-      if (_done) return;
+    _fallbackTimer = Timer(const Duration(seconds: 5), () {
+      if (_done || !mounted) return;
       if (_lastHost != 'passport.bilibili.com') {
         ctr.loadUrl(
           urlRequest: URLRequest(url: WebUri('https://passport.bilibili.com/')),
         );
       }
-    });
-    Timer(const Duration(seconds: 12), () {
-      if (_done) return;
-      if (_lastHost != 'passport.bilibili.com') {}
     });
   }
 
@@ -305,13 +304,16 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     if (_done) return;
     _done = true;
     _pollTimer?.cancel();
+    _fallbackTimer?.cancel();
     if (!mounted) return;
     Get.back(result: result);
   }
 
   @override
   void dispose() {
+    _done = true;
     _pollTimer?.cancel();
+    _fallbackTimer?.cancel();
     super.dispose();
   }
 
@@ -350,8 +352,11 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
       );
     }
 
-    return Stack(
-      children: [
+    return Material(
+      color: Colors.white,
+      child: SafeArea(
+        child: Stack(
+          children: [
         InAppWebView(
           webViewEnvironment: webViewEnvironment,
           initialUrlRequest: URLRequest(url: WebUri(_carrierUri)),
@@ -449,6 +454,8 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
           ),
         ),
       ],
+    ),
+      ),
     );
   }
 }

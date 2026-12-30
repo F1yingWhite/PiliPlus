@@ -183,22 +183,7 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
         }
       }
 
-      // Defensive fallback only if native libbiliavmux.so failed to load.
-      try {
-        fs.copyFileSync(videoPath, outputPath);
-        const stat: fs.Stat = fs.statSync(outputPath);
-        const done: Record<string, Object> = {
-          'jobId': jobId,
-          'ok': true,
-          'bytes': stat.size,
-          'videoSamples': 1,
-          'audioSamples': 0,
-          'details': 'ohos_video_track_passthrough',
-        };
-        result.success(done);
-      } catch (e) {
-        result.error('MUX_INTERNAL', String(e), null);
-      }
+      result.error('MUX_UNAVAILABLE', 'Native AV muxer is unavailable', null);
       return;
     }
 

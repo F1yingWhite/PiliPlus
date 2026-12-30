@@ -1,30 +1,46 @@
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/service_locator.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:audio_session/audio_session.dart';
 
 class AudioSessionHandler {
-  late AudioSession _session;
+  AudioSession? _session;
+  late final Future<AudioSession?> _initFuture;
   bool _shouldResume = false;
+  bool _duckedOhos = false;
 
-  Future<bool> setActive(bool active) {
-    return _session.setActive(active);
+  Future<bool> setActive(bool active) async {
+    try {
+      final session = _session ?? await _initFuture;
+      if (session == null) return false;
+      return await session.setActive(active);
+    } catch (_) {
+      return false;
+    }
   }
 
   AudioSessionHandler() {
-    initSession();
+    _initFuture = initSession();
   }
 
-  Future<void> initSession() async {
-    _session = await AudioSession.instance;
-    _session.configure(const AudioSessionConfiguration.music());
+  Future<AudioSession?> initSession() async {
+    try {
+      final session = await AudioSession.instance;
+      _session = session;
+      await session.configure(const AudioSessionConfiguration.music());
 
-    _session.interruptionEventStream.listen(_onInterrupted);
+      session.interruptionEventStream.listen(_onInterrupted);
 
-    // 耳机拔出暂停
-    _session.becomingNoisyEventStream.listen((_) {
-      videoPlayerServiceHandler?.onPause?.call() ??
-          PlPlayerController.pauseIfExists();
-    });
+      // 耳机拔出暂停
+      session.becomingNoisyEventStream.listen((_) {
+        videoPlayerServiceHandler?.onPause?.call() ??
+            PlPlayerController.pauseIfExists();
+      });
+      return session;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _onInterrupted(AudioInterruptionEvent event) {
@@ -33,7 +49,15 @@ class AudioSessionHandler {
       switch (event.type) {
         case .duck:
           if (player != null && player.playerStatus.isPlaying) {
-            player.setVolume(player.volume.value * 0.5, showIndicator: false);
+            if (PlatformUtils.isOhos) {
+              _duckedOhos = true;
+              player.setVolumeCapped(
+                player.videoPlayerController,
+                (Pref.playerVolume / 100) * 0.5,
+              );
+            } else {
+              player.setVolume(player.volume.value * 0.5, showIndicator: false);
+            }
           }
         case .pause:
         case .unknown:
@@ -52,7 +76,17 @@ class AudioSessionHandler {
       switch (event.type) {
         case .duck:
           final player = PlPlayerController.instance;
-          player?.setVolume(player.volume.value * 2, showIndicator: false);
+          if (PlatformUtils.isOhos) {
+            if (_duckedOhos) {
+              _duckedOhos = false;
+              player?.setVolumeCapped(
+                player.videoPlayerController,
+                Pref.playerVolume / 100,
+              );
+            }
+          } else {
+            player?.setVolume(player.volume.value * 2, showIndicator: false);
+          }
         case .pause:
           if (_shouldResume) {
             _shouldResume = false;

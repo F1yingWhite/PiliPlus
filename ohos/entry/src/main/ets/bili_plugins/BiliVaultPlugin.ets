@@ -41,7 +41,12 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
       const plaintext: string = typeof call.argument('plaintext') === 'string'
         ? call.argument('plaintext') as string
         : '';
-      result.success(this.seal(plaintext));
+      const sealed: string | null = this.seal(plaintext);
+      if (sealed === null) {
+        result.error('VAULT_SEAL_FAILED', 'Failed to seal secret with AssetStoreKit', null);
+      } else {
+        result.success(sealed);
+      }
       return;
     }
     if (call.method === 'unseal') {
@@ -54,16 +59,16 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
     result.notImplemented();
   }
 
-  private seal(plaintext: string): string {
+  private seal(plaintext: string): string | null {
     if (plaintext.length === 0) return '';
     try {
       const keyBytes: Uint8Array | null = this.loadOrCreateKey();
-      if (keyBytes === null) return plaintext;
+      if (keyBytes === null) return null;
       const encoder: util.TextEncoder = new util.TextEncoder();
       const plainBytes: Uint8Array = encoder.encodeInto(plaintext);
       const aadBytes: Uint8Array = encoder.encodeInto('bili_auth_v2');
       const iv: Uint8Array = cryptoFramework.createRandom().generateRandomSync(IV_LEN).data;
-      if (iv.byteLength !== IV_LEN) return plaintext;
+      if (iv.byteLength !== IV_LEN) return null;
       const symKey: cryptoFramework.SymKey = cryptoFramework.createSymKeyGenerator('AES256')
         .convertKeySync({ data: keyBytes });
       const cipher: cryptoFramework.Cipher = cryptoFramework.createCipher('AES256|GCM|PKCS7');
@@ -81,14 +86,14 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
       const combined: Uint8Array = new Uint8Array(headBody.byteLength + finalBytes.byteLength);
       combined.set(headBody, 0);
       combined.set(finalBytes, headBody.byteLength);
-      if (combined.byteLength < TAG_LEN) return plaintext;
+      if (combined.byteLength < TAG_LEN) return null;
       const packed: Uint8Array = new Uint8Array(IV_LEN + combined.byteLength);
       packed.set(iv, 0);
       packed.set(combined, IV_LEN);
       const base64: util.Base64Helper = new util.Base64Helper();
       return PREFIX + base64.encodeToStringSync(packed);
     } catch (_) {
-      return plaintext;
+      return null;
     }
   }
 
@@ -136,8 +141,13 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private loadKey(): Uint8Array | null {
+    const res: KeyQueryResult = this.queryKey();
+    return res.key;
+  }
+
+  private queryKey(): KeyQueryResult {
     if (this.cachedKey !== null && this.cachedKey.byteLength === KEY_LEN) {
-      return this.cachedKey;
+      return { key: this.cachedKey, notFound: false };
     }
     try {
       const query: asset.AssetMap = new Map();
@@ -148,16 +158,21 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
         const secret: asset.Value | undefined = list[0].get(asset.Tag.SECRET);
         if (secret instanceof Uint8Array && secret.byteLength === KEY_LEN) {
           this.cachedKey = secret.slice();
-          return this.cachedKey;
+          return { key: this.cachedKey, notFound: false };
         }
       }
-    } catch (_) {}
-    return null;
+      return { key: null, notFound: true };
+    } catch (err) {
+      const errRec: Record<string, Object> = err as Record<string, Object>;
+      const code: number = typeof errRec['code'] === 'number' ? errRec['code'] as number : 0;
+      return { key: null, notFound: code === 24000002 };
+    }
   }
 
   private loadOrCreateKey(): Uint8Array | null {
-    const existing: Uint8Array | null = this.loadKey();
-    if (existing !== null) return existing;
+    const existing: KeyQueryResult = this.queryKey();
+    if (existing.key !== null) return existing.key;
+    if (!existing.notFound) return null;
     try {
       const key: Uint8Array = cryptoFramework.createRandom().generateRandomSync(KEY_LEN).data;
       if (key.byteLength !== KEY_LEN) return null;
@@ -166,7 +181,7 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
       attr.set(asset.Tag.SECRET, key);
       attr.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
       attr.set(asset.Tag.AUTH_TYPE, asset.AuthType.NONE);
-      attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
+      attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.THROW_ERROR);
       asset.addSync(attr);
       this.cachedKey = key.slice();
       return this.cachedKey;
@@ -174,4 +189,9 @@ export class BiliVaultPlugin implements FlutterPlugin, MethodCallHandler {
       return null;
     }
   }
+}
+
+interface KeyQueryResult {
+  key: Uint8Array | null;
+  notFound: boolean;
 }

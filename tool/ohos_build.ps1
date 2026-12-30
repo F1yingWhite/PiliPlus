@@ -574,6 +574,9 @@ function Sync-EphemeralOhosOverlay {
             }
           }
         } elseif ($eChild.PSIsContainer) {
+          if (Test-Path -LiteralPath $dstEChild) {
+            Remove-Item -Recurse -Force -LiteralPath $dstEChild
+          }
           Copy-Item -Recurse -Force -LiteralPath $eChild.FullName -Destination $dstChild
         } else {
           Copy-Item -Force -LiteralPath $eChild.FullName -Destination $dstEChild

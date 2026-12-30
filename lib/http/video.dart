@@ -356,6 +356,7 @@ abstract final class VideoHttp {
               ..lastPlayTime =
                   result['play_view_business_info']?['user_status']?['watch_progress']?['current_watch_progress'];
         }
+        BiliStreamEngine.unmarkWebUrls(data);
         return Success(data);
       } else if (epid != null && videoType == .ugc) {
         return await videoUrl(

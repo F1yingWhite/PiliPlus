@@ -129,7 +129,9 @@ abstract final class DownloadHttp {
         }
 
         return Type2(
-          duration: dash.duration!,
+          duration:
+              dash.duration ??
+              ((response.timeLength ?? entry.totalTimeMilli) ~/ 1000),
           video: [videoFile],
           audio: audioFile != null ? [audioFile] : null,
           referer: referer,

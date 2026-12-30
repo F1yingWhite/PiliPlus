@@ -14,6 +14,7 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/linux_cookie_manager.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart';
@@ -500,17 +501,27 @@ document.styleSheets[0].insertRule('#app__display-area > div.control-panel {disp
                   }
                   return null;
                 },
-                shouldInterceptRequest: (controller, request) async {
-                  String url = request.url.toString();
-                  if (url.startsWith(
-                    'https://passport.bilibili.com/x/passport-login/web',
-                  )) {
-                    _progress.value = 1;
-                    return WebResourceResponse();
-                  }
-                  return null;
-                },
+                shouldInterceptRequest: PlatformUtils.isOhos
+                    ? null
+                    : (controller, request) async {
+                        String url = request.url.toString();
+                        if (url.startsWith(
+                          'https://passport.bilibili.com/x/passport-login/web',
+                        )) {
+                          _progress.value = 1;
+                          return WebResourceResponse();
+                        }
+                        return null;
+                      },
                 shouldOverrideUrlLoading: (controller, navigationAction) async {
+                  final navUrl = navigationAction.request.url.toString();
+                  if (PlatformUtils.isOhos &&
+                      navUrl.startsWith(
+                        'https://passport.bilibili.com/x/passport-login/web',
+                      )) {
+                    _progress.value = 1;
+                    return .CANCEL;
+                  }
                   if (!_inApp) {
                     final hasMatch = await PiliScheme.routePush(
                       navigationAction.request.url?.uriValue ?? Uri(),

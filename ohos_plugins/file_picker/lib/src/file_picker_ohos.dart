@@ -138,11 +138,20 @@ abstract final class FilePicker {
     return null;
   }
 
+  static String _normalizeFilePath(String raw) {
+    if (!raw.startsWith('file://')) return raw;
+    try {
+      final uri = Uri.tryParse(raw);
+      if (uri != null && uri.scheme == 'file' && uri.host.isEmpty) {
+        return uri.toFilePath();
+      }
+    } catch (_) {}
+    return raw;
+  }
+
   static PlatformFile? _parsePlatformFile(Object? item) {
     if (item is String && item.isNotEmpty) {
-      final normalized = item.startsWith('file://')
-          ? (Uri.tryParse(item)?.toFilePath() ?? item)
-          : item;
+      final normalized = _normalizeFilePath(item);
       final file = File(normalized);
       final name = _basename(normalized);
       final size = file.existsSync() ? file.lengthSync() : 0;
@@ -155,9 +164,8 @@ abstract final class FilePicker {
     }
     if (item is Map<Object?, Object?>) {
       final rawPath = item['path']?.toString();
-      final normalizedPath = (rawPath != null && rawPath.startsWith('file://'))
-          ? (Uri.tryParse(rawPath)?.toFilePath() ?? rawPath)
-          : rawPath;
+      final normalizedPath =
+          rawPath != null ? _normalizeFilePath(rawPath) : null;
       final rawBytes = item['bytes'];
       final Uint8List? bytes = rawBytes is Uint8List
           ? rawBytes

@@ -34,6 +34,11 @@ class OrientationStreamHandler implements StreamHandler {
 
   setAbilityContext(ctx: common.UIAbilityContext | null): void {
     this.abilityContext = ctx;
+    if (ctx === null) {
+      this.stopSensor();
+    } else if (this.sink !== null && this.gravityCallback === null) {
+      this.startSensor();
+    }
   }
 
   onListen(args: Object, events: EventSink): void {
@@ -43,7 +48,16 @@ class OrientationStreamHandler implements StreamHandler {
     this.lastEmitted = this.readInitialDisplayOrientation();
     this.pendingOrientation = null;
     this.pendingCount = 0;
+    if (this.abilityContext !== null) {
+      this.startSensor();
+    }
+  }
 
+  private startSensor(): void {
+    if (this.gravityCallback !== null) return;
+    this.lastEmitted = this.readInitialDisplayOrientation();
+    this.pendingOrientation = null;
+    this.pendingCount = 0;
     try {
       this.gravityCallback = (data: sensor.GravityResponse): void => {
         this.handleGravity(data);
@@ -121,7 +135,7 @@ class OrientationStreamHandler implements StreamHandler {
   private isSystemAutoRotateEnabled(): boolean {
     if (!this.checkIsAutoRotate) return true;
     const ctx: common.UIAbilityContext | null = this.abilityContext;
-    if (ctx === null) return true;
+    if (ctx === null) return false;
     try {
       const val: string = settings.getValueSync(
         ctx,
@@ -179,25 +193,33 @@ class OrientationStreamHandler implements StreamHandler {
     }
     if (this.pendingCount < 2) return;
 
-    this.lastEmitted = candidate;
+    const autoRotateEnabled: boolean = this.isSystemAutoRotateEnabled();
     this.pendingOrientation = null;
     this.pendingCount = 0;
+    if (this.checkIsAutoRotate && !autoRotateEnabled) {
+      return;
+    }
+
+    this.lastEmitted = candidate;
 
     const payload: Record<string, Object> = {
       'orientation': candidate,
-      'isAutoRotate': this.isSystemAutoRotateEnabled(),
+      'isAutoRotate': autoRotateEnabled,
     };
     sink.success(payload);
   }
 }
 
-function readCutoutInsetsPx(win: window.Window): Record<string, Object> {
+function readCutoutInsetsPx(
+  win: window.Window,
+  overrideArea?: window.AvoidArea,
+): Record<string, Object> {
   let left: number = 0;
   let top: number = 0;
   let right: number = 0;
   let bottom: number = 0;
   try {
-    const cutout: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+    const cutout: window.AvoidArea = overrideArea ?? win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
     const props: window.WindowProperties = win.getWindowProperties();
     const winW: number = props.windowRect.width;
     const winH: number = props.windowRect.height;
@@ -241,9 +263,15 @@ class CutoutStreamHandler implements StreamHandler {
   private avoidAreaCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   private windowSizeCb: ((_size: window.Size) => void) | null = null;
   private lastKey: string = '';
+  private attachGen: number = 0;
 
   setAbilityContext(ctx: common.UIAbilityContext | null): void {
-    if (this.abilityContext === ctx) return;
+    if (this.abilityContext === ctx) {
+      if (ctx !== null && this.sink !== null && this.attachedWin === null) {
+        this.attachListeners();
+      }
+      return;
+    }
     this.detachListeners();
     this.abilityContext = ctx;
     if (this.sink !== null && ctx !== null) {
@@ -265,10 +293,23 @@ class CutoutStreamHandler implements StreamHandler {
     this.lastKey = '';
   }
 
-  private emitFromWindow(win: window.Window): void {
+  stop(): void {
+    this.detachListeners();
+    this.sink = null;
+    this.abilityContext = null;
+    this.lastKey = '';
+  }
+
+  ensureAttached(): void {
+    if (this.sink !== null && this.abilityContext !== null && this.attachedWin === null) {
+      this.attachListeners();
+    }
+  }
+
+  private emitFromWindow(win: window.Window, overrideArea?: window.AvoidArea): void {
     const sink: EventSink | null = this.sink;
     if (sink === null) return;
-    const payload: Record<string, Object> = readCutoutInsetsPx(win);
+    const payload: Record<string, Object> = readCutoutInsetsPx(win, overrideArea);
     const key: string = `${payload['left']}_${payload['top']}_${payload['right']}_${payload['bottom']}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -278,15 +319,17 @@ class CutoutStreamHandler implements StreamHandler {
   private attachListeners(): void {
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx === null || this.sink === null) return;
+    const gen: number = ++this.attachGen;
     window.getLastWindow(ctx).then((win: window.Window): void => {
-      if (this.sink === null || this.abilityContext !== ctx) return;
+      if (gen !== this.attachGen || this.sink === null || this.abilityContext !== ctx) return;
       this.detachListeners();
       this.attachedWin = win;
       this.emitFromWindow(win);
 
       this.avoidAreaCb = (data: window.AvoidAreaOptions): void => {
-        if (data.type === window.AvoidAreaType.TYPE_CUTOUT ||
-          data.type === window.AvoidAreaType.TYPE_SYSTEM) {
+        if (data.type === window.AvoidAreaType.TYPE_CUTOUT) {
+          this.emitFromWindow(win, data.area);
+        } else if (data.type === window.AvoidAreaType.TYPE_SYSTEM) {
           this.emitFromWindow(win);
         }
       };
@@ -319,14 +362,60 @@ class CutoutStreamHandler implements StreamHandler {
   }
 }
 
+class VolumeStreamHandler implements StreamHandler {
+  private sink: EventSink | null = null;
+  private volumeManager: audio.AudioVolumeManager | null = null;
+  private volumeCb: ((event: audio.StreamVolumeEvent) => void) | null = null;
+
+  onListen(_args: Object, events: EventSink): void {
+    this.stop();
+    this.sink = events;
+    try {
+      const vm: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
+      this.volumeManager = vm;
+      this.volumeCb = (event: audio.StreamVolumeEvent): void => {
+        const sink: EventSink | null = this.sink;
+        if (sink === null) return;
+        try {
+          const minV: number = vm.getMinVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+          const maxV: number = vm.getMaxVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+          const span: number = maxV - minV;
+          const norm: number = span > 0 ? Math.max(0, Math.min(1, (event.volume - minV) / span)) : 0.5;
+          sink.success(norm);
+        } catch (_) {}
+      };
+      vm.on('streamVolumeChange', audio.StreamUsage.STREAM_USAGE_MOVIE, this.volumeCb);
+    } catch (_) {
+      this.volumeCb = null;
+    }
+  }
+
+  onCancel(_args: Object): void {
+    this.stop();
+  }
+
+  stop(): void {
+    if (this.volumeManager !== null && this.volumeCb !== null) {
+      try {
+        this.volumeManager.off('streamVolumeChange', this.volumeCb);
+      } catch (_) {}
+    }
+    this.volumeManager = null;
+    this.volumeCb = null;
+    this.sink = null;
+  }
+}
+
 export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCallHandler {
   private methodChannel: MethodChannel | null = null;
   private orientationChannel: EventChannel | null = null;
   private cutoutChannel: EventChannel | null = null;
+  private volumeChannel: EventChannel | null = null;
   private orientationHandler: OrientationStreamHandler = new OrientationStreamHandler();
   private cutoutHandler: CutoutStreamHandler = new CutoutStreamHandler();
+  private volumeHandler: VolumeStreamHandler = new VolumeStreamHandler();
   private abilityContext: common.UIAbilityContext | null = null;
-  private brightness: number = 0.5;
+  private brightness: number = -1;
 
   getUniqueClassName(): string {
     return 'BiliDevicePlugin';
@@ -339,6 +428,8 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     this.orientationChannel.setStreamHandler(this.orientationHandler);
     this.cutoutChannel = new EventChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/cutout');
     this.cutoutChannel.setStreamHandler(this.cutoutHandler);
+    this.volumeChannel = new EventChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/volume');
+    this.volumeChannel.setStreamHandler(this.volumeHandler);
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
@@ -349,7 +440,10 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     this.orientationHandler.stop();
     this.cutoutChannel?.setStreamHandler(null);
     this.cutoutChannel = null;
-    this.cutoutHandler.setAbilityContext(null);
+    this.cutoutHandler.stop();
+    this.volumeChannel?.setStreamHandler(null);
+    this.volumeChannel = null;
+    this.volumeHandler.stop();
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {
@@ -367,16 +461,17 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   onMethodCall(call: MethodCall, result: MethodResult): void {
     const method: string = call.method;
     if (method === 'getBrightness') {
-      result.success(this.brightness);
+      this.readBrightness().then((v: number): void => result.success(v)).catch((): void => result.success(0.5));
       return;
     }
     if (method === 'setBrightness') {
       const value: number = typeof call.argument('brightness') === 'number'
         ? call.argument('brightness') as number
         : -1;
-      this.brightness = value < 0 ? 0.5 : Math.max(0.01, Math.min(1.0, value));
+      const target: number = value < 0 ? -1 : Math.max(0.01, Math.min(1.0, value));
+      this.brightness = target;
       this.withWindow((win: window.Window): void => {
-        win.setWindowBrightness(value < 0 ? -1 : this.brightness).catch((): void => {});
+        win.setWindowBrightness(target).catch((): void => {});
       });
       result.success(null);
       return;
@@ -386,8 +481,10 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
     if (method === 'setVolume') {
-      // OHOS restricts direct system stream volume writes to system apps; ack cleanly.
-      result.success(null);
+      const value: number = typeof call.argument('volume') === 'number'
+        ? Math.max(0, Math.min(1, call.argument('volume') as number))
+        : 0.5;
+      this.writeVolume(value).then((): void => result.success(null)).catch((): void => result.success(null));
       return;
     }
     if (method === 'setOrientation') {
@@ -459,6 +556,7 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
     if (method === 'getCutoutInsets') {
+      this.cutoutHandler.ensureAttached();
       const ctx: common.UIAbilityContext | null = this.abilityContext;
       if (ctx === null) {
         const empty: Record<string, Object> = { 'left': 0, 'top': 0, 'right': 0, 'bottom': 0 };
@@ -504,11 +602,56 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     }).catch((): void => {});
   }
 
+  private async readBrightness(): Promise<number> {
+    if (this.brightness >= 0 && this.brightness <= 1) {
+      return this.brightness;
+    }
+    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    if (ctx !== null) {
+      try {
+        const win: window.Window = await window.getLastWindow(ctx);
+        const winBrightness: number = win.getWindowProperties().brightness;
+        if (Number.isFinite(winBrightness) && winBrightness >= 0 && winBrightness <= 1) {
+          return winBrightness;
+        }
+      } catch (_) {}
+      try {
+        const raw: string = settings.getValueSync(
+          ctx,
+          settings.display.SCREEN_BRIGHTNESS_STATUS,
+          '128',
+          settings.domainName.DEVICE_SHARED,
+        );
+        const parsed: number = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          return Math.max(0.01, Math.min(1.0, parsed / 255));
+        }
+      } catch (_) {}
+    }
+    return 0.5;
+  }
+
   private async readVolume(): Promise<number> {
     const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
-    const group: audio.AudioVolumeGroupManager = await manager.getVolumeGroupManager(audio.DEFAULT_VOLUME_GROUP_ID);
-    const cur: number = await group.getVolume(audio.AudioVolumeType.MEDIA);
-    const max: number = await group.getMaxVolume(audio.AudioVolumeType.MEDIA);
-    return max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0.5;
+    try {
+      const appPct: number = await manager.getAppVolumePercentage();
+      if (Number.isFinite(appPct) && appPct >= 0 && appPct <= 100) {
+        return Math.max(0, Math.min(1, appPct / 100));
+      }
+    } catch (_) {}
+    try {
+      const cur: number = manager.getVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+      const minV: number = manager.getMinVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+      const maxV: number = manager.getMaxVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+      const span: number = maxV - minV;
+      return span > 0 ? Math.max(0, Math.min(1, (cur - minV) / span)) : 0.5;
+    } catch (_) {}
+    return 0.5;
+  }
+
+  private async writeVolume(volume: number): Promise<void> {
+    const pct: number = Math.max(0, Math.min(100, Math.round(volume * 100)));
+    const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
+    await manager.setAppVolumePercentage(pct);
   }
 }

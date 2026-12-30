@@ -297,7 +297,9 @@ void ProcessProperty(Session &s, const mpv_event_property &property, uint64_t co
         }
         return;
     case PropertyId::Duration:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+        if (!property.data || property.format == MPV_FORMAT_NONE) {
+            s.state.duration = 0;
+        } else if (property.format == MPV_FORMAT_DOUBLE) {
             const double value = *static_cast<double *>(property.data);
             if (std::isfinite(value)) s.state.duration = std::max(0.0, value);
         }
@@ -495,6 +497,25 @@ int ApplyAudioOnly(Session &s)
     const SelectedTracks tracks = GetSelectedTracks(s.handle);
     // A video without audio has no audio-only timeline. Keep its video selected
     // rather than disabling every track and spuriously reporting end-of-file.
+    if (s.audioOnlyRequested && !tracks.audio) {
+        if (s.audioOnlyActive) {
+            s.audioOnlyActive = false;
+            std::lock_guard<std::mutex> lock(s.stateMutex);
+            s.state.audioOnly = false;
+        }
+        PushEvent(s, {"audio-mode", 0.0});
+        return 0;
+    }
+    // Pure-audio media has no video track to restore when exiting audio-only.
+    if (!s.audioOnlyRequested && !tracks.hasVideo) {
+        if (s.audioOnlyActive) {
+            s.audioOnlyActive = false;
+            std::lock_guard<std::mutex> lock(s.stateMutex);
+            s.state.audioOnly = false;
+        }
+        PushEvent(s, {"audio-mode", 0.0});
+        return 0;
+    }
     const bool enable = s.audioOnlyRequested && tracks.audio;
     if (enable == s.audioOnlyActive) return 0;
     if (enable) s.videoTrackBeforeAudioOnly = tracks.videoId;
@@ -518,12 +539,20 @@ int ApplyAudioOnly(Session &s)
 void ProcessEvent(Session &s, const mpv_event &event)
 {
     // loadfile returns the new playlist entry before the old reader has stopped.
-    // Retire all old media notifications until this exact replacement starts.
+    // Retire all old media notifications until this exact replacement starts,
+    // while still honoring session-scoped pause/speed/volume updates.
     if (s.pendingEntryId >= 0) {
         const auto *start = event.event_id == MPV_EVENT_START_FILE ?
             static_cast<mpv_event_start_file *>(event.data) : nullptr;
         if (start && start->playlist_entry_id == s.pendingEntryId) s.pendingEntryId = -1;
-        else if (event.event_id != MPV_EVENT_SHUTDOWN && event.event_id != MPV_EVENT_QUEUE_OVERFLOW &&
+        else if (event.event_id == MPV_EVENT_PROPERTY_CHANGE && event.data) {
+            const auto propId = event.reply_userdata != 0
+                ? static_cast<PropertyId>(event.reply_userdata)
+                : ResolvePropertyId(static_cast<mpv_event_property *>(event.data)->name);
+            if (propId != PropertyId::Pause && propId != PropertyId::Speed && propId != PropertyId::Volume) {
+                return;
+            }
+        } else if (event.event_id != MPV_EVENT_SHUTDOWN && event.event_id != MPV_EVENT_QUEUE_OVERFLOW &&
             event.event_id != MPV_EVENT_HOOK && event.event_id != MPV_EVENT_SET_PROPERTY_REPLY &&
             event.event_id != MPV_EVENT_COMMAND_REPLY) return;
     }
@@ -584,7 +613,10 @@ void ProcessEvent(Session &s, const mpv_event &event)
         s.videoTrackBeforeAudioOnly = -1;
         {
             std::lock_guard<std::mutex> lock(s.stateMutex);
+            s.state.width = 0;
+            s.state.height = 0;
             s.state.position = 0;
+            s.state.duration = 0;
             s.state.audioPts = -1;
             s.state.audioStatus = "unknown";
             s.state.audioSelected = false;
@@ -640,8 +672,8 @@ void ProcessEvent(Session &s, const mpv_event &event)
         // FILE_LOADED also occurs when VO initialization failed but audio can
         // continue. The core initializes the VO before this event, unlike
         // video-out-params which requires a decoded frame. Explicit audio mode
-        // also accepts real audio files that have no video track.
-        const bool backgroundAudio = s.audioOnlyRequested && tracks.audio;
+        // and genuine pure-audio files (no video track) do not require a GPU VO.
+        const bool backgroundAudio = (s.audioOnlyRequested || !tracks.hasVideo) && tracks.audio;
         if (!backgroundAudio && (!tracks.video || !HasGpuVideoOutput(s.handle))) {
             {
                 std::lock_guard<std::mutex> lock(s.stateMutex);
@@ -654,11 +686,21 @@ void ProcessEvent(Session &s, const mpv_event &event)
         s.fileLoaded = true;
         const int audioOnlyResult = ApplyAudioOnly(s);
         if (audioOnlyResult < 0) {
+            s.fileLoaded = false;
             PushEvent(s, {"error", -1, 0, audioOnlyResult});
             break;
         }
         {
+            int64_t vw = 0, vh = 0;
+            const bool hasVideoSize =
+                mpv_get_property(s.handle, "video-params/w", MPV_FORMAT_INT64, &vw) >= 0 &&
+                mpv_get_property(s.handle, "video-params/h", MPV_FORMAT_INT64, &vh) >= 0 &&
+                vw > 0 && vh > 0;
             std::lock_guard<std::mutex> lock(s.stateMutex);
+            if (hasVideoSize) {
+                s.state.width = vw;
+                s.state.height = vh;
+            }
             s.state.loaded = true;
             s.state.hasAudio = tracks.audio;
         }
@@ -696,6 +738,23 @@ void ProcessEvent(Session &s, const mpv_event &event)
                 s.state.position = position;
             }
             s.state.audioPts = audioPts;
+        }
+        {
+            bool needSize = false;
+            {
+                std::lock_guard<std::mutex> lock(s.stateMutex);
+                needSize = s.state.width <= 0 || s.state.height <= 0;
+            }
+            if (needSize) {
+                int64_t vw = 0, vh = 0;
+                if (mpv_get_property(s.handle, "video-params/w", MPV_FORMAT_INT64, &vw) >= 0 &&
+                    mpv_get_property(s.handle, "video-params/h", MPV_FORMAT_INT64, &vh) >= 0 &&
+                    vw > 0 && vh > 0) {
+                    std::lock_guard<std::mutex> lock(s.stateMutex);
+                    s.state.width = vw;
+                    s.state.height = vh;
+                }
+            }
         }
         RefreshAudioState(s);
         PushEvent(s, {"playback-restart", s.activeSeekStarted ? s.activeSeek : -1});
@@ -745,6 +804,8 @@ void ProcessEvent(Session &s, const mpv_event &event)
             PushEvent(s, {"error", value.request, 0, event.error});
         } else if (value.kind == ControlKind::Seek && s.activeSeek == value.request) {
             s.activeSeekAccepted = true;
+        } else if (value.kind == ControlKind::Resize) {
+            PushEvent(s, {"resized", value.request});
         } else if (value.kind == ControlKind::Pause) {
             bool loaded;
             {
@@ -774,6 +835,8 @@ void ProcessControl(Session &s, const Control &control)
 {
     if (control.kind == ControlKind::Reload) {
         s.fileLoaded = false;
+        s.audioOnlyActive = false;
+        s.videoTrackBeforeAudioOnly = -1;
         s.activeSeek = -1;
         s.activeSeekAccepted = false;
         s.activeSeekStarted = false;
@@ -782,13 +845,44 @@ void ProcessControl(Session &s, const Control &control)
             std::lock_guard<std::mutex> lock(s.stateMutex);
             s.events.clear();
             s.state.sourceVersion = static_cast<int64_t>(control.request);
+            s.state.position = control.value > 0 ? control.value : 0;
+            s.state.audioPts = -1;
+            s.state.duration = 0;
+            s.state.cacheDuration = 0;
+            s.state.cacheSpeed = 0;
+            s.state.droppedFrames = 0;
+            s.state.decoderDroppedFrames = 0;
+            s.state.hasAudio = false;
+            s.state.audioOnly = false;
+            s.state.audioStatus = "unknown";
+            s.state.audioSelected = false;
+            s.state.audioExternal = false;
+            s.state.audioDuration = -1;
+            s.state.audioStartTime = -1;
+            s.state.audioEndPts = -1;
+            s.state.audioWrittenPts = -1;
+            s.state.videoStatus = "unknown";
+            s.state.videoSelected = false;
+            s.state.videoDuration = -1;
+            s.state.videoStartTime = -1;
+            s.state.videoEndPts = -1;
+            s.state.videoDisplayedPts = -1;
+            s.state.width = 0;
+            s.state.height = 0;
             s.state.loaded = false;
             s.state.paused = true;
             s.state.eof = false;
             s.state.buffering = true;
         }
         try { ReloadSource(s, control); }
-        catch (...) { s.pendingEntryId = -1; PushEvent(s, {"error", -1, 0, MPV_ERROR_LOADING_FAILED}); }
+        catch (...) {
+            s.pendingEntryId = -1;
+            {
+                std::lock_guard<std::mutex> lock(s.stateMutex);
+                s.state.buffering = false;
+            }
+            PushEvent(s, {"error", -1, 0, MPV_ERROR_LOADING_FAILED});
+        }
         return;
     }
     if (control.kind == ControlKind::AudioOnly) {
@@ -819,6 +913,13 @@ void ProcessControl(Session &s, const Control &control)
         break;
     }
     case ControlKind::Seek: {
+        int seekable = 1;
+        if (!s.fileLoaded ||
+            (mpv_get_property(s.handle, "seekable", MPV_FORMAT_FLAG, &seekable) >= 0 && !seekable)) {
+            s.replies.erase(cookie);
+            PushEvent(s, {"playback-restart", control.request});
+            return;
+        }
         const std::string seconds = std::to_string(control.value);
         const char *args[] = {"seek", seconds.c_str(), control.precise ? "absolute+exact" : "absolute+keyframes", nullptr};
         // SEEK/PLAYBACK_RESTART, rather than command acceptance, complete a seek.
@@ -995,28 +1096,44 @@ void ReloadSource(Session &s, const Control &control)
     // Audio-only mode is reapplied after selecting the replacement's real tracks.
     char *video = const_cast<char *>("auto");
     CheckMpv(mpv_set_property(s.handle, "vid", MPV_FORMAT_STRING, &video));
-    const std::string start = std::to_string(control.value);
-    mpv_node values[2]{};
-    values[0].format = values[1].format = MPV_FORMAT_STRING;
-    values[0].u.string = const_cast<char *>(start.c_str());
-    values[1].u.string = const_cast<char *>("yes");
-    char *keys[] = {const_cast<char *>("start"), const_cast<char *>("hr-seek")};
-    mpv_node_list options{2, values, keys};
-    mpv_node args[5]{};
-    for (int i = 0; i < 3; ++i) args[i].format = MPV_FORMAT_STRING;
-    args[0].u.string = const_cast<char *>("loadfile");
-    args[1].u.string = const_cast<char *>(control.video.c_str());
-    args[2].u.string = const_cast<char *>("replace");
-    args[3].format = MPV_FORMAT_INT64;
-    args[3].u.int64 = -1;
-    args[4].format = MPV_FORMAT_NODE_MAP;
-    args[4].u.list = &options;
-    mpv_node_list arguments{5, args, nullptr};
-    mpv_node command{};
-    command.format = MPV_FORMAT_NODE_ARRAY;
-    command.u.list = &arguments;
+    // Only pass start/hr-seek options when resuming from > 0s so live streams
+    // and zero-start VODs do not trigger unnecessary initial hr-seek overhead.
     mpv_node result{};
-    const int status = mpv_command_node(s.handle, &command, &result);
+    int status = 0;
+    if (control.value > 0.1) {
+        const std::string start = std::to_string(control.value);
+        mpv_node values[2]{};
+        values[0].format = values[1].format = MPV_FORMAT_STRING;
+        values[0].u.string = const_cast<char *>(start.c_str());
+        values[1].u.string = const_cast<char *>("yes");
+        char *keys[] = {const_cast<char *>("start"), const_cast<char *>("hr-seek")};
+        mpv_node_list options{2, values, keys};
+        mpv_node args[5]{};
+        for (int i = 0; i < 3; ++i) args[i].format = MPV_FORMAT_STRING;
+        args[0].u.string = const_cast<char *>("loadfile");
+        args[1].u.string = const_cast<char *>(control.video.c_str());
+        args[2].u.string = const_cast<char *>("replace");
+        args[3].format = MPV_FORMAT_INT64;
+        args[3].u.int64 = -1;
+        args[4].format = MPV_FORMAT_NODE_MAP;
+        args[4].u.list = &options;
+        mpv_node_list arguments{5, args, nullptr};
+        mpv_node command{};
+        command.format = MPV_FORMAT_NODE_ARRAY;
+        command.u.list = &arguments;
+        status = mpv_command_node(s.handle, &command, &result);
+    } else {
+        mpv_node args[3]{};
+        for (int i = 0; i < 3; ++i) args[i].format = MPV_FORMAT_STRING;
+        args[0].u.string = const_cast<char *>("loadfile");
+        args[1].u.string = const_cast<char *>(control.video.c_str());
+        args[2].u.string = const_cast<char *>("replace");
+        mpv_node_list arguments{3, args, nullptr};
+        mpv_node command{};
+        command.format = MPV_FORMAT_NODE_ARRAY;
+        command.u.list = &arguments;
+        status = mpv_command_node(s.handle, &command, &result);
+    }
     s.pendingEntryId = -1;
     if (status >= 0) {
         const mpv_node *entry = MapValue(result, "playlist_entry_id");

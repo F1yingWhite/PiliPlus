@@ -20,7 +20,7 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(Color.Black)
+    .backgroundColor($r('app.color.start_window_background'))
   }
 
   onBackPress(): boolean {

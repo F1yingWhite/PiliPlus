@@ -317,7 +317,9 @@ mixin BaseAudioController<T>
       ..onSkipToPrevious = null
       ..isPlaying = null
       ..hasEpisodes = null
-      ..onVideoDetailDispose(hashCode.toString());
+      ..onVideoDetailDispose(hashCode.toString())
+      ..clearIfNeeded();
+    audioSessionHandler?.setActive(false);
     subscriptions?.forEach((e) => e.cancel());
     subscriptions?.clear();
     subscriptions = null;

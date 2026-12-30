@@ -3250,7 +3250,8 @@ class EditableTextState extends State<EditableText>
     }
 
     if (defaultTargetPlatform != TargetPlatform.iOS &&
-        defaultTargetPlatform != TargetPlatform.android) {
+        defaultTargetPlatform != TargetPlatform.android &&
+        !PlatformUtils.isOhos) {
       return;
     }
 
@@ -3265,7 +3266,8 @@ class EditableTextState extends State<EditableText>
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         hideToolbar(false);
       }
-      if (defaultTargetPlatform == TargetPlatform.android) {
+      if (defaultTargetPlatform == TargetPlatform.android ||
+          PlatformUtils.isOhos) {
         hideToolbar();
       }
     }

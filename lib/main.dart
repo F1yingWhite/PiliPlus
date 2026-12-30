@@ -214,7 +214,7 @@ void main() async {
         }
         FlutterDisplayMode.setPreferredMode(displayMode ?? DisplayMode.auto);
       });
-    } else {
+    } else if (Platform.isIOS) {
       ScreenBrightnessPlatform.instance.setAutoReset(false);
     }
   }
@@ -398,13 +398,19 @@ class MyApp extends StatelessWidget {
           (uiScale != 1.0
               ? mediaQuery.viewPadding / uiScale
               : mediaQuery.viewPadding);
+      final scaledViewInsetsBottom = uiScale != 1.0
+          ? mediaQuery.viewInsets.bottom / uiScale
+          : mediaQuery.viewInsets.bottom;
       final mergedPadding = cutoutDp == EdgeInsets.zero
           ? (uiScale != 1.0 ? basePadding : savedTmpPadding)
           : EdgeInsets.only(
               left: math.max(basePadding.left, cutoutDp.left),
-              top: basePadding.top,
+              top: math.max(basePadding.top, cutoutDp.top),
               right: math.max(basePadding.right, cutoutDp.right),
-              bottom: basePadding.bottom,
+              bottom: math.max(
+                basePadding.bottom,
+                math.max(0.0, cutoutDp.bottom - scaledViewInsetsBottom),
+              ),
             );
       final mergedViewPadding = cutoutDp == EdgeInsets.zero
           ? (uiScale != 1.0 ? baseViewPadding : savedTmpPadding)
