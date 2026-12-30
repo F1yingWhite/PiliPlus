@@ -362,31 +362,99 @@ class CutoutStreamHandler implements StreamHandler {
   }
 }
 
+export const AV_VOLUME_PANEL_LEVEL_KEY: string = 'bili_av_volume_panel_level';
+export const AV_VOLUME_PANEL_READY_KEY: string = 'bili_av_volume_panel_ready';
+
+export interface SystemVolumeInfo {
+  current: number;
+  min: number;
+  max: number;
+}
+
+export function readSystemVolumeSync(): SystemVolumeInfo | null {
+  try {
+    const vm: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
+    const cur: number = vm.getVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+    const minV: number = vm.getMinVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+    const maxV: number = vm.getMaxVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
+    if (Number.isFinite(cur) && Number.isFinite(minV) && Number.isFinite(maxV) && maxV > minV) {
+      return { current: cur, min: minV, max: maxV };
+    }
+  } catch (_) {}
+  return null;
+}
+
+export async function readSystemVolumeInfo(): Promise<SystemVolumeInfo> {
+  const syncInfo: SystemVolumeInfo | null = readSystemVolumeSync();
+  if (syncInfo !== null) {
+    return syncInfo;
+  }
+  try {
+    const vm: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
+    const group: audio.AudioVolumeGroupManager = await vm.getVolumeGroupManager(audio.DEFAULT_VOLUME_GROUP_ID);
+    const cur: number = await group.getVolume(audio.AudioVolumeType.MEDIA);
+    const minV: number = await group.getMinVolume(audio.AudioVolumeType.MEDIA);
+    const maxV: number = await group.getMaxVolume(audio.AudioVolumeType.MEDIA);
+    if (Number.isFinite(cur) && Number.isFinite(minV) && Number.isFinite(maxV) && maxV > minV) {
+      return { current: cur, min: minV, max: maxV };
+    }
+  } catch (_) {}
+  return { current: 7, min: 0, max: 15 };
+}
+
 class VolumeStreamHandler implements StreamHandler {
   private sink: EventSink | null = null;
   private volumeManager: audio.AudioVolumeManager | null = null;
-  private volumeCb: ((event: audio.StreamVolumeEvent) => void) | null = null;
+  private streamVolumeCb: ((event: audio.StreamVolumeEvent) => void) | null = null;
+  private legacyVolumeCb: ((event: audio.VolumeEvent) => void) | null = null;
+  private minVolume: number = 0;
+  private maxVolume: number = 15;
 
   onListen(_args: Object, events: EventSink): void {
     this.stop();
     this.sink = events;
+    readSystemVolumeInfo().then((info: SystemVolumeInfo): void => {
+      this.minVolume = info.min;
+      this.maxVolume = info.max;
+    }).catch((): void => {});
     try {
       const vm: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
       this.volumeManager = vm;
-      this.volumeCb = (event: audio.StreamVolumeEvent): void => {
+      const handleVolumeChange = (volumeLevel: number): void => {
         const sink: EventSink | null = this.sink;
         if (sink === null) return;
-        try {
-          const minV: number = vm.getMinVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
-          const maxV: number = vm.getMaxVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
-          const span: number = maxV - minV;
-          const norm: number = span > 0 ? Math.max(0, Math.min(1, (event.volume - minV) / span)) : 0.5;
-          sink.success(norm);
-        } catch (_) {}
+        const syncInfo: SystemVolumeInfo | null = readSystemVolumeSync();
+        if (syncInfo !== null) {
+          this.minVolume = syncInfo.min;
+          this.maxVolume = syncInfo.max;
+        }
+        if (AppStorage.get<boolean>(AV_VOLUME_PANEL_READY_KEY) === true &&
+          AppStorage.get<number>(AV_VOLUME_PANEL_LEVEL_KEY) !== volumeLevel) {
+          AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, volumeLevel);
+        }
+        const span: number = this.maxVolume - this.minVolume;
+        const norm: number = span > 0
+          ? Math.max(0, Math.min(1, (volumeLevel - this.minVolume) / span))
+          : 0.5;
+        sink.success(norm);
       };
-      vm.on('streamVolumeChange', audio.StreamUsage.STREAM_USAGE_MOVIE, this.volumeCb);
+      try {
+        this.streamVolumeCb = (event: audio.StreamVolumeEvent): void => {
+          handleVolumeChange(event.volume);
+        };
+        vm.on('streamVolumeChange', audio.StreamUsage.STREAM_USAGE_MOVIE, this.streamVolumeCb);
+      } catch (_) {
+        this.streamVolumeCb = null;
+        this.legacyVolumeCb = (event: audio.VolumeEvent): void => {
+          if (event.volumeType === audio.AudioVolumeType.MEDIA) {
+            handleVolumeChange(event.volume);
+          }
+        };
+        vm.on('volumeChange', this.legacyVolumeCb);
+      }
     } catch (_) {
-      this.volumeCb = null;
+      this.streamVolumeCb = null;
+      this.legacyVolumeCb = null;
     }
   }
 
@@ -395,13 +463,21 @@ class VolumeStreamHandler implements StreamHandler {
   }
 
   stop(): void {
-    if (this.volumeManager !== null && this.volumeCb !== null) {
-      try {
-        this.volumeManager.off('streamVolumeChange', this.volumeCb);
-      } catch (_) {}
+    if (this.volumeManager !== null) {
+      if (this.streamVolumeCb !== null) {
+        try {
+          this.volumeManager.off('streamVolumeChange', this.streamVolumeCb);
+        } catch (_) {}
+      }
+      if (this.legacyVolumeCb !== null) {
+        try {
+          this.volumeManager.off('volumeChange', this.legacyVolumeCb);
+        } catch (_) {}
+      }
     }
     this.volumeManager = null;
-    this.volumeCb = null;
+    this.streamVolumeCb = null;
+    this.legacyVolumeCb = null;
     this.sink = null;
   }
 }
@@ -416,6 +492,11 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   private volumeHandler: VolumeStreamHandler = new VolumeStreamHandler();
   private abilityContext: common.UIAbilityContext | null = null;
   private brightness: number = -1;
+  private minVolume: number = 0;
+  private maxVolume: number = 15;
+  private volumeRangeLoaded: boolean = false;
+  private desiredVolumeLevel: number = -1;
+  private volumeReapplyTimer: number = -1;
 
   getUniqueClassName(): string {
     return 'BiliDevicePlugin';
@@ -444,6 +525,10 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     this.volumeChannel?.setStreamHandler(null);
     this.volumeChannel = null;
     this.volumeHandler.stop();
+    if (this.volumeReapplyTimer !== -1) {
+      clearTimeout(this.volumeReapplyTimer);
+      this.volumeReapplyTimer = -1;
+    }
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {
@@ -632,26 +717,60 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   }
 
   private async readVolume(): Promise<number> {
-    const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
-    try {
-      const appPct: number = await manager.getAppVolumePercentage();
-      if (Number.isFinite(appPct) && appPct >= 0 && appPct <= 100) {
-        return Math.max(0, Math.min(1, appPct / 100));
-      }
-    } catch (_) {}
-    try {
-      const cur: number = manager.getVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
-      const minV: number = manager.getMinVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
-      const maxV: number = manager.getMaxVolumeByStream(audio.StreamUsage.STREAM_USAGE_MOVIE);
-      const span: number = maxV - minV;
-      return span > 0 ? Math.max(0, Math.min(1, (cur - minV) / span)) : 0.5;
-    } catch (_) {}
-    return 0.5;
+    const info: SystemVolumeInfo = await readSystemVolumeInfo();
+    this.minVolume = info.min;
+    this.maxVolume = info.max;
+    this.volumeRangeLoaded = true;
+    const span: number = info.max - info.min;
+    return span > 0 ? Math.max(0, Math.min(1, (info.current - info.min) / span)) : 0.5;
   }
 
   private async writeVolume(volume: number): Promise<void> {
-    const pct: number = Math.max(0, Math.min(100, Math.round(volume * 100)));
-    const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
-    await manager.setAppVolumePercentage(pct);
+    let curLevel: number = -1;
+    const syncInfo: SystemVolumeInfo | null = readSystemVolumeSync();
+    if (syncInfo !== null) {
+      this.minVolume = syncInfo.min;
+      this.maxVolume = syncInfo.max;
+      this.volumeRangeLoaded = true;
+      curLevel = syncInfo.current;
+    } else if (!this.volumeRangeLoaded) {
+      const info: SystemVolumeInfo = await readSystemVolumeInfo();
+      this.minVolume = info.min;
+      this.maxVolume = info.max;
+      this.volumeRangeLoaded = true;
+      curLevel = info.current;
+    }
+    const clamped: number = Math.max(0, Math.min(1, volume));
+    const span: number = this.maxVolume - this.minVolume;
+    const targetLevel: number = Math.max(
+      this.minVolume,
+      Math.min(this.maxVolume, Math.round(this.minVolume + clamped * span)),
+    );
+    this.desiredVolumeLevel = targetLevel;
+    if (this.volumeReapplyTimer !== -1) {
+      clearTimeout(this.volumeReapplyTimer);
+      this.volumeReapplyTimer = -1;
+    }
+    if (AppStorage.get<boolean>(AV_VOLUME_PANEL_READY_KEY) !== true) {
+      AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
+      AppStorage.setOrCreate(AV_VOLUME_PANEL_READY_KEY, true);
+      return;
+    }
+    const prevProp: number | undefined = AppStorage.get<number>(AV_VOLUME_PANEL_LEVEL_KEY);
+    if (prevProp !== targetLevel) {
+      AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
+      return;
+    }
+    // If physical volume keys moved system volume while the panel prop still holds
+    // targetLevel, bounce through the current real volume so ArkUI re-emits the change.
+    if (curLevel >= this.minVolume && curLevel <= this.maxVolume && curLevel !== targetLevel) {
+      AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, curLevel);
+      this.volumeReapplyTimer = setTimeout((): void => {
+        this.volumeReapplyTimer = -1;
+        if (this.desiredVolumeLevel === targetLevel) {
+          AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
+        }
+      }, 0);
+    }
   }
 }

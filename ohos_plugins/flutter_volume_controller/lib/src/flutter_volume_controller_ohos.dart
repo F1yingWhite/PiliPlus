@@ -83,9 +83,9 @@ abstract final class FlutterVolumeController {
 
   /// Sets normalized media volume (`[0.0, 1.0]`).
   ///
-  /// Note: HarmonyOS restricts third-party writes to system stream volume;
-  /// `BiliDevicePlugin` acknowledges `setVolume` cleanly while Dart state
-  /// tracks the requested level.
+  /// `BiliDevicePlugin` maps the normalized level to the HarmonyOS media stream
+  /// range and updates the hidden `@kit.AudioKit` `AVVolumePanel` hosted in
+  /// `Index.ets` to adjust real system media volume.
   static Future<void> setVolume(
     double volume, {
     AudioStream stream = AudioStream.music,
