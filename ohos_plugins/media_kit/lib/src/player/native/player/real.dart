@@ -231,6 +231,19 @@ class NativePlayer {
     if (initialRotate != null && initialRotate != 0) {
       await OhosPlayerChannel.setVideoRotation(handle.sessionId, initialRotate);
     }
+
+    final initialAf = _properties['af'];
+    if (initialAf != null && initialAf.isNotEmpty) {
+      await OhosPlayerChannel.setProperty(handle.sessionId, 'af', initialAf);
+    }
+    final initialLavfi = _properties['lavfi-complex'];
+    if (initialLavfi != null && initialLavfi.isNotEmpty) {
+      await OhosPlayerChannel.setProperty(
+        handle.sessionId,
+        'lavfi-complex',
+        _stripOuterQuotes(initialLavfi),
+      );
+    }
   }
 
   /// Sets default HTTP headers applied to subsequent [open] calls.
@@ -372,6 +385,11 @@ class NativePlayer {
         extras?['http-proxy']?.toString() ?? _properties['http-proxy'] ?? '';
     final videoBackups = _parseBackupList(extras?['bili-video-backups']);
     final audioBackups = _parseBackupList(extras?['bili-audio-backups']);
+
+    final rawLavfi = extras?['lavfi-complex']?.toString() ?? '';
+    final normalizedLavfi = _stripOuterQuotes(rawLavfi);
+    _properties['lavfi-complex'] = normalizedLavfi;
+    await OhosPlayerChannel.setProperty(sid, 'lavfi-complex', normalizedLavfi);
 
     await OhosPlayerChannel.open(
       sessionId: sid,
@@ -694,9 +712,29 @@ class NativePlayer {
         _userAgent = value;
       case 'referrer':
         setMediaHeader(referer: value);
+      case 'af':
+        if (sid != null) {
+          await OhosPlayerChannel.setProperty(sid, 'af', value);
+        }
+      case 'lavfi-complex':
+        final normalized = _stripOuterQuotes(value);
+        _properties['lavfi-complex'] = normalized;
+        if (sid != null) {
+          await OhosPlayerChannel.setProperty(sid, 'lavfi-complex', normalized);
+        }
       default:
         break;
     }
+  }
+
+  static String _stripOuterQuotes(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.length >= 2 &&
+        trimmed.startsWith('"') &&
+        trimmed.endsWith('"')) {
+      return trimmed.substring(1, trimmed.length - 1);
+    }
+    return trimmed;
   }
 
   /// Synchronously reads an mpv property string (matches PiliPlus's native fork).

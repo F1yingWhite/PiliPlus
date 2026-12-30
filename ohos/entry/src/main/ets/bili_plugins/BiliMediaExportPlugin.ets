@@ -275,7 +275,9 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
 
     if (call.method === 'pickDirectory') {
-      result.success(null);
+      this.pickDirectory(ctx)
+        .then((dirUri: string | null): void => result.success(dirUri))
+        .catch((): void => result.success(null));
       return;
     }
 
@@ -472,6 +474,18 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       previewMode: isImage ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
     });
     return true;
+  }
+
+  private async pickDirectory(ctx: common.UIAbilityContext): Promise<string | null> {
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    options.selectMode = picker.DocumentSelectMode.FOLDER;
+    options.maxSelectNumber = 1;
+    const uris: Array<string> = await documentPicker.select(options);
+    if (uris.length === 0 || uris[0].length === 0) {
+      return null;
+    }
+    return uris[0];
   }
 
   private async pickFiles(

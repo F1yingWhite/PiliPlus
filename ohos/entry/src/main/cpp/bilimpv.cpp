@@ -586,6 +586,18 @@ napi_value QueueControl(napi_env env, napi_callback_info info, ControlKind kind,
         if (argc < 2 || napi_get_value_bool(env, args[1], &enabled) != napi_ok) return Invalid(env);
         control.value = enabled ? 1 : 0;
     }
+    else if (kind == ControlKind::SetProperty) {
+        std::string propName;
+        std::string propValue;
+        if (argc < 3 || !ReadString(env, args[1], propName) || !ReadString(env, args[2], propValue)) {
+            return Invalid(env);
+        }
+        if (propName != "af" && propName != "lavfi-complex") {
+            return Invalid(env);
+        }
+        control.propName = std::move(propName);
+        control.propValue = std::move(propValue);
+    }
     else if (kind == ControlKind::Seek) {
         if (argc < 4 || !ReadNumber(env, args[1], control.value) || control.value < 0 ||
             !ReadNumber(env, args[2], control.request) || control.request < 0 || std::floor(control.request) != control.request ||
@@ -617,6 +629,7 @@ napi_value Volume(napi_env env, napi_callback_info info) { return QueueControl(e
 napi_value Resize(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Resize); }
 napi_value AudioOnly(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::AudioOnly); }
 napi_value VideoRotation(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::VideoRotation); }
+napi_value SetProperty(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::SetProperty); }
 
 napi_value Release(napi_env env, napi_callback_info info)
 {
@@ -687,6 +700,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"volume", nullptr, Volume, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"audioOnly", nullptr, AudioOnly, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoRotation", nullptr, VideoRotation, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setProperty", nullptr, SetProperty, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"release", nullptr, Release, nullptr, nullptr, nullptr, napi_default, nullptr},
     };

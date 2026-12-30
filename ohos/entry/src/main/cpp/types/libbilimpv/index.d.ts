@@ -104,6 +104,8 @@ export const rate: (id: number, value: number) => void;
 export const volume: (id: number, value: number) => void;
 /** Clockwise rotation in degrees added to the source's rotation metadata. */
 export const videoRotation: (id: number, degrees: number) => void;
+/** Sets an allowlisted string mpv property (`af`, `lavfi-complex`). */
+export const setProperty: (id: number, name: string, value: string) => void;
 /** Disable/restore only video on the same native timeline; video-only files retain their video track. */
 export const audioOnly: (id: number, enabled: boolean) => void;
 export const resize: (id: number, width: number, height: number) => void;

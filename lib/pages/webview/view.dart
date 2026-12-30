@@ -73,14 +73,16 @@ class _WebviewPageState extends State<WebviewPage> with RouteAware {
       _off = map['off'] ?? false;
     }
 
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || PlatformUtils.isOhos) {
       routeObserver.subscribe(this, Get.routing.route as GetPageRoute);
     }
   }
 
   @override
   void dispose() {
-    if (Platform.isAndroid) routeObserver.unsubscribe(this);
+    if (Platform.isAndroid || PlatformUtils.isOhos) {
+      routeObserver.unsubscribe(this);
+    }
     _linuxController = null;
     _webViewController = null;
     super.dispose();
@@ -441,7 +443,7 @@ document.styleSheets[0].insertRule('#app__display-area > div.control-panel {disp
                   //   ''',
                   // );
                 },
-                onDownloadStartRequest: Platform.isAndroid
+                onDownloadStartRequest: Platform.isAndroid || PlatformUtils.isOhos
                     ? (controller, request) {
                         showDialog(
                           context: context,

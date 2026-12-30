@@ -1,10 +1,10 @@
-name: Sync Upstream & Build Android APK
+name: Sync Upstream & Build Android + HarmonyOS
 
 on:
   workflow_call:
     inputs:
       build_ref:
-        description: "Git ref to build Android APK from"
+        description: "Git ref to build Android APK & HarmonyOS HAP from"
         required: false
         default: "main"
         type: string
@@ -19,7 +19,7 @@ on:
         default: ""
         type: string
       publish_release:
-        description: "Publish APK to GitHub Releases"
+        description: "Publish APK & unsigned HAP to GitHub Releases"
         required: false
         default: true
         type: boolean
@@ -31,7 +31,7 @@ on:
         default: "main"
         type: string
       publish_release:
-        description: "Publish APK to GitHub Releases"
+        description: "Publish APK & unsigned HAP to GitHub Releases"
         required: false
         default: true
         type: boolean
@@ -40,15 +40,25 @@ on:
 # to avoid duplicate conflicting crons. sync-upstream.yml invokes this workflow
 # automatically after a clean verified sync is merged into main.
 concurrency:
-  group: build-android-${{ inputs.build_ref || github.ref }}
+  group: build-release-${{ inputs.build_ref || github.ref }}
   cancel-in-progress: false
+
+env:
+  FLUTTER_OHOS_REPO: https://gitcode.com/openharmony-tpc/flutter_flutter.git
+  FLUTTER_OHOS_BRANCH: oh-3.50.0-preview
+  FLUTTER_OHOS_REV: 9b4e3db89e
+  OHOS_CLI_VERSION: "26.0.0.821"
 
 jobs:
   build_android:
-    name: Build & Release Android APK
+    name: Build Android APK
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      upstream_sha: ${{ steps.meta.outputs.upstream_sha }}
+      synced_sha: ${{ steps.meta.outputs.synced_sha }}
+      version: ${{ steps.ver.outputs.version }}
 
     steps:
       - name: Checkout synced ref
@@ -127,6 +137,11 @@ jobs:
         shell: pwsh
         run: lib/scripts/build.ps1 android
 
+      - name: Export version output
+        id: ver
+        shell: bash
+        run: echo "version=${{ env.version }}" >> "$GITHUB_OUTPUT"
+
       - name: Build Android Release APKs
         run: flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=pili_release.json --no-pub
 
@@ -139,22 +154,180 @@ jobs:
           done
           ls -lh PiliPlus_Stream_*.apk
 
+      - name: Upload Android arm64-v8a artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Android_arm64-v8a
+          path: PiliPlus_Stream_*_arm64-v8a.apk
+
+  build_ohos:
+    name: Build HarmonyOS Unsigned HAP
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      upstream_sha: ${{ steps.meta.outputs.upstream_sha }}
+      synced_sha: ${{ steps.meta.outputs.synced_sha }}
+      version: ${{ steps.ver.outputs.version }}
+
+    steps:
+      - name: Checkout synced ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.build_ref || 'main' }}
+          fetch-depth: 0
+
+      - name: Resolve release SHA & version metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+          INPUT_SYNCED_SHA: ${{ inputs.synced_sha }}
+        run: |
+          set -euo pipefail
+          SYNCED_SHA="$INPUT_SYNCED_SHA"
+          if [ -z "$SYNCED_SHA" ]; then
+            SYNCED_SHA=$(git rev-parse --short HEAD)
+          fi
+
+          UPSTREAM_SHA="$INPUT_UPSTREAM_SHA"
+          if [ -z "$UPSTREAM_SHA" ]; then
+            git remote add upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git || \
+              git remote set-url upstream https://github.com/bggRGjQaUbCoE/PiliPlus.git
+            git fetch upstream main --depth=1
+            UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+          fi
+
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "synced_sha=$SYNCED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Generate pili_release.json without mutating pubspec.yaml
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          COMMIT_HASH="$(git rev-parse HEAD)"
+          SHORT_HASH="${COMMIT_HASH:0:9}"
+          VERSION_CODE="$(git rev-list --count HEAD)"
+          BASE_VER="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n 1)"
+          VERSION_NAME="${BASE_VER}-${SHORT_HASH}"
+          FULL_VER="${VERSION_NAME}+${VERSION_CODE}"
+          BUILD_TIME="$(date +%s)"
+          printf '{"pili.name":"%s","pili.code":%s,"pili.hash":"%s","pili.time":%s}\n' \
+            "$VERSION_NAME" "$VERSION_CODE" "$COMMIT_HASH" "$BUILD_TIME" > pili_release.json
+          echo "version=$FULL_VER" >> "$GITHUB_OUTPUT"
+          echo "version=$FULL_VER" >> "$GITHUB_ENV"
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev jq
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup HarmonyOS Command Line Tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ env.OHOS_CLI_VERSION }}
+          cache: true
+
+      - name: Cache Flutter OHOS SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/flutter_ohos
+          key: flutter-ohos-linux-${{ env.FLUTTER_OHOS_REV }}
+
+      - name: Install Flutter OHOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/flutter_ohos/bin/flutter" ]; then
+            rm -rf "$HOME/flutter_ohos"
+            git clone --branch "$FLUTTER_OHOS_BRANCH" --single-branch "$FLUTTER_OHOS_REPO" "$HOME/flutter_ohos"
+            git -C "$HOME/flutter_ohos" checkout "$FLUTTER_OHOS_REV"
+          fi
+          echo "FLUTTER_OHOS_HOME=$HOME/flutter_ohos" >> "$GITHUB_ENV"
+          echo "$HOME/flutter_ohos/bin" >> "$GITHUB_PATH"
+          if [ -n "${HOS_SDK_HOME:-}" ]; then
+            echo "DEVECO_SDK_HOME=$HOS_SDK_HOME" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build HarmonyOS Unsigned Release HAP
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tool/ohos_build.sh \
+            --mode release \
+            --dart-define-file pili_release.json \
+            --output "PiliPlus_Stream_${{ env.version }}_ohos_arm64-v8a_unsigned.hap"
+
+      - name: Upload HarmonyOS unsigned arm64-v8a artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: HarmonyOS_arm64-v8a_unsigned
+          path: PiliPlus_Stream_*_ohos_arm64-v8a_unsigned.hap
+
+  publish_release:
+    name: Publish GitHub Release
+    needs: [build_android, build_ohos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: >-
+      always() && !cancelled() && inputs.publish_release != false &&
+      (needs.build_android.result == 'success' || needs.build_ohos.result == 'success')
+
+    steps:
+      - name: Download Android artifact
+        if: needs.build_android.result == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          name: Android_arm64-v8a
+          path: release-assets
+
+      - name: Download HarmonyOS artifact
+        if: needs.build_ohos.result == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          name: HarmonyOS_arm64-v8a_unsigned
+          path: release-assets
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          ANDROID_UPSTREAM: ${{ needs.build_android.outputs.upstream_sha }}
+          ANDROID_SYNCED: ${{ needs.build_android.outputs.synced_sha }}
+          ANDROID_VERSION: ${{ needs.build_android.outputs.version }}
+          OHOS_UPSTREAM: ${{ needs.build_ohos.outputs.upstream_sha }}
+          OHOS_SYNCED: ${{ needs.build_ohos.outputs.synced_sha }}
+          OHOS_VERSION: ${{ needs.build_ohos.outputs.version }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_SHA="${ANDROID_UPSTREAM:-$OHOS_UPSTREAM}"
+          SYNCED_SHA="${ANDROID_SYNCED:-$OHOS_SYNCED}"
+          VERSION="${ANDROID_VERSION:-$OHOS_VERSION}"
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "synced_sha=$SYNCED_SHA" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh release-assets/
+
       - name: Publish GitHub Release
-        if: inputs.publish_release != false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: stream-${{ steps.meta.outputs.upstream_sha }}-${{ steps.meta.outputs.synced_sha }}
-          name: PiliPlus Stream (${{ env.version }})
+          name: PiliPlus Stream (${{ steps.meta.outputs.version }})
           body: |
             自动同步上游 `bggRGjQaUbCoE/PiliPlus@${{ steps.meta.outputs.upstream_sha }}` 并集成：
             - App gRPC `PlayViewUnite` 优先取流（失败自动回退 Web WBI）
             - 动态 CDN 加速与 PCDN/MCDN 拦截改写
             - 播放链路报错自动冷却坏节点并切换备用 UPOS 镜像
-          files: PiliPlus_Stream_*.apk
+            - Android (`arm64-v8a.apk`) 与 HarmonyOS (`ohos_arm64-v8a_unsigned.hap`，未签名包) 双端产物
+          files: |
+            release-assets/*.apk
+            release-assets/*.hap
           make_latest: true
-
-      - name: Upload arm64-v8a artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: Android_arm64-v8a
-          path: PiliPlus_Stream_*_arm64-v8a.apk

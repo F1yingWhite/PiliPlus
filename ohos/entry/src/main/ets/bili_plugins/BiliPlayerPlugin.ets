@@ -104,6 +104,8 @@ class OhosPlayerSession {
 
   // Shared playback state
   sourceVersion: number = 0;
+  audioFilter: string = '';
+  lavfiComplex: string = '';
   width: number = 0;
   height: number = 0;
   rotation: number = 0;
@@ -456,6 +458,25 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
 
+    if (method === 'setProperty') {
+      const name: string = this.readString(call.argument('name')).trim();
+      const value: string = this.readString(call.argument('value'));
+      if (name === 'af') {
+        session.audioFilter = value;
+      } else if (name === 'lavfi-complex') {
+        session.lavfiComplex = value;
+      }
+      if ((name === 'af' || name === 'lavfi-complex') && session.useMpv && session.mpvHandle > 0) {
+        try {
+          if (typeof bilimpv.setProperty === 'function') {
+            bilimpv.setProperty(session.mpvHandle, name, value);
+          }
+        } catch (_) {}
+      }
+      result.success(null);
+      return;
+    }
+
     if (method === 'captureFrame') {
       this.captureSurfaceFrame(session).then((bytes: Uint8Array | null): void => {
         result.success(bytes);
@@ -797,8 +818,12 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
     const handle: number = session.mpvHandle;
     try {
-      // Apply audioOnly before opening so FILE_LOADED sees the right track mode.
+      // Apply audioOnly and audio filter options before opening so FILE_LOADED sees the right mode.
       try { bilimpv.audioOnly(handle, session.audioOnly); } catch (_) {}
+      if (typeof bilimpv.setProperty === 'function') {
+        try { bilimpv.setProperty(handle, 'lavfi-complex', session.lavfiComplex); } catch (_) {}
+        try { bilimpv.setProperty(handle, 'af', session.audioFilter); } catch (_) {}
+      }
       if (!session.mpvOpened) {
         if (safeStart > 0) {
           await bilimpv.open(

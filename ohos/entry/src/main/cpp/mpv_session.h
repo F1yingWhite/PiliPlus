@@ -77,7 +77,7 @@ struct Snapshot {
     int64_t mistimedFrames = -1;
 };
 
-enum class ControlKind { Pause, Seek, Rate, Volume, Resize, AudioOnly, Reload, VideoRotation };
+enum class ControlKind { Pause, Seek, Rate, Volume, Resize, AudioOnly, Reload, VideoRotation, SetProperty };
 
 struct TrackBackups {
     std::vector<std::string> video;
@@ -95,6 +95,8 @@ struct Control {
     std::string audio;
     std::vector<std::string> headers;
     TrackBackups backups;
+    std::string propName;
+    std::string propValue;
 };
 
 struct Reply {

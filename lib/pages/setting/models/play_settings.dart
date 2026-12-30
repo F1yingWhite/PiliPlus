@@ -36,14 +36,14 @@ List<SettingsModel> get playSettings => [
     title: '倍速设置',
     subtitle: '设置视频播放速度',
   ),
-  if (kDebugMode || Platform.isAndroid)
+  if (kDebugMode || Platform.isAndroid || PlatformUtils.isOhos)
     NormalModel(
       onTap: _showAngleDegreesDialog,
       leading: const Icon(MdiIcons.angleAcute),
       title: '倾斜角度阈值',
       getSubtitle: () => '当前:「${Pref.angleDegrees}°」',
     ),
-  if (kDebugMode || Platform.isAndroid)
+  if (kDebugMode || Platform.isAndroid || PlatformUtils.isOhos)
     NormalModel(
       title: '音量均衡',
       leading: const Icon(Icons.multitrack_audio),

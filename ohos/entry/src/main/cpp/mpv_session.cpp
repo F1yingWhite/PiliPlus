@@ -796,6 +796,11 @@ void ProcessEvent(Session &s, const mpv_event &event)
         const Reply value = reply->second;
         s.replies.erase(reply);
         if (event.error < 0) {
+            if (value.kind == ControlKind::SetProperty) {
+                OH_LOG_Print(LOG_APP, LOG_WARN, 0x0000, "bilimpv", "mpv_set_property_async failed: %{public}d",
+                             event.error);
+                break;
+            }
             if (value.kind == ControlKind::Seek && s.activeSeek == value.request) {
                 s.activeSeek = -1;
                 s.activeSeekAccepted = false;
@@ -949,12 +954,22 @@ void ProcessControl(Session &s, const Control &control)
         result = mpv_set_property_async(s.handle, cookie, "ohos-surface-size", MPV_FORMAT_STRING, &value);
         break;
     }
+    case ControlKind::SetProperty: {
+        char *value = const_cast<char *>(control.propValue.c_str());
+        result = mpv_set_property_async(s.handle, cookie, control.propName.c_str(), MPV_FORMAT_STRING, &value);
+        break;
+    }
     case ControlKind::AudioOnly: break;
     case ControlKind::Reload: break;
     case ControlKind::VideoRotation: break;
     }
     if (result < 0) {
         s.replies.erase(cookie);
+        if (control.kind == ControlKind::SetProperty) {
+            OH_LOG_Print(LOG_APP, LOG_WARN, 0x0000, "bilimpv", "set_property %{public}s failed: %{public}d",
+                         control.propName.c_str(), result);
+            return;
+        }
         if (control.kind == ControlKind::Seek) {
             s.activeSeek = -1;
             s.activeSeekAccepted = false;

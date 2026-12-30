@@ -126,6 +126,13 @@ abstract final class OhosPlayerChannel {
     <String, Object?>{'sessionId': sessionId, 'degrees': degrees},
   );
 
+  static Future<void> setProperty(int sessionId, String name, String value) =>
+      _safeCall('setProperty', <String, Object?>{
+        'sessionId': sessionId,
+        'name': name,
+        'value': value,
+      });
+
   static Future<void> resize(int sessionId, int width, int height) => _safeCall(
     'resize',
     <String, Object?>{'sessionId': sessionId, 'width': width, 'height': height},

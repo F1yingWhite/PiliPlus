@@ -12,12 +12,12 @@ on:
         default: false
         type: boolean
       force_build:
-        description: "Force build Android APK even if upstream has no new commits"
+        description: "Force build Android APK & HarmonyOS unsigned HAP even if upstream has no new commits"
         required: false
         default: false
         type: boolean
       publish_release:
-        description: "Publish Android APK to GitHub Releases"
+        description: "Publish Android APK & HarmonyOS unsigned HAP to GitHub Releases"
         required: false
         default: true
         type: boolean
@@ -571,7 +571,7 @@ jobs:
           fi
 
   build_android:
-    name: Build & Release Android APK
+    name: Build & Release Android + HarmonyOS
     needs: [prepare_sync, verify_and_pr]
     permissions:
       contents: write
