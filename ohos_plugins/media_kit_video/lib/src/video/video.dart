@@ -49,59 +49,95 @@ class Video extends StatefulWidget {
 }
 
 class VideoState extends State<Video> {
+  late Listenable _surfaceListenable;
+
+  Listenable _buildSurfaceListenable(VideoController ctr) =>
+      Listenable.merge(<Listenable>[
+        ctr.id,
+        ctr.rect,
+        ctr.player.videoRotationNotifier,
+      ]);
+
+  @override
+  void initState() {
+    super.initState();
+    _surfaceListenable = _buildSurfaceListenable(widget.controller);
+  }
+
+  @override
+  void didUpdateWidget(covariant Video oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.controller.player != widget.controller.player) {
+      _surfaceListenable = _buildSurfaceListenable(widget.controller);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctr = widget.controller;
-    final listenable = Listenable.merge(<Listenable>[
-      ctr.id,
-      ctr.rect,
-      ctr.player.videoRotationNotifier,
-    ]);
+    final aspectRatio =
+        widget.aspectRatio != null &&
+            widget.aspectRatio! > 0 &&
+            widget.aspectRatio!.isFinite
+        ? widget.aspectRatio
+        : null;
 
     Widget surface = ColoredBox(
       color: widget.fill,
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          ListenableBuilder(
-            listenable: listenable,
-            builder: (context, _) {
-              final textureId = ctr.id.value;
-              final rect = ctr.rect.value;
-              if (textureId == null ||
-                  rect == null ||
-                  rect.width <= 0 ||
-                  rect.height <= 0) {
-                return const SizedBox.shrink();
-              }
+          RepaintBoundary(
+            child: ListenableBuilder(
+              listenable: _surfaceListenable,
+              builder: (context, _) {
+                final textureId = ctr.id.value;
+                final rect = ctr.rect.value;
+                if (textureId == null ||
+                    rect == null ||
+                    !rect.width.isFinite ||
+                    !rect.height.isFinite ||
+                    rect.width <= 0 ||
+                    rect.height <= 0) {
+                  return const SizedBox.shrink();
+                }
 
-              final dpr = MediaQuery.devicePixelRatioOf(context);
-              final quarterTurns =
-                  ((ctr.player.videoRotationNotifier.value ~/ 90) % 4 + 4) % 4;
-              final rawH = rect.height / dpr;
-              final rawW = widget.aspectRatio == null
-                  ? rect.width / dpr
-                  : (quarterTurns.isOdd
-                        ? rawH / widget.aspectRatio!
-                        : rawH * widget.aspectRatio!);
+                final rawDpr = MediaQuery.devicePixelRatioOf(context);
+                final dpr = (rawDpr > 0 && rawDpr.isFinite) ? rawDpr : 1.0;
+                final quarterTurns =
+                    ((ctr.player.videoRotationNotifier.value ~/ 90) % 4 + 4) % 4;
+                final rawH = rect.height / dpr;
+                final rawW = aspectRatio == null
+                    ? rect.width / dpr
+                    : (quarterTurns.isOdd
+                          ? rawH / aspectRatio
+                          : rawH * aspectRatio);
+                if (!rawW.isFinite ||
+                    !rawH.isFinite ||
+                    rawW <= 0 ||
+                    rawH <= 0) {
+                  return const SizedBox.shrink();
+                }
 
-              return FittedBox(
-                fit: widget.fit,
-                alignment: widget.alignment,
-                clipBehavior: Clip.hardEdge,
-                child: RotatedBox(
-                  quarterTurns: quarterTurns,
-                  child: SizedBox(
-                    width: rawW,
-                    height: rawH,
-                    child: Texture(
-                      textureId: textureId,
-                      filterQuality: widget.filterQuality,
+                return FittedBox(
+                  fit: widget.fit,
+                  alignment: widget.alignment,
+                  clipBehavior: Clip.hardEdge,
+                  child: RotatedBox(
+                    quarterTurns: quarterTurns,
+                    child: SizedBox(
+                      width: rawW,
+                      height: rawH,
+                      child: Texture(
+                        textureId: textureId,
+                        filterQuality: widget.filterQuality,
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
           if (widget.subtitleViewConfiguration.visible)
             Positioned.fill(
@@ -118,10 +154,10 @@ class VideoState extends State<Video> {
       ),
     );
 
-    if (widget.aspectRatio != null &&
+    if (aspectRatio != null &&
         widget.width == null &&
         widget.height == null) {
-      surface = AspectRatio(aspectRatio: widget.aspectRatio!, child: surface);
+      surface = AspectRatio(aspectRatio: aspectRatio, child: surface);
     }
 
     if (widget.width != null || widget.height != null) {

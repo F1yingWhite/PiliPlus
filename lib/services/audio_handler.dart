@@ -19,7 +19,9 @@ import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_service_mpris/audio_service_mpris.dart';
@@ -133,7 +135,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           const (LocalIntroController) => Get.find<LocalIntroController>(
             tag: tag,
           ),
-          _ => throw UnimplementedError(playOwner.type.toString()),
+          _ => null,
         };
       } catch (_) {
         if (kDebugMode) rethrow;
@@ -212,13 +214,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     if (onPlay != null && debugLabel == 'onVideoPaused') return;
 
     final newConfig = (status, isBuffering, isLive, speed);
-    if (_lastConfig == newConfig) {
-      if (_lastPos != null) {
-        final pos = position.inSeconds;
-        final lastPos = _lastPos!.inSeconds;
-        _lastPos = position;
-        if (pos == lastPos && pos != 0) return;
-      }
+    if (_lastConfig == newConfig && _lastPos != null) {
+      final pos = position.inSeconds;
+      final lastPos = _lastPos!.inSeconds;
+      _lastPos = position;
+      if (pos == lastPos && pos != 0) return;
+    } else {
+      _lastPos = position;
     }
     _lastConfig = newConfig;
 
@@ -232,7 +234,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         playing = true;
         processingState = isBuffering ? .buffering : .ready;
       case .paused:
-        playing = isBuffering;
+        playing = false;
         processingState = isBuffering ? .buffering : .ready;
     }
     _updateState(
@@ -256,29 +258,38 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     required double speed,
   }) {
     final hasEpisodes = !isLive && _hasEpisodes;
-    playbackState.add(
-      playbackState.value.copyWith(
-        processingState: state,
-        updatePosition: position,
-        speed: speed,
-        controls: [
-          if (hasEpisodes) _skipToPrevious,
-          if (isLive) _refresh else _rewind,
-          if (playing) _pause else _play,
-          if (isLive) _dm else _fastForward,
-          if (hasEpisodes) _skipToNext,
-        ],
-        playing: playing,
-        systemActions: const {.seek},
-      ),
-    );
+    if (!playbackState.isClosed) {
+      playbackState.add(
+        playbackState.value.copyWith(
+          processingState: state,
+          updatePosition: position,
+          speed: speed,
+          controls: [
+            if (hasEpisodes) _skipToPrevious,
+            if (isLive) _refresh else _rewind,
+            if (playing) _pause else _play,
+            if (isLive) _dm else _fastForward,
+            if (hasEpisodes) _skipToNext,
+          ],
+          playing: playing,
+          systemActions: const {.seek},
+        ),
+      );
+    }
     if (Platform.isAndroid &&
         (AndroidHelper.isPipMode ||
             PlPlayerController.instance?.isAutoEnterPip == true)) {
-      AndroidHelper.updatePipActions(
-        PlatformDispatcher.instance.engineId!,
-        isLive,
-        playing,
+      if (PlatformDispatcher.instance.engineId case final engineId?) {
+        AndroidHelper.updatePipActions(
+          engineId,
+          isLive,
+          playing,
+        );
+      }
+    } else if (PlatformUtils.isOhos && OhosPipHelper.isActive) {
+      OhosPipHelper.updateState(
+        isPlaying: playing,
+        isLive: isLive,
       );
     }
   }
@@ -297,7 +308,10 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     // }
     if (data == null) return;
 
-    Uri getUri(String? cover) => Uri.parse(ImageUtils.safeThumbnailUrl(cover));
+    Uri? getUri(String? cover) {
+      final url = ImageUtils.safeThumbnailUrl(cover);
+      return url.isEmpty ? null : Uri.tryParse(url);
+    }
 
     late final id = '$cid$herotag';
     final MediaItem mediaItem;
@@ -359,45 +373,64 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         final coverFile = File(
           path.join(data.entryDirPath, PathUtils.coverName),
         );
-        final uri = coverFile.existsSync()
-            ? coverFile.absolute.uri
-            : getUri(data.cover);
         mediaItem = MediaItem(
           id: id,
           title: data.showTitle,
           artist: data.ownerName,
           duration: Duration(milliseconds: data.totalTimeMilli),
-          artUri: uri,
+          artUri: getUri(data.cover),
         );
+        // ignore: avoid_slow_async_io
+        coverFile.exists().then((exists) {
+          if (!exists || !enableBackgroundPlay || _item.isEmpty) return;
+          final idx = _item.lastIndexWhere((item) => item.id == id);
+          if (idx == -1) return;
+          final updated = _item[idx].copyWith(artUri: coverFile.absolute.uri);
+          _item[idx] = updated;
+          if (idx == _item.length - 1) {
+            setMediaItem(updated);
+          }
+        }).catchError((_) {});
       default:
         return;
     }
+    _item.removeWhere((item) => item.id.endsWith(herotag));
     _item.add(mediaItem);
     setMediaItem(mediaItem);
   }
 
+  bool get _hasActiveSession =>
+      _item.isNotEmpty ||
+      (!playbackState.isClosed && playbackState.value.processingState != .idle);
+
   void onVideoDetailDispose(String herotag) {
-    if (!enableBackgroundPlay) return;
+    if (!enableBackgroundPlay && !_hasActiveSession) return;
 
     if (_item.isNotEmpty) {
       _item.removeWhere((item) => item.id.endsWith(herotag));
     }
+    if (!enableBackgroundPlay) {
+      clear();
+      return;
+    }
     if (_item.isNotEmpty) {
       setMediaItem(_item.last);
-      playbackState.add(
-        playbackState.value.copyWith(processingState: .ready, playing: false),
-      );
+      if (!playbackState.isClosed) {
+        playbackState.add(
+          playbackState.value.copyWith(processingState: .ready, playing: false),
+        );
+      }
     }
   }
 
   void clearIfNeeded() {
-    if (!enableBackgroundPlay) return;
-    if (_item.isEmpty) clear();
+    if (!enableBackgroundPlay && !_hasActiveSession) return;
+    if (_item.isEmpty || !enableBackgroundPlay) clear();
   }
 
   void clear() {
-    if (!enableBackgroundPlay) return;
-    mediaItem.add(null);
+    if (!enableBackgroundPlay && !_hasActiveSession) return;
+    if (!mediaItem.isClosed) mediaItem.add(null);
     _item.clear();
     _lastPos = null;
     _lastConfig = null;
@@ -407,10 +440,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           await AudioService._stop();
         }
      */
-    if (playbackState.value.processingState == .idle) {
-      playbackState.add(PlaybackState(processingState: .completed));
+    if (!playbackState.isClosed) {
+      if (playbackState.value.processingState == .idle) {
+        playbackState.add(PlaybackState(processingState: .completed));
+      }
+      playbackState.add(PlaybackState(processingState: .idle));
     }
-    playbackState.add(PlaybackState(processingState: .idle));
   }
 }
 

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/pgc/pgc_index_result/list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PgcIndexResult {
   int? hasNext;
@@ -7,9 +8,12 @@ class PgcIndexResult {
   PgcIndexResult({this.hasNext, this.list});
 
   factory PgcIndexResult.fromJson(Map<String, dynamic> json) => PgcIndexResult(
-    hasNext: json['has_next'] as int?,
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => PgcIndexItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    hasNext: safeToInt(json['has_next']),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PgcIndexItem.fromJson)
+              .toList()
+        : null,
   );
 }

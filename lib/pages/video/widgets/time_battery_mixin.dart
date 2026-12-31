@@ -34,6 +34,7 @@ mixin ToolbarAnimMixin<T extends StatefulWidget> on TimeBatteryMixin<T> {
   StreamSubscription? _controlsListener;
 
   void _onControlChanged(bool val) {
+    if (!mounted) return;
     final visible = val && !plPlayerController.controlsLock.rawValue;
 
     _getBatteryLevelIfNeeded();
@@ -87,6 +88,7 @@ mixin TimeBatteryMixin<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
+    EasyThrottle.cancel('getBatteryLevel$hashCode');
     _stopClockTimer();
     _provider?.cancel();
     _provider = null;
@@ -102,11 +104,17 @@ mixin TimeBatteryMixin<T extends StatefulWidget> on State<T> {
   }
 
   void _startClockTimer() {
-    if (!_showCurrTime) return;
+    if (!_showCurrTime || !mounted) return;
     if (_clockTimer != null) return;
-    _getTime();
+    final now = DateTime.now();
+    _now.value = _format.format(now);
     if (kDebugMode) logger.i('_startClockTimer');
-    _clockTimer ??= Timer.periodic(const Duration(seconds: 1), _getTime);
+    _clockTimer = Timer(Duration(seconds: 60 - now.second), () {
+      _clockTimer = null;
+      if (!mounted || !_showCurrTime) return;
+      _getTime();
+      _clockTimer = Timer.periodic(const Duration(minutes: 1), _getTime);
+    });
   }
 
   void _stopClockTimer() {
@@ -137,7 +145,10 @@ mixin TimeBatteryMixin<T extends StatefulWidget> on State<T> {
 
   Future<void> _getBatteryLevel() async {
     try {
-      _batteryLevel.value = await _battery.batteryLevel;
+      final level = await _battery.batteryLevel;
+      if (mounted) {
+        _batteryLevel.value = level;
+      }
     } catch (_) {}
   }
 

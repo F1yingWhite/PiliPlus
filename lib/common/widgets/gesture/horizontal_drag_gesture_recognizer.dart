@@ -39,8 +39,12 @@ class CustomHorizontalDragGestureRecognizer
   });
 
   @override
-  DeviceGestureSettings get gestureSettings => _gestureSettings;
-  final _gestureSettings = DeviceGestureSettings(touchSlop: touchSlopH);
+  DeviceGestureSettings get gestureSettings {
+    if (_touchSlopHSettings.touchSlop != touchSlopH) {
+      _touchSlopHSettings = DeviceGestureSettings(touchSlop: touchSlopH);
+    }
+    return _touchSlopHSettings;
+  }
 
   @override
   bool hasSufficientGlobalDistanceToAccept(
@@ -61,6 +65,9 @@ class CustomHorizontalDragGestureRecognizer
 }
 
 double touchSlopH = Pref.touchSlopH;
+DeviceGestureSettings _touchSlopHSettings = DeviceGestureSettings(
+  touchSlop: touchSlopH,
+);
 
 bool _computeHitSlop(
   double globalDistanceMoved,
@@ -92,7 +99,8 @@ bool _calcAngle(Offset initialPosition, Offset lastPosition) {
 final deviceTouchSlop = _calcDeviceTouchSlop();
 
 double _calcDeviceTouchSlop() {
-  final view = PlatformDispatcher.instance.views.first;
+  final view = PlatformDispatcher.instance.views.firstOrNull;
+  if (view == null) return kTouchSlop;
   final physicalTouchSlop = view.gestureSettings.physicalTouchSlop;
   return physicalTouchSlop == null
       ? kTouchSlop

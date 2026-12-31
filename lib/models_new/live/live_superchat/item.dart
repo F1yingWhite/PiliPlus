@@ -77,27 +77,47 @@ class SuperChatItem {
     );
   }
 
-  factory SuperChatItem.fromJson(Map<String, dynamic> json, int roomid) =>
-      SuperChatItem(
-        id: safeToInt(json['id']) ?? Utils.random.nextInt(2147483647),
-        uid: safeToInt(json['uid'])!,
-        price: json['price'],
-        backgroundImage: nonNullOrEmptyString(json['background_image']),
-        backgroundColor: json['background_color'] ?? '#EDF5FF',
-        backgroundBottomColor: json['background_bottom_color'] ?? '#2A60B2',
-        backgroundPriceColor: json['background_price_color'] ?? '#7497CD',
-        messageFontColor: json['message_font_color'] ?? '#FFFFFF',
-        startSime: safeToInt(json['start_time'])!,
-        endTime: safeToInt(json['end_time'])!,
-        message: json['message'],
-        token: json['token'],
-        ts: safeToInt(json['ts'])!,
-        userInfo: UserInfo.fromJson(json['user_info'] as Map<String, dynamic>),
-        medalInfo: GlobalData().showMedal
-            ? UinfoMedal.lightMedal(json['uinfo']?['medal'])
-            : null,
-        roomid: roomid,
-      );
+  static int? _safeFiniteInt(dynamic value) =>
+      value is num && !value.isFinite ? null : safeToInt(value);
+
+  factory SuperChatItem.fromJson(Map<String, dynamic> json, int roomid) {
+    final uinfo = json['uinfo'];
+    final medal = uinfo is Map<String, dynamic> ? uinfo['medal'] : null;
+    return SuperChatItem(
+      id: _safeFiniteInt(json['id']) ?? Utils.random.nextInt(2147483647),
+      uid: _safeFiniteInt(json['uid']) ?? 0,
+      price: _safeFiniteInt(json['price']) ?? 0,
+      backgroundImage: json['background_image'] is String
+          ? nonNullOrEmptyString(json['background_image'] as String)
+          : null,
+      backgroundColor: json['background_color'] is String
+          ? json['background_color'] as String
+          : '#EDF5FF',
+      backgroundBottomColor: json['background_bottom_color'] is String
+          ? json['background_bottom_color'] as String
+          : '#2A60B2',
+      backgroundPriceColor: json['background_price_color'] is String
+          ? json['background_price_color'] as String
+          : '#7497CD',
+      messageFontColor: json['message_font_color'] is String
+          ? json['message_font_color'] as String
+          : '#FFFFFF',
+      startSime: _safeFiniteInt(json['start_time']) ?? 0,
+      endTime: _safeFiniteInt(json['end_time']) ?? 0,
+      message: json['message'] is String ? json['message'] as String : '',
+      token: json['token'] is String ? json['token'] as String : '',
+      ts: _safeFiniteInt(json['ts']) ?? 0,
+      userInfo: UserInfo.fromJson(
+        json['user_info'] is Map<String, dynamic>
+            ? json['user_info'] as Map<String, dynamic>
+            : const <String, dynamic>{},
+      ),
+      medalInfo: GlobalData().showMedal && medal is Map<String, dynamic>
+          ? UinfoMedal.lightMedal(medal)
+          : null,
+      roomid: roomid,
+    );
+  }
 
   SuperChatItem copyWith({
     int? id,

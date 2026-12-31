@@ -54,20 +54,29 @@ class MemberComicItem extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.title),
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     if (item.styles != null) ...[
                       const SizedBox(height: 6),
                       Text(
                         item.styles!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: style,
                       ),
                     ],
-                    if (item.label != null) ...[
+                    if (item.label != null)
                       Text(
                         item.label!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: style,
                       ),
-                    ],
                   ],
                 ),
               ),

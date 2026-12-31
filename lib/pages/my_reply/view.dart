@@ -43,13 +43,29 @@ class _MyReplyState extends State<MyReply> with DynMixin {
   @override
   void initState() {
     super.initState();
-    _initReply();
+    if (GStorage.reply case final box?) {
+      _loadReplies(box.values);
+    } else {
+      _initReply();
+    }
   }
 
-  void _initReply() {
+  void _loadReplies(Iterable<Uint8List> values) {
     _replies
-      ..assignAll(GStorage.reply!.values.map(ReplyInfo.fromBuffer))
+      ..assignAll(values.map(ReplyInfo.fromBuffer))
       ..sort((a, b) => b.ctime.compareTo(a.ctime)); // rpid not aligned;
+  }
+
+  Future<void> _initReply() async {
+    final box = await GStorage.ensureReplyBox();
+    if (!mounted) return;
+    setState(() {
+      if (box == null) {
+        _replies.clear();
+      } else {
+        _loadReplies(box.values);
+      }
+    });
   }
 
   @override
@@ -64,8 +80,10 @@ class _MyReplyState extends State<MyReply> with DynMixin {
               onPressed: () => showConfirmDialog(
                 context: context,
                 title: const Text('Clear Local Storage?'),
-                onConfirm: () {
-                  GStorage.reply!.clear();
+                onConfirm: () async {
+                  final box = await GStorage.ensureReplyBox();
+                  await box?.clear();
+                  if (!mounted) return;
                   _replies.clear();
                   setState(() {});
                 },
@@ -74,7 +92,7 @@ class _MyReplyState extends State<MyReply> with DynMixin {
             ),
             IconButton(
               tooltip: 'Refresh',
-              onPressed: () => setState(_initReply),
+              onPressed: _initReply,
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -101,14 +119,18 @@ class _MyReplyState extends State<MyReply> with DynMixin {
                     gridDelegate: dynGridDelegate,
                     delegate: SliverChildBuilderDelegate(
                       childCount: _replies.length,
-                      (context, index) => ReplyItemGrpc(
-                        replyLevel: 0,
-                        needsDivider: false,
-                        replyItem: _replies[index],
-                        replyReply: _replyReply,
-                        onDelete: (_, _) => _onDelete(index),
-                        onCheckReply: _onCheckReply,
-                      ),
+                      addAutomaticKeepAlives: false,
+                      (context, index) {
+                        final item = _replies[index];
+                        return ReplyItemGrpc(
+                          replyLevel: 0,
+                          needsDivider: false,
+                          replyItem: item,
+                          replyReply: _replyReply,
+                          onDelete: (_, _) => _onDelete(item),
+                          onCheckReply: _onCheckReply,
+                        );
+                      },
                     ),
                   ),
                 )
@@ -163,9 +185,11 @@ class _MyReplyState extends State<MyReply> with DynMixin {
     }
   }
 
-  void _onDelete(int index) {
-    _replies.removeAt(index);
-    setState(() {});
+  void _onDelete(ReplyInfo item) {
+    if (!mounted) return;
+    if (_replies.remove(item)) {
+      setState(() {});
+    }
   }
 
   void _onCheckReply(ReplyInfo replyInfo) {
@@ -173,7 +197,7 @@ class _MyReplyState extends State<MyReply> with DynMixin {
     ReplyUtils.onCheckReply(
       replyInfo: replyInfo,
       biliSendCommAntifraud: Pref.biliSendCommAntifraud,
-      sourceId: switch (oid) {
+      sourceId: switch (replyInfo.type.toInt()) {
         1 => IdUtils.av2bv(oid),
         _ => oid.toString(),
       },
@@ -220,18 +244,21 @@ class _MyReplyState extends State<MyReply> with DynMixin {
   }
 
   Future<void> _onImport(List<dynamic> list) async {
-    await GStorage.reply!.putAll(MyReply.json2ReplyProto(list));
-    if (mounted) {
-      _initReply();
-      setState(() {});
+    final box = await GStorage.ensureReplyBox();
+    if (box == null) {
+      throw StateError('请先开启保存评论后再导入');
     }
+    await box.putAll(MyReply.json2ReplyProto(list));
+    if (!mounted) return;
+    setState(() => _loadReplies(box.values));
   }
 
   void _showImportDialog() {
     const style = TextStyle(fontSize: 14);
+    final pageContext = context;
     showDialog(
-      context: context,
-      builder: (context) => SimpleDialog(
+      context: pageContext,
+      builder: (dialogContext) => SimpleDialog(
         clipBehavior: .hardEdge,
         contentPadding: const .symmetric(vertical: 12),
         children: [
@@ -239,9 +266,9 @@ class _MyReplyState extends State<MyReply> with DynMixin {
             dense: true,
             title: const Text('从剪贴板导入', style: style),
             onTap: () {
-              Get.back();
+              Navigator.of(dialogContext).pop();
               importFromClipBoard<List<dynamic>>(
-                context,
+                pageContext,
                 title: '评论',
                 onExport: _onExport,
                 onImport: _onImport,
@@ -253,7 +280,7 @@ class _MyReplyState extends State<MyReply> with DynMixin {
             dense: true,
             title: const Text('从本地文件导入', style: style),
             onTap: () {
-              Get.back();
+              Navigator.of(dialogContext).pop();
               importFromLocalFile<List<dynamic>>(onImport: _onImport);
             },
           ),

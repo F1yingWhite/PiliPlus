@@ -18,7 +18,9 @@ Widget buildVoteCard(
         children: [
           Container(
             decoration: BoxDecoration(
-              color: colorScheme.onInverseSurface,
+              color: colorScheme.surface == Colors.black
+                  ? colorScheme.surfaceContainerHigh
+                  : colorScheme.onInverseSurface,
               borderRadius: const .all(.circular(8)),
             ),
             width: 60,

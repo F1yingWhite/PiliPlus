@@ -80,11 +80,13 @@ class _DynMentionPanelState
   @override
   void onValueChanged(String value) => _controller
     ..enableClear.value = value.isNotEmpty
-    ..onRefresh().whenComplete(
-      () => WidgetsBinding.instance.addPostFrameCallback(
-        (_) => widget.scrollController?.jumpToTop(),
-      ),
-    );
+    ..onRefresh().whenComplete(() {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.scrollController?.jumpToTop();
+      });
+    });
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +122,9 @@ class _DynMentionPanelState
               ),
               isDense: true,
               filled: true,
-              fillColor: theme.colorScheme.onInverseSurface,
+              fillColor: theme.colorScheme.surface == Colors.black
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : theme.colorScheme.onInverseSurface,
               hintText: '输入你想@的人',
               hintStyle: const TextStyle(fontSize: 14),
               prefixIcon: const Padding(
@@ -152,12 +156,13 @@ class _DynMentionPanelState
                           onTap: () => _controller
                             ..enableClear.value = false
                             ..controller.clear()
-                            ..onRefresh().whenComplete(
-                              () =>
-                                  WidgetsBinding.instance.addPostFrameCallback(
-                                    (_) => widget.scrollController?.jumpToTop(),
-                                  ),
-                            ),
+                            ..onRefresh().whenComplete(() {
+                              if (!mounted) return;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                widget.scrollController?.jumpToTop();
+                              });
+                            }),
                         ),
                       )
                     : const SizedBox.shrink(),
@@ -268,6 +273,7 @@ class _DynMentionPanelState
                         ),
                         SliverList.builder(
                           itemCount: group.items!.length,
+                          addAutomaticKeepAlives: false,
                           itemBuilder: (context, index) {
                             final item = group.items![index];
                             return DynMentionItem(

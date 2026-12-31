@@ -9,8 +9,11 @@ mixin _LiveDMTrimMixin on _LiveDataMixin, _LiveDMMixin {
     final trimCount = messages.length - _trimDmIndex;
     if (trimCount > _kTrimCount) {
       final endIndex = messages.length - _kMaxChatCount;
-      final canTrim = (chatSimpleIndex - endIndex) > _kSafeTrimIndex;
-      if (canTrim) {
+      final canTrim =
+          (chatSimpleIndex - endIndex) > _kSafeTrimIndex ||
+          !plPlayerController.showDanmaku ||
+          trimCount > _kMaxChatCount * 3;
+      if (canTrim && endIndex > _trimDmIndex) {
         messages.fillRangeOnly(_trimDmIndex, endIndex);
         _trimDmIndex = endIndex;
       }

@@ -124,17 +124,25 @@ class DynamicPanel extends StatelessWidget {
     if (isSave || (isDetail && !isDetailPortraitW)) {
       return child;
     }
+    final isPureBlack = theme.colorScheme.surface == Colors.black;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(
-            width: 8,
-            color: theme.dividerColor.withValues(alpha: 0.05),
-          ),
+          bottom: isPureBlack
+              ? BorderSide(
+                  width: 1,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.22,
+                  ),
+                )
+              : BorderSide(
+                  width: 8,
+                  color: theme.dividerColor.withValues(alpha: 0.05),
+                ),
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: isPureBlack ? 1 : 8),
         child: child,
       ),
     );

@@ -95,7 +95,8 @@ class _VerticalDragGestureRecognizer extends VerticalDragGestureRecognizer {
 
   @override
   bool isPointerAllowed(PointerEvent event) {
-    return event.localPosition.dy < dragHeight &&
-        super.isPointerAllowed(event as PointerDownEvent);
+    return event is PointerDownEvent &&
+        event.localPosition.dy < dragHeight &&
+        super.isPointerAllowed(event);
   }
 }

@@ -80,6 +80,10 @@ class _LiveEmotePanelState extends State<LiveEmotePanel>
                           final width = widthFac * 38;
                           final height = heightFac * 38;
                           return GridView.builder(
+                            addAutomaticKeepAlives: false,
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(
+                              600,
+                            ),
                             physics: platformClampingPhysics,
                             padding: const .all(12),
                             gridDelegate:
@@ -117,6 +121,15 @@ class _LiveEmotePanelState extends State<LiveEmotePanel>
                               );
 
                               if (e.unlockShowText?.isNotEmpty ?? false) {
+                                Color badgeColor = theme.colorScheme.btnColor;
+                                if (e.unlockShowColor != null &&
+                                    e.unlockShowColor != '#FF6699') {
+                                  try {
+                                    badgeColor = ColourUtils.parseColor(
+                                      e.unlockShowColor!,
+                                    );
+                                  } catch (_) {}
+                                }
                                 child = Stack(
                                   clipBehavior: .none,
                                   children: [
@@ -130,19 +143,18 @@ class _LiveEmotePanelState extends State<LiveEmotePanel>
                                           borderRadius: const .all(
                                             .circular(2),
                                           ),
-                                          color:
-                                              e.unlockShowColor != null &&
-                                                  e.unlockShowColor != '#FF6699'
-                                              ? ColourUtils.parseColor(
-                                                  e.unlockShowColor!,
-                                                )
-                                              : theme.colorScheme.btnColor,
+                                          color: badgeColor,
                                         ),
                                         child: Text(
                                           e.unlockShowText!,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             height: 1,
                                             fontSize: 10,
+                                            color:
+                                                badgeColor.computeLuminance() >
+                                                    0.5
+                                                ? Colors.black
+                                                : Colors.white,
                                           ),
                                         ),
                                       ),

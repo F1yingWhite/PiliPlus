@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/emote/emote.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Package {
   String? url;
@@ -12,10 +13,13 @@ class Package {
   });
 
   factory Package.fromJson(Map<String, dynamic> json) => Package(
-    url: json['url'] as String?,
-    type: json['type'] as int?,
-    emote: (json['emote'] as List<dynamic>?)
-        ?.map((e) => Emote.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    url: json['url'] is String ? json['url'] as String : null,
+    type: safeToInt(json['type']),
+    emote: json['emote'] is List
+        ? (json['emote'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Emote.fromJson)
+              .toList()
+        : null,
   );
 }

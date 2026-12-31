@@ -48,10 +48,15 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   }
 
   void saveEdit() {
-    GStorage.setting.put(
-      key,
-      list.where((e) => e.second).map((e) => e.first.index).toList(),
-    );
+    final selected = list
+        .where((e) => e.second)
+        .map((e) => e.first.index)
+        .toList();
+    if (selected.isEmpty) {
+      SmartDialog.showToast('请至少保留一项');
+      return;
+    }
+    GStorage.setting.put(key, selected);
     SmartDialog.showToast('保存成功，下次启动时生效');
   }
 

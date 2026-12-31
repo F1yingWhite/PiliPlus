@@ -7,9 +7,12 @@ class Outline {
   Outline({this.title, this.partOutline});
 
   factory Outline.fromJson(Map<String, dynamic> json) => Outline(
-    title: json['title'] as String?,
-    partOutline: (json['part_outline'] as List<dynamic>?)
-        ?.map((e) => PartOutline.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    title: json['title'] is String ? json['title'] as String : null,
+    partOutline: json['part_outline'] is List
+        ? (json['part_outline'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PartOutline.fromJson)
+              .toList()
+        : null,
   );
 }

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/services/logger.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, compute;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -156,16 +156,69 @@ class HeartbeatPackage extends AbstractPackage<dynamic> {
   }
 }
 
+typedef _CompressedLivePacketArgs = ({int protocolVer, Uint8List payload});
+
+List<dynamic> _decodeCompressedLivePacket(_CompressedLivePacketArgs args) {
+  final List<int> decompressed;
+  try {
+    switch (args.protocolVer) {
+      case 2:
+        decompressed = zlib.decode(args.payload);
+      case 3:
+        decompressed = Request.brotli.convert(args.payload);
+      default:
+        return const <dynamic>[];
+    }
+  } catch (_) {
+    return const <dynamic>[];
+  }
+
+  final data = decompressed is Uint8List
+      ? decompressed
+      : Uint8List.fromList(decompressed);
+  final messages = <dynamic>[];
+  var offset = 0;
+  while (offset < data.length) {
+    if (data.length - offset < PackageHeaderRes.fixedHeaderSize) {
+      break;
+    }
+    final byteData = ByteData.sublistView(data, offset);
+    final totalSize = byteData.getUint32(0, Endian.big);
+    final headerSize = byteData.getUint16(4, Endian.big);
+    if (headerSize < PackageHeaderRes.fixedHeaderSize ||
+        totalSize < headerSize ||
+        offset + totalSize > data.length) {
+      break;
+    }
+    try {
+      final msgBody = jsonDecode(
+        utf8.decode(
+          Uint8List.sublistView(
+            data,
+            offset + headerSize,
+            offset + totalSize,
+          ),
+        ),
+      );
+      messages.add(msgBody);
+    } catch (_) {}
+    offset += totalSize;
+  }
+  return messages;
+}
+
 class LiveMessageStream {
   String streamToken;
   int roomId, uid;
   List<String> servers;
   final List<void Function(dynamic obj)> _eventListeners = [];
+  final void Function()? onDisconnect;
   LiveMessageStream({
     required this.streamToken,
     required this.roomId,
     required this.uid,
     required this.servers,
+    this.onDisconnect,
   });
 
   static final _zlib = ZLibDecoder();
@@ -174,6 +227,8 @@ class LiveMessageStream {
   WebSocketChannel? _channel;
   StreamSubscription? _socketSubscription;
   Timer? _timer;
+  Future<void> _decodeQueue = Future<void>.value();
+  int _pendingAsyncCount = 0;
   static const String logTag = "LiveStreamService";
 
   Future<void> init() async {
@@ -196,11 +251,16 @@ class LiveMessageStream {
     // final marshaledData = authPackage.marshal();
     // logger.d(marshaledData);
     try {
-      Future<WebSocketChannel> getSocket() async {
+      Future<WebSocketChannel?> getSocket() async {
         for (final server in servers) {
+          if (!_active) return null;
           try {
             final channel = WebSocketChannel.connect(Uri.parse(server));
             await channel.ready;
+            if (!_active) {
+              channel.sink.close();
+              return null;
+            }
             return channel;
           } catch (_) {}
         }
@@ -208,7 +268,7 @@ class LiveMessageStream {
       }
 
       _channel = await getSocket();
-      if (!_active) {
+      if (!_active || _channel == null) {
         if (kDebugMode) logger.i("$logTag init inactive $hashCode");
         close();
         return;
@@ -216,40 +276,111 @@ class LiveMessageStream {
       // logger
       //   ..d('$logTag ===> TCP连接建立')
       //   ..d('$logTag ===> 发送认证包');
+      void handleDrop() {
+        final wasActive = _active;
+        close();
+        if (wasActive) {
+          onDisconnect?.call();
+        }
+      }
+
       _socketSubscription = _channel?.stream.listen(
         onData,
-        onDone: close,
-        onError: (_) => close(),
+        onDone: handleDrop,
+        onError: (_) => handleDrop(),
       );
       _channel?.sink.add(authPackage.marshal());
     } catch (e) {
-      SmartDialog.showToast("弹幕地址链接失败: $e");
+      if (_active) {
+        final cb = onDisconnect;
+        close();
+        if (cb != null) {
+          cb();
+        } else {
+          SmartDialog.showToast("弹幕地址链接失败: $e");
+        }
+      }
     }
+  }
+
+  void _dispatchMessage(dynamic msgBody) {
+    if (!_active || _eventListeners.isEmpty) return;
+    for (final f in List<void Function(dynamic)>.of(_eventListeners)) {
+      if (!_active) return;
+      f(msgBody);
+    }
+  }
+
+  void _enqueueAsync(FutureOr<void> Function() task) {
+    _pendingAsyncCount++;
+    _decodeQueue = _decodeQueue
+        .then((_) async {
+          if (!_active) return;
+          await task();
+        })
+        .catchError((_) {})
+        .whenComplete(() {
+          _pendingAsyncCount--;
+        });
   }
 
   @pragma('vm:notify-debugger-on-exception')
   void _processingData(Uint8List data) {
-    try {
-      final subHeader = PackageHeaderRes.fromBytesData(data);
-      if (subHeader != null) {
-        if (_eventListeners.isNotEmpty) {
+    var offset = 0;
+    while (offset < data.length) {
+      if (!_active) return;
+      final subHeader = PackageHeaderRes.fromBytesData(
+        Uint8List.sublistView(data, offset),
+      );
+      if (subHeader == null ||
+          subHeader.totalSize < subHeader.headerSize ||
+          offset + subHeader.totalSize > data.length) {
+        break;
+      }
+      if (_eventListeners.isNotEmpty) {
+        try {
           final msgBody = jsonDecode(
             utf8.decode(
               Uint8List.sublistView(
                 data,
-                subHeader.headerSize,
-                subHeader.totalSize,
+                offset + subHeader.headerSize,
+                offset + subHeader.totalSize,
               ),
             ),
           );
-          for (final f in _eventListeners) {
-            f(msgBody);
-          }
-        }
-        if (subHeader.totalSize < data.length) {
-          _processingData(Uint8List.sublistView(data, subHeader.totalSize));
-        }
+          _dispatchMessage(msgBody);
+        } catch (_) {}
       }
+      offset += subHeader.totalSize;
+    }
+  }
+
+  @pragma('vm:notify-debugger-on-exception')
+  void _decodeSyncPacket(int protocolVer, int headerSize, Uint8List data) {
+    if (!_active) return;
+    final List<int> decompressedData;
+    try {
+      switch (protocolVer) {
+        case 0:
+        case 1:
+          _processingData(data);
+          return;
+        case 2:
+          decompressedData = _zlib.convert(
+            Uint8List.sublistView(data, headerSize),
+          );
+        case 3:
+          decompressedData = Request.brotli.convert(
+            Uint8List.sublistView(data, headerSize),
+          );
+        default:
+          return;
+      }
+      _processingData(
+        decompressedData is Uint8List
+            ? decompressedData
+            : Uint8List.fromList(decompressedData),
+      );
     } catch (_) {}
   }
 
@@ -291,37 +422,44 @@ class LiveMessageStream {
 
   @pragma('vm:notify-debugger-on-exception')
   void onData(dynamic data) {
-    final header = PackageHeaderRes.fromBytesData(data as Uint8List);
+    if (!_active || data is! Uint8List) return;
+    final header = PackageHeaderRes.fromBytesData(data);
     if (header != null) {
       //心跳包回复不用处理
       if (header.operationCode == 3) return;
       if (header.operationCode == 8) {
         _heartBeat();
       }
-      final List<int> decompressedData;
-      try {
-        switch (header.protocolVer) {
-          case 0:
-          case 1:
-            _processingData(data);
-            return;
-          case 2:
-            decompressedData = _zlib.convert(Uint8List.sublistView(data, 0x10));
-            break;
-          case 3:
-            decompressedData = Request.brotli.convert(
-              Uint8List.sublistView(data, 0x10),
-            );
-          //debugPrint('Body: ${utf8.decode()}');
-          default:
-            return;
-        }
-        _processingData(
-          decompressedData is Uint8List
-              ? decompressedData
-              : Uint8List.fromList(decompressedData),
+      final isLargeCompressed =
+          (header.protocolVer == 3 && data.length >= 2048) ||
+          (header.protocolVer == 2 && data.length >= 4096);
+      if (isLargeCompressed) {
+        if (header.headerSize >= data.length) return;
+        final payload = Uint8List.fromList(
+          Uint8List.sublistView(data, header.headerSize),
         );
-      } catch (_) {}
+        final protocolVer = header.protocolVer;
+        _enqueueAsync(() async {
+          final messages = await compute(
+            _decodeCompressedLivePacket,
+            (protocolVer: protocolVer, payload: payload),
+          );
+          if (!_active || _eventListeners.isEmpty || messages.isEmpty) return;
+          for (final msgBody in messages) {
+            if (!_active) return;
+            _dispatchMessage(msgBody);
+          }
+        });
+        return;
+      }
+      if (_pendingAsyncCount > 0) {
+        final copy = Uint8List.fromList(data);
+        final protocolVer = header.protocolVer;
+        final headerSize = header.headerSize;
+        _enqueueAsync(() => _decodeSyncPacket(protocolVer, headerSize, copy));
+        return;
+      }
+      _decodeSyncPacket(header.protocolVer, header.headerSize, data);
     }
   }
 

@@ -11,9 +11,12 @@ class AiConclusionResult {
 
   factory AiConclusionResult.fromJson(Map<String, dynamic> json) =>
       AiConclusionResult(
-        summary: json['summary'] as String?,
-        outline: (json['outline'] as List<dynamic>?)
-            ?.map((e) => Outline.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        summary: json['summary'] is String ? json['summary'] as String : null,
+        outline: json['outline'] is List
+            ? (json['outline'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(Outline.fromJson)
+                  .toList()
+            : null,
       );
 }

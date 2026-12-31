@@ -6,8 +6,11 @@ class DynMentionData {
   DynMentionData({this.groups});
 
   factory DynMentionData.fromJson(Map<String, dynamic> json) => DynMentionData(
-    groups: (json['groups'] as List<dynamic>?)
-        ?.map((e) => MentionGroup.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    groups: json['groups'] is List
+        ? (json['groups'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(MentionGroup.fromJson)
+              .toList()
+        : null,
   );
 }

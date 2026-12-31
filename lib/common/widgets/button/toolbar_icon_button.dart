@@ -17,21 +17,24 @@ class ToolbarIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    return SizedBox(
-      width: 36,
-      height: 36,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        icon: icon,
-        highlightColor: colorScheme.secondaryContainer,
-        color: selected
-            ? colorScheme.onSecondaryContainer
-            : colorScheme.outline,
-        style: ButtonStyle(
-          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-          backgroundColor: WidgetStatePropertyAll(
-            selected ? colorScheme.secondaryContainer : null,
+    return Semantics(
+      selected: selected,
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+          highlightColor: colorScheme.secondaryContainer,
+          color: selected
+              ? colorScheme.onSecondaryContainer
+              : colorScheme.outline,
+          style: ButtonStyle(
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            backgroundColor: WidgetStatePropertyAll(
+              selected ? colorScheme.secondaryContainer : null,
+            ),
           ),
         ),
       ),

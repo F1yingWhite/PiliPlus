@@ -10,7 +10,7 @@ import 'package:PiliPlus/models/dynamics/vote_model.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, Brightness;
+import 'package:flutter/foundation.dart' show Brightness;
 
 class ArticleContentModel {
   int? align;
@@ -26,21 +26,35 @@ class ArticleContentModel {
   Blockquote? blockquote;
 
   ArticleContentModel.fromJson(Map<String, dynamic> json) {
-    align = json['align'];
-    paraType = json['para_type'];
-    text = json['text'] == null ? null : Text.fromJson(json['text']);
-    format = json['format'] == null ? null : Format.fromJson(json['format']);
-    line = json['line'] == null ? null : Line.fromJson(json['line']);
-    pic = json['pic'] == null ? null : Pic.fromJson(json['pic']);
-    linkCard = json['link_card'] == null
-        ? null
-        : LinkCard.fromJson(json['link_card']);
-    code = json['code'] == null ? null : Code.fromJson(json['code']);
-    list = json['list'] == null ? null : L1st.fromJson(json['list']);
-    heading = json['heading'] == null ? null : Text.fromJson(json['heading']);
-    blockquote = json['blockquote'] == null
-        ? null
-        : Blockquote.fromJson(json['blockquote']);
+    align = safeToInt(json['align']);
+    paraType = safeToInt(json['para_type']);
+    text = json['text'] is Map<String, dynamic>
+        ? Text.fromJson(json['text'])
+        : null;
+    format = json['format'] is Map<String, dynamic>
+        ? Format.fromJson(json['format'])
+        : null;
+    line = json['line'] is Map<String, dynamic>
+        ? Line.fromJson(json['line'])
+        : null;
+    pic = json['pic'] is Map<String, dynamic>
+        ? Pic.fromJson(json['pic'])
+        : null;
+    linkCard = json['link_card'] is Map<String, dynamic>
+        ? LinkCard.fromJson(json['link_card'])
+        : null;
+    code = json['code'] is Map<String, dynamic>
+        ? Code.fromJson(json['code'])
+        : null;
+    list = json['list'] is Map<String, dynamic>
+        ? L1st.fromJson(json['list'])
+        : null;
+    heading = json['heading'] is Map<String, dynamic>
+        ? Text.fromJson(json['heading'])
+        : null;
+    blockquote = json['blockquote'] is Map<String, dynamic>
+        ? Blockquote.fromJson(json['blockquote'])
+        : null;
   }
 }
 
@@ -48,9 +62,12 @@ class Blockquote {
   List<ArticleContentModel>? children;
 
   Blockquote.fromJson(Map<String, dynamic> json) {
-    children = (json['children'] as List?)
-        ?.map((e) => ArticleContentModel.fromJson(e))
-        .toList();
+    children = json['children'] is List
+        ? (json['children'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ArticleContentModel.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -72,8 +89,13 @@ class Pic {
     if (json['size'] case num size) {
       this.size = size * 1024;
     }
-    pics = (json['pics'] as List?)?.map((item) => Pic.fromJson(item)).toList();
-    style = json['style'];
+    pics = json['pics'] is List
+        ? (json['pics'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Pic.fromJson)
+              .toList()
+        : null;
+    style = safeToInt(json['style']);
     liveUrl = json['live_url'];
     if (width != null && height != null) {
       isLongPic = (height! / width!) > common_style.Style.imgMaxRatio;
@@ -89,7 +111,9 @@ class Line {
   Pic? pic;
 
   Line.fromJson(Map<String, dynamic> json) {
-    pic = json['pic'] == null ? null : Pic.fromJson(json['pic']);
+    pic = json['pic'] is Map<String, dynamic>
+        ? Pic.fromJson(json['pic'])
+        : null;
   }
 }
 
@@ -100,7 +124,7 @@ class Format {
   int? align;
 
   Format.fromJson(Map<String, dynamic> json) {
-    align = json['align'];
+    align = safeToInt(json['align']);
   }
 }
 
@@ -111,9 +135,12 @@ class Text {
   List<Node>? nodes;
 
   Text.fromJson(Map<String, dynamic> json) {
-    nodes = (json['nodes'] as List?)
-        ?.map((item) => Node.fromJson(item))
-        .toList();
+    nodes = json['nodes'] is List
+        ? (json['nodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Node.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -126,13 +153,19 @@ class Node {
   String? type;
 
   Node.fromJson(Map<String, dynamic> json) {
-    nodeType = json['node_type'];
-    word = json['word'] == null ? null : Word.fromJson(json['word']);
-    link = json['link'] == null ? null : Link.fromJson(json['link']);
-    rich = json['rich'] == null ? null : Rich.fromJson(json['rich']);
-    formula = json['formula'] == null
-        ? null
-        : Formula.fromJson(json['formula']);
+    nodeType = safeToInt(json['node_type']);
+    word = json['word'] is Map<String, dynamic>
+        ? Word.fromJson(json['word'])
+        : null;
+    link = json['link'] is Map<String, dynamic>
+        ? Link.fromJson(json['link'])
+        : null;
+    rich = json['rich'] is Map<String, dynamic>
+        ? Rich.fromJson(json['rich'])
+        : null;
+    formula = json['formula'] is Map<String, dynamic>
+        ? Formula.fromJson(json['formula'])
+        : null;
     type = json['type'];
   }
 }
@@ -153,27 +186,25 @@ class Link {
   Link.fromJson(Map<String, dynamic> json) {
     showText = json['show_text'];
     link = json['link'];
-    style = json['style'] == null ? null : Style.fromJson(json['style']);
+    style = json['style'] is Map<String, dynamic>
+        ? Style.fromJson(json['style'])
+        : null;
   }
 
   double get effectiveFontSize => _fontLevel2Size(style?.fontLevel);
 }
 
+final _hexColorRegExp = RegExp(r'#([0-9a-fA-F]{6})\b');
+
 int? _parseColor(dynamic rawColor) {
   if (rawColor is! String) return null;
+  final match = _hexColorRegExp.firstMatch(rawColor);
+  if (match == null) return null;
   try {
-    if (rawColor.startsWith('#')) {
-      return ColourUtils.parse2Int(rawColor);
-    } else if (rawColor.startsWith('var')) {
-      // "var(--Re6, #E23D3D)"
-      return ColourUtils.parse2Int(
-        rawColor.substring(rawColor.length - 8, rawColor.length - 1),
-      );
-    }
+    return ColourUtils.parse2Int('#${match.group(1)}');
   } catch (_) {
-    if (kDebugMode) throw rawColor;
+    return null;
   }
-  return null;
 }
 
 class Word {
@@ -191,7 +222,9 @@ class Word {
     if (json['font_size'] case final num rawSize when rawSize != 0) {
       fontSize = rawSize.toDouble();
     }
-    style = json['style'] == null ? null : Style.fromJson(json['style']);
+    style = json['style'] is Map<String, dynamic>
+        ? Style.fromJson(json['style'])
+        : null;
     color = _parseColor(json['color']);
     darkColor = _parseColor(json['dark_color']);
     fontLevel = json['font_level'];
@@ -242,13 +275,17 @@ class Rich {
   Emoji? emoji;
 
   Rich.fromJson(Map<String, dynamic> json) {
-    style = json['style'] == null ? null : Style.fromJson(json['style']);
+    style = json['style'] is Map<String, dynamic>
+        ? Style.fromJson(json['style'])
+        : null;
     jumpUrl = json['jump_url'];
     origText = json['orig_text'];
     text = json['text'];
     type = json['type'];
     rid = json['rid'];
-    emoji = json['emoji'] == null ? null : Emoji.fromJson(json['emoji']);
+    emoji = json['emoji'] is Map<String, dynamic>
+        ? Emoji.fromJson(json['emoji'])
+        : null;
   }
 }
 
@@ -296,34 +333,48 @@ class Card {
   Card.fromJson(Map<String, dynamic> json) {
     oid = json['oid'];
     type = json['type'];
-    ugc = json['ugc'] == null ? null : Ugc.fromJson(json['ugc']);
-    itemNull = json['item_null'] == null
-        ? null
-        : ItemNull.fromJson(json['item_null']);
-    common = json['common'] == null ? null : Common.fromJson(json['common']);
-    live = json['live'] == null ? null : Live.fromJson(json['live']);
-    opus = json['opus'] == null ? null : Opus.fromJson(json['opus']);
-    vote = json['vote'] == null ? null : SimpleVoteInfo.fromJson(json['vote']);
-    music = json['music'] == null ? null : Music.fromJson(json['music']);
-    goods = json['goods'] == null ? null : Goods.fromJson(json['goods']);
-    eva3Video = json['eva3_video'] == null
-        ? null
-        : Eva3Video.fromJson(json['eva3_video']);
-    eva3Opus = json['eva3_opus'] == null
-        ? null
-        : Eva3Opus.fromJson(json['eva3_opus']);
-    eva3User = json['eva3_user'] == null
-        ? null
-        : Eva3User.fromJson(json['eva3_user']);
-    eva3Toy = json['eva3_toy'] == null
-        ? null
-        : Eva3Toy.fromJson(json['eva3_toy']);
-    eva3Vote = json['eva3_vote'] == null
-        ? null
-        : Eva3Vote.fromJson(json['eva3_vote']);
-    eva3Comment = json['eva3_comment'] == null
-        ? null
-        : Eva3Comment.fromJson(json['eva3_comment']);
+    ugc = json['ugc'] is Map<String, dynamic>
+        ? Ugc.fromJson(json['ugc'])
+        : null;
+    itemNull = json['item_null'] is Map<String, dynamic>
+        ? ItemNull.fromJson(json['item_null'])
+        : null;
+    common = json['common'] is Map<String, dynamic>
+        ? Common.fromJson(json['common'])
+        : null;
+    live = json['live'] is Map<String, dynamic>
+        ? Live.fromJson(json['live'])
+        : null;
+    opus = json['opus'] is Map<String, dynamic>
+        ? Opus.fromJson(json['opus'])
+        : null;
+    vote = json['vote'] is Map<String, dynamic>
+        ? SimpleVoteInfo.fromJson(json['vote'])
+        : null;
+    music = json['music'] is Map<String, dynamic>
+        ? Music.fromJson(json['music'])
+        : null;
+    goods = json['goods'] is Map<String, dynamic>
+        ? Goods.fromJson(json['goods'])
+        : null;
+    eva3Video = json['eva3_video'] is Map<String, dynamic>
+        ? Eva3Video.fromJson(json['eva3_video'])
+        : null;
+    eva3Opus = json['eva3_opus'] is Map<String, dynamic>
+        ? Eva3Opus.fromJson(json['eva3_opus'])
+        : null;
+    eva3User = json['eva3_user'] is Map<String, dynamic>
+        ? Eva3User.fromJson(json['eva3_user'])
+        : null;
+    eva3Toy = json['eva3_toy'] is Map<String, dynamic>
+        ? Eva3Toy.fromJson(json['eva3_toy'])
+        : null;
+    eva3Vote = json['eva3_vote'] is Map<String, dynamic>
+        ? Eva3Vote.fromJson(json['eva3_vote'])
+        : null;
+    eva3Comment = json['eva3_comment'] is Map<String, dynamic>
+        ? Eva3Comment.fromJson(json['eva3_comment'])
+        : null;
   }
 }
 
@@ -337,9 +388,12 @@ class Goods {
     headIcon = json['head_icon'];
     headText = json['head_text'];
     jumpUrl = json['jump_url'];
-    items = (json['items'] as List?)
-        ?.map((item) => GoodsItem.fromJson(item))
-        .toList();
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(GoodsItem.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -388,12 +442,18 @@ class Opus {
   int? statView;
 
   Opus.fromJson(Map<String, dynamic> json) {
-    authorMid = safeToInt(json['author']?['mid']);
-    authorName = json['author']?['name'];
+    final author = json['author'];
+    if (author is Map<String, dynamic>) {
+      authorMid = safeToInt(author['mid']);
+      authorName = author['name'];
+    }
     cover = json['cover'];
     jumpUrl = json['jump_url'];
     title = json['title'];
-    statView = safeToInt(json['stat']?['view']);
+    final stat = json['stat'];
+    if (stat is Map<String, dynamic>) {
+      statView = safeToInt(stat['view']);
+    }
   }
 }
 
@@ -417,7 +477,10 @@ class Live {
     id = safeToInt(json['id']);
     liveState = safeToInt(json['live_state']);
     reserveType = safeToInt(json['reserve_type']);
-    badgeText = json['badge']?['text'];
+    final badge = json['badge'];
+    if (badge is Map<String, dynamic>) {
+      badgeText = badge['text'];
+    }
   }
 }
 
@@ -482,7 +545,9 @@ class LinkCard {
   Card? card;
 
   LinkCard.fromJson(Map<String, dynamic> json) {
-    card = json['card'] == null ? null : Card.fromJson(json['card']);
+    card = json['card'] is Map<String, dynamic>
+        ? Card.fromJson(json['card'])
+        : null;
   }
 }
 
@@ -492,11 +557,19 @@ class L1st {
   int? style;
 
   L1st.fromJson(Map<String, dynamic> json) {
-    items = (json['items'] as List?)?.map((e) => Item.fromJson(e)).toList();
-    children = (json['children'] as List?)
-        ?.map((e) => Child.fromJson(e))
-        .toList();
-    style = json['style'];
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Item.fromJson)
+              .toList()
+        : null;
+    children = json['children'] is List
+        ? (json['children'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Child.fromJson)
+              .toList()
+        : null;
+    style = safeToInt(json['style']);
   }
 }
 
@@ -504,9 +577,12 @@ class Child {
   List<ArticleContentModel>? children;
 
   Child.fromJson(Map<String, dynamic> json) {
-    children = (json['children'] as List?)
-        ?.map((e) => ArticleContentModel.fromJson(e))
-        .toList();
+    children = json['children'] is List
+        ? (json['children'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ArticleContentModel.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -516,9 +592,14 @@ class Item {
   List<Node>? nodes;
 
   Item.fromJson(Map<String, dynamic> json) {
-    level = json['level'];
-    order = json['order'];
-    nodes = (json['nodes'] as List?)?.map((e) => Node.fromJson(e)).toList();
+    level = safeToInt(json['level']);
+    order = safeToInt(json['order']);
+    nodes = json['nodes'] is List
+        ? (json['nodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Node.fromJson)
+              .toList()
+        : null;
   }
 }
 

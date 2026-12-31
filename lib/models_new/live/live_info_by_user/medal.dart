@@ -14,15 +14,15 @@ class Medal {
   });
 
   factory Medal.fromJson(Map<String, dynamic> json) => Medal(
-    currShow: json['curr_show'] == null
-        ? null
-        : UinfoMedal.fromJson(json['curr_show'] as Map<String, dynamic>),
-    currWearedV2: json['curr_weared_v2'] == null
-        ? null
-        : UinfoMedal.fromJson(json['curr_weared_v2'] as Map<String, dynamic>),
-    lookupV2: json['lookup_v2'] == null
-        ? null
-        : UinfoMedal.fromJson(json['lookup_v2'] as Map<String, dynamic>),
-    hasMedal: json['up_medal'] != null,
+    currShow: json['curr_show'] is Map<String, dynamic>
+        ? UinfoMedal.fromJson(json['curr_show'] as Map<String, dynamic>)
+        : null,
+    currWearedV2: json['curr_weared_v2'] is Map<String, dynamic>
+        ? UinfoMedal.fromJson(json['curr_weared_v2'] as Map<String, dynamic>)
+        : null,
+    lookupV2: json['lookup_v2'] is Map<String, dynamic>
+        ? UinfoMedal.fromJson(json['lookup_v2'] as Map<String, dynamic>)
+        : null,
+    hasMedal: json['up_medal'] is Map<String, dynamic>,
   );
 }

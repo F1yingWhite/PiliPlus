@@ -29,14 +29,16 @@ class ActionRowLineItem extends StatelessWidget {
           feedBack(),
           onTap?.call(),
         },
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
           padding: const EdgeInsets.fromLTRB(13, 5.5, 13, 4.5),
           decoration: BoxDecoration(
             borderRadius: const BorderRadius.all(Radius.circular(30)),
             border: Border.all(
               color: selectStatus
                   ? Colors.transparent
-                  : colorScheme.secondaryContainer,
+                  : colorScheme.outlineVariant,
             ),
           ),
           child: Row(

@@ -4,8 +4,13 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
   Timer? _liveTraceTimer;
   LiveTraceReq? _liveTraceReq;
   LiveTraceResp? _liveTraceResp;
-  int get _liveTraceInterval =>
-      _liveTraceResp?.interval ?? LiveTraceResp.kInterval;
+  int _traceGen = 0;
+  int get _liveTraceInterval {
+    final interval = _liveTraceResp?.interval;
+    return (interval != null && interval > 0)
+        ? interval
+        : LiveTraceResp.kInterval;
+  }
 
   Future<void> _initLiveTraceIfNeeded() async {
     if (isClosed || !isLoaded.value || !heartbeat.isLogin) return;
@@ -50,6 +55,7 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
     if (_liveTraceReq == null || isClosed || _liveTraceTimer != null) {
       return;
     }
+    _traceGen++;
     _liveTraceReq!.seqId = 0; // reset
     _onLiveTrace();
     _liveTraceTimer = Timer.periodic(
@@ -59,11 +65,13 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
   }
 
   void _stopLiveTraceTimer() {
+    _traceGen++;
     _liveTraceTimer?.cancel();
     _liveTraceTimer = null;
   }
 
   Future<void> _onLiveTrace([_]) async {
+    final gen = _traceGen;
     if (kDebugMode) logger.i('liveTraceReq: $_liveTraceReq');
     final res = _liveTraceReq!.seqId == 0
         ? await LiveHttp.liveTraceE(
@@ -75,12 +83,14 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
             traceResp: _liveTraceResp!,
             heartbeat: heartbeat,
           );
-    if (isClosed) return;
+    if (isClosed || gen != _traceGen) return;
     if (res case Success(:final response)) {
       if (kDebugMode) logger.i('liveTraceResp: $response');
       // update interval
       final newInterval = response.interval;
-      if (_liveTraceInterval != newInterval) {
+      if (_liveTraceTimer != null &&
+          newInterval > 0 &&
+          _liveTraceInterval != newInterval) {
         _liveTraceTimer?.cancel();
         _liveTraceTimer = Timer.periodic(
           Duration(seconds: newInterval),

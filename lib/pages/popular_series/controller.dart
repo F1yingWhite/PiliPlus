@@ -12,7 +12,7 @@ import 'package:get/get.dart';
 class PopularSeriesController
     extends CommonListController<PopularSeriesOneData, HotVideoItemModel>
     with CommonReloadMixin {
-  late int number;
+  int number = 0;
 
   final config = Rxn<PopularSeriesConfig>();
   String? reminder;
@@ -26,14 +26,18 @@ class PopularSeriesController
 
   Future<void> _getSeriesList() async {
     final res = await VideoHttp.popularSeriesList();
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (response != null && response.isNotEmpty) {
-        number = response.first.number!;
-        seriesList = response;
-        queryData();
-      } else {
-        loadingState.value = const Success(null);
+        final firstNumber = response.first.number;
+        if (firstNumber != null) {
+          number = firstNumber;
+          seriesList = response;
+          queryData();
+          return;
+        }
       }
+      loadingState.value = const Success(null);
     } else {
       loadingState.value = res as Error;
     }

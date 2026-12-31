@@ -116,6 +116,7 @@ class _NoteListPageState extends State<NoteListPage>
       child: CustomScrollView(
         key: _key,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverPadding(
             padding: const .only(bottom: 100),
@@ -185,8 +186,9 @@ class _NoteListPageState extends State<NoteListPage>
             color: theme.colorScheme.outline.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _controller.onLoadMore();
               }
               return _itemWidget(response[index]);
@@ -205,24 +207,31 @@ class _NoteListPageState extends State<NoteListPage>
   }
 
   Widget _itemWidget(VideoNoteItemModel item) {
+    final cvid = item.cvid;
+    final author = item.author;
+    final mid = author?.mid;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: () => ArticlePage.toArticlePage(
-          id: item.cvid!.toString(),
-          type: .read,
-        ),
+        onTap: cvid == null
+            ? null
+            : () => ArticlePage.toArticlePage(
+                id: cvid.toString(),
+                type: .read,
+              ),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
-                onTap: () => Get.toNamed('/member?mid=${item.author!.mid}'),
+                onTap: mid == null
+                    ? null
+                    : () => Get.toNamed('/member?mid=$mid'),
                 child: NetworkImgLayer(
                   height: 34,
                   width: 34,
-                  src: item.author!.face,
+                  src: author?.face,
                   type: ImageType.avatar,
                 ),
               ),
@@ -233,28 +242,34 @@ class _NoteListPageState extends State<NoteListPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     GestureDetector(
-                      onTap: () =>
-                          Get.toNamed('/member?mid=${item.author!.mid}'),
+                      onTap: mid == null
+                          ? null
+                          : () => Get.toNamed('/member?mid=$mid'),
                       child: Row(
                         children: [
-                          Text(
-                            item.author!.name!,
-                            style: TextStyle(
-                              color:
-                                  item.author?.vipInfo?.status != null &&
-                                      item.author!.vipInfo!.status > 0 &&
-                                      item.author!.vipInfo!.type == 2
-                                  ? theme.colorScheme.vipColor
-                                  : theme.colorScheme.outline,
-                              fontSize: 13,
+                          Flexible(
+                            child: Text(
+                              author?.name ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color:
+                                    (author?.vipInfo?.status ?? 0) > 0 &&
+                                        author?.vipInfo?.type == 2
+                                    ? theme.colorScheme.vipColor
+                                    : theme.colorScheme.outline,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          BiliUtils.levelPicture(
-                            item.author!.level!,
-                            isSeniorMember: item.author!.isSeniorMember == 1,
-                            height: 11,
-                          ),
+                          if (author?.level case final level?) ...[
+                            const SizedBox(width: 6),
+                            BiliUtils.levelPicture(
+                              level,
+                              isSeniorMember: author?.isSeniorMember == 1,
+                              height: 11,
+                            ),
+                          ],
                         ],
                       ),
                     ),

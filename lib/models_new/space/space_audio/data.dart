@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_audio/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceAudioData {
   int? totalSize;
@@ -10,9 +11,12 @@ class SpaceAudioData {
   });
 
   factory SpaceAudioData.fromJson(Map<String, dynamic> json) => SpaceAudioData(
-    totalSize: json['totalSize'] as int?,
-    items: (json['data'] as List<dynamic>?)
-        ?.map((e) => SpaceAudioItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    totalSize: safeToInt(json['totalSize']),
+    items: json['data'] is List
+        ? (json['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceAudioItem.fromJson)
+              .toList()
+        : null,
   );
 }

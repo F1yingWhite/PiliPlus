@@ -8,7 +8,11 @@ class DynamicCardSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final color = theme.colorScheme.onInverseSurface;
+    final color = Skeleton.blockColor(theme.colorScheme);
+    final barDecoration = BoxDecoration(
+      color: color,
+      borderRadius: const BorderRadius.all(Radius.circular(4)),
+    );
     final buttonStyle = TextButton.styleFrom(
       tapTargetSize: .padded,
       padding: const .symmetric(horizontal: 15),
@@ -43,43 +47,47 @@ class DynamicCardSkeleton extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      color: color,
+                      decoration: barDecoration,
                       width: 100,
                       height: 13,
                       margin: const EdgeInsets.only(bottom: 5),
                     ),
-                    Container(color: color, width: 50, height: 11),
+                    Container(
+                      decoration: barDecoration,
+                      width: 50,
+                      height: 11,
+                    ),
                   ],
                 ),
               ],
             ),
             const SizedBox(height: 10),
             Container(
-              color: color,
+              decoration: barDecoration,
               width: double.infinity,
               height: 13,
               margin: const EdgeInsets.only(bottom: 7),
             ),
             Container(
-              color: color,
+              decoration: barDecoration,
               width: double.infinity,
               height: 13,
               margin: const EdgeInsets.only(bottom: 7),
             ),
             Container(
-              color: color,
+              decoration: barDecoration,
               width: 300,
               height: 13,
               margin: const EdgeInsets.only(bottom: 7),
             ),
             Container(
-              color: color,
+              decoration: barDecoration,
               width: 250,
               height: 13,
               margin: const EdgeInsets.only(bottom: 7),
             ),
             Container(
-              color: color,
+              decoration: barDecoration,
               width: 100,
               height: 13,
               margin: const EdgeInsets.only(bottom: 7),

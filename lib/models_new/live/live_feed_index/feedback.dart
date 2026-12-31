@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Feedback {
   Feedback({
     this.title,
@@ -13,12 +15,15 @@ class Feedback {
 
   factory Feedback.fromJson(Map<String, dynamic> json) {
     return Feedback(
-      title: json['title'],
-      subtitle: json['subtitle'],
-      type: json['type'],
-      reasons: (json['reasons'] as List?)
-          ?.map((x) => Reason.fromJson(x))
-          .toList(),
+      title: json['title'] is String ? json['title'] as String : null,
+      subtitle: json['subtitle'] is String ? json['subtitle'] as String : null,
+      type: json['type'] is String ? json['type'] as String : null,
+      reasons: json['reasons'] is List
+          ? (json['reasons'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(Reason.fromJson)
+                .toList()
+          : null,
     );
   }
 }
@@ -38,10 +43,10 @@ class Reason {
 
   factory Reason.fromJson(Map<String, dynamic> json) {
     return Reason(
-      id: json['id'],
-      name: json['name'],
-      idType: json['id_type'],
-      reasonId: json['reason_id'],
+      id: safeToInt(json['id']),
+      name: json['name'] is String ? json['name'] as String : null,
+      idType: json['id_type'] is String ? json['id_type'] as String : null,
+      reasonId: safeToInt(json['reason_id']),
     );
   }
 }

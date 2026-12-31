@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/extension/map_ext.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:hive_ce/hive.dart';
 
 part 'info.g.dart';
@@ -85,32 +86,34 @@ class UserInfoData {
 
   UserInfoData.fromJson(Map<String, dynamic> json) {
     isLogin = json['isLogin'] ?? false;
-    emailVerified = json['email_verified'];
+    emailVerified = safeToInt(json['email_verified']);
     face = json['face'];
-    levelInfo = json['level_info'] != null
+    levelInfo = json['level_info'] is Map<String, dynamic>
         ? LevelInfo.fromJson(json['level_info'])
         : null;
-    mid = json['mid'];
-    mobileVerified = json['mobile_verified'];
-    money = json['money'] is int ? json['money'].toDouble() : json['money'];
-    moral = json['moral'];
-    official = json['official'];
-    officialVerify = json['officialVerify'];
-    pendant = json['pendant'];
-    scores = json['scores'];
+    mid = safeToInt(json['mid']);
+    mobileVerified = safeToInt(json['mobile_verified']);
+    money = json['money'] is num ? (json['money'] as num).toDouble() : null;
+    moral = safeToInt(json['moral']);
+    official = json['official'] is Map ? json['official'] : null;
+    officialVerify = json['officialVerify'] is Map
+        ? json['officialVerify']
+        : null;
+    pendant = json['pendant'] is Map ? json['pendant'] : null;
+    scores = safeToInt(json['scores']);
     uname = json['uname'];
-    vipDueDate = json['vipDueDate'];
-    vipStatus = json['vipStatus'];
-    vipType = json['vipType'];
-    vipPayType = json['vip_pay_type'];
-    vipThemeType = json['vip_theme_type'];
-    vipLabel = json['vip_label'];
-    vipAvatarSub = json['vip_avatar_subscript'];
+    vipDueDate = safeToInt(json['vipDueDate']);
+    vipStatus = safeToInt(json['vipStatus']);
+    vipType = safeToInt(json['vipType']);
+    vipPayType = safeToInt(json['vip_pay_type']);
+    vipThemeType = safeToInt(json['vip_theme_type']);
+    vipLabel = json['vip_label'] is Map ? json['vip_label'] : null;
+    vipAvatarSub = safeToInt(json['vip_avatar_subscript']);
     vipNicknameColor = json['vip_nickname_color'];
-    wallet = json['wallet'];
+    wallet = json['wallet'] is Map ? json['wallet'] : null;
     hasShop = json['has_shop'];
     shopUrl = json['shop_url'];
-    isSeniorMember = json['is_senior_member'];
+    isSeniorMember = safeToInt(json['is_senior_member']);
   }
 
   @override
@@ -150,12 +153,10 @@ class LevelInfo {
   int? nextExp;
 
   LevelInfo.fromJson(Map<String, dynamic> json) {
-    currentLevel = json['current_level'];
-    currentMin = json['current_min'];
-    currentExp = json['current_exp'];
-    nextExp = json['current_level'] == 6
-        ? json['current_exp']
-        : json['next_exp'];
+    currentLevel = safeToInt(json['current_level']);
+    currentMin = safeToInt(json['current_min']);
+    currentExp = safeToInt(json['current_exp']);
+    nextExp = currentLevel == 6 ? currentExp : safeToInt(json['next_exp']);
   }
 
   @override

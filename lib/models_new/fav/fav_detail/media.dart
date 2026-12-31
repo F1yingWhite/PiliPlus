@@ -3,6 +3,7 @@ import 'package:PiliPlus/models_new/fav/fav_detail/cnt_info.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/ogv.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/ugc.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class FavDetailItemModel with MultiSelectData {
   int? id;
@@ -37,24 +38,28 @@ class FavDetailItemModel with MultiSelectData {
 
   factory FavDetailItemModel.fromJson(Map<String, dynamic> json) =>
       FavDetailItemModel(
-        id: json['id'] as int?,
-        type: json['type'] as int?,
-        title: json['title'] as String?,
-        cover: json['cover'] as String?,
-        intro: json['intro'] as String?,
-        duration: json['duration'] as int?,
-        upper: json['upper'] == null
-            ? null
-            : Owner.fromJson(json['upper'] as Map<String, dynamic>),
-        attr: json['attr'] as int?,
-        cntInfo: json['cnt_info'] == null
-            ? null
-            : CntInfo.fromJson(json['cnt_info'] as Map<String, dynamic>),
-        favTime: json['fav_time'] as int?,
-        bvid: json['bvid'] ?? json['bv_id'],
-        ogv: json['ogv'] == null ? null : Ogv.fromJson(json['ogv']),
-        ugc: json['ugc'] == null
-            ? null
-            : Ugc.fromJson(json['ugc'] as Map<String, dynamic>),
+        id: safeToInt(json['id']),
+        type: safeToInt(json['type']),
+        title: json['title'] is String ? json['title'] as String : null,
+        cover: json['cover'] is String ? json['cover'] as String : null,
+        intro: json['intro'] is String ? json['intro'] as String : null,
+        duration: safeToInt(json['duration']),
+        upper: json['upper'] is Map<String, dynamic>
+            ? Owner.fromJson(json['upper'] as Map<String, dynamic>)
+            : null,
+        attr: safeToInt(json['attr']),
+        cntInfo: json['cnt_info'] is Map<String, dynamic>
+            ? CntInfo.fromJson(json['cnt_info'] as Map<String, dynamic>)
+            : null,
+        favTime: safeToInt(json['fav_time']),
+        bvid: json['bvid'] is String
+            ? json['bvid'] as String
+            : (json['bv_id'] is String ? json['bv_id'] as String : null),
+        ogv: json['ogv'] is Map<String, dynamic>
+            ? Ogv.fromJson(json['ogv'] as Map<String, dynamic>)
+            : null,
+        ugc: json['ugc'] is Map<String, dynamic>
+            ? Ugc.fromJson(json['ugc'] as Map<String, dynamic>)
+            : null,
       );
 }

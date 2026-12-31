@@ -1,4 +1,3 @@
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<bool> showConfirmDialog({
@@ -15,7 +14,7 @@ Future<bool> showConfirmDialog({
           content: content,
           actions: [
             TextButton(
-              onPressed: Get.back,
+              onPressed: () => Navigator.of(context).pop(),
               child: Text(
                 '取消',
                 style: TextStyle(color: ColorScheme.of(context).outline),
@@ -23,7 +22,7 @@ Future<bool> showConfirmDialog({
             ),
             TextButton(
               onPressed: () {
-                Get.back(result: true);
+                Navigator.of(context).pop(true);
                 onConfirm?.call();
               },
               child: const Text('确认'),
@@ -39,18 +38,21 @@ Widget _statusItem({
   required String text,
   required VoidCallback onTap,
 }) {
-  return ListTile(
-    dense: true,
-    enabled: enabled,
-    title: Padding(
-      padding: const EdgeInsets.only(left: 10),
-      child: Text(
-        '标记为 $text',
-        style: const TextStyle(fontSize: 14),
+  return Semantics(
+    selected: !enabled,
+    child: ListTile(
+      dense: true,
+      enabled: enabled,
+      title: Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Text(
+          '标记为 $text',
+          style: const TextStyle(fontSize: 14),
+        ),
       ),
+      trailing: !enabled ? const Icon(size: 22, Icons.check) : null,
+      onTap: onTap,
     ),
-    trailing: !enabled ? const Icon(size: 22, Icons.check) : null,
-    onTap: onTap,
   );
 }
 
@@ -75,7 +77,7 @@ void showPgcFollowDialog({
             enabled: followStatus != item.followStatus,
             text: item.title,
             onTap: () {
-              Get.back();
+              Navigator.of(context).pop();
               onUpdateStatus(item.followStatus);
             },
           ),
@@ -86,11 +88,14 @@ void showPgcFollowDialog({
             padding: const EdgeInsets.only(left: 10),
             child: Text(
               '取消$type',
-              style: const TextStyle(fontSize: 14),
+              style: TextStyle(
+                fontSize: 14,
+                color: ColorScheme.of(context).error,
+              ),
             ),
           ),
           onTap: () {
-            Get.back();
+            Navigator.of(context).pop();
             onUpdateStatus(-1);
           },
         ),

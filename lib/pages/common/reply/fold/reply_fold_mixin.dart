@@ -17,21 +17,27 @@ mixin BaseReplyFoldMixin<R> on ReplyController<R> {
   }
 
   Future<void> loadFoldList({bool toast = true}) async {
-    if (isLoading) return;
+    final card = foldCard;
+    if (isLoading || card == null) return;
     isLoading = true;
     try {
       final res = await ReplyGrpc.foldList(
         oid: oid,
         type: replyType,
-        pagination: foldCard!.foldPagination,
+        pagination: card.foldPagination,
       );
       if (isClosed) return;
       if (res case Success(:final response)) {
         foldCard = null;
         count.value += response.replies.length;
-        loadingState
-          ..value.data!.addAll(response.replies)
-          ..refresh();
+        if (loadingState.value case Success(response: final list)) {
+          if (list != null) {
+            list.addAll(response.replies);
+            loadingState.refresh();
+          } else {
+            loadingState.value = Success(response.replies);
+          }
+        }
         if (toast && response.hasTitle()) {
           SmartDialog.showToast(response.title);
         }
@@ -48,6 +54,7 @@ mixin BaseReplyFoldMixin<R> on ReplyController<R> {
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     foldCard = null;
     return super.onRefresh();
   }

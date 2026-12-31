@@ -23,13 +23,14 @@ class MemberBangumiCtr
   @override
   void onInit() {
     super.onInit();
-    SpaceData? response = _ctr.loadingState.value.data;
-    if (response != null) {
+    SpaceData? response = _ctr.loadingState.value.dataOrNull;
+    final res = response?.season;
+    final items = res?.item;
+    if (res != null && items != null) {
       page = 2;
-      final res = response.season!;
-      loadingState.value = Success(res.item);
-      count = res.count!;
-      isEnd = res.item!.length >= count!;
+      loadingState.value = Success(items);
+      count = res.count;
+      isEnd = count != null && items.length >= count!;
     } else {
       queryData();
     }
@@ -37,6 +38,7 @@ class MemberBangumiCtr
 
   @override
   List<SpaceArchiveItem>? getDataList(SpaceArchiveData response) {
+    count = response.count;
     return response.item;
   }
 

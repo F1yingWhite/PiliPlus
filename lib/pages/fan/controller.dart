@@ -42,10 +42,17 @@ class FansController extends FollowTypeController {
       act: 7,
       reSrc: 11,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        if (index >= 0 && index < list.length && list[index].mid == mid) {
+          list.removeAt(index);
+        } else {
+          list.removeWhere((item) => item.mid == mid);
+        }
+        loadingState.refresh();
+      }
       SmartDialog.showToast('移除成功');
     } else {
       res.toast();

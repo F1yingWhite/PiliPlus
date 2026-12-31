@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
 
 class ReservationCardItem {
@@ -21,21 +22,27 @@ class ReservationCardItem {
     this.lotteryPrizeInfo,
   });
 
-  factory ReservationCardItem.fromJson(Map<String, dynamic> json) =>
-      ReservationCardItem(
-        sid: json['sid'] as int?,
-        name: json['name'] as String?,
-        total: json['total'] ?? 0,
-        isFollow: json['is_follow'] == 1,
-        livePlanStartTime: json['live_plan_start_time'] as int?,
-        descText1: nonNullOrEmptyString(json['desc_text_1']?['text']),
-        dynamicId: json['dynamic_id'] as String?,
-        lotteryPrizeInfo: json['lottery_prize_info'] == null
-            ? null
-            : LotteryPrizeInfo.fromJson(
-                json['lottery_prize_info'] as Map<String, dynamic>,
-              ),
-      );
+  factory ReservationCardItem.fromJson(Map<String, dynamic> json) {
+    final descText1Map = json['desc_text_1'];
+    return ReservationCardItem(
+      sid: safeToInt(json['sid']),
+      name: json['name'] is String ? json['name'] as String : null,
+      total: safeToInt(json['total']) ?? 0,
+      isFollow: safeToInt(json['is_follow']) == 1,
+      livePlanStartTime: safeToInt(json['live_plan_start_time']),
+      descText1: descText1Map is Map && descText1Map['text'] is String
+          ? nonNullOrEmptyString(descText1Map['text'] as String)
+          : null,
+      dynamicId: json['dynamic_id'] is String
+          ? json['dynamic_id'] as String
+          : null,
+      lotteryPrizeInfo: json['lottery_prize_info'] is Map<String, dynamic>
+          ? LotteryPrizeInfo.fromJson(
+              json['lottery_prize_info'] as Map<String, dynamic>,
+            )
+          : null,
+    );
+  }
 }
 
 class LotteryPrizeInfo {
@@ -46,8 +53,8 @@ class LotteryPrizeInfo {
 
   factory LotteryPrizeInfo.fromJson(Map<String, dynamic> json) {
     return LotteryPrizeInfo(
-      text: json['text'] as String?,
-      jumpUrl: json['jump_url'] as String?,
+      text: json['text'] is String ? json['text'] as String : null,
+      jumpUrl: json['jump_url'] is String ? json['jump_url'] as String : null,
     );
   }
 }

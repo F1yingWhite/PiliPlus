@@ -42,6 +42,7 @@ class _LiveSearchChildPageState extends State<LiveSearchChildPage>
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: padding,
@@ -96,8 +97,9 @@ class _LiveSearchChildPageState extends State<LiveSearchChildPage>
                   return switch (widget.searchType) {
                     LiveSearchType.room => SliverGrid.builder(
                       gridDelegate: roomDelegate,
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) {
-                        if (index == response.length - 1) {
+                        if (index >= response.length - 4) {
                           _controller.onLoadMore();
                         }
                         return LiveCardVSearch(
@@ -108,8 +110,9 @@ class _LiveSearchChildPageState extends State<LiveSearchChildPage>
                     ),
                     LiveSearchType.user => SliverGrid.builder(
                       gridDelegate: userDelegate,
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) {
-                        if (index == response.length - 1) {
+                        if (index >= response.length - 4) {
                           _controller.onLoadMore();
                         }
                         return LiveSearchUserItem(

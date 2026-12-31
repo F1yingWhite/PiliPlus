@@ -52,6 +52,7 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
                     ),
                   );
                   return CustomScrollView(
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: [
                       dividerL,
                       SliverList.separated(

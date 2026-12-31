@@ -37,9 +37,9 @@ class _LaterPageState extends State<LaterPage>
     );
   }
 
-  final _sortKey = GlobalKey();
+  final ValueNotifier<int> _tabIndex = ValueNotifier<int>(0);
   void listener() {
-    (_sortKey.currentContext as Element?)?.markNeedsBuild();
+    _tabIndex.value = _tabController.index;
   }
 
   @override
@@ -56,6 +56,7 @@ class _LaterPageState extends State<LaterPage>
     _tabController
       ..removeListener(listener)
       ..dispose();
+    _tabIndex.dispose();
     Get.delete<LaterBaseController>();
     super.dispose();
   }
@@ -77,32 +78,40 @@ class _LaterPageState extends State<LaterPage>
             fab: ViewSafeArea.fab(
               minRight: kFloatingActionButtonMargin,
               minBottom: kFloatingActionButtonMargin,
-              child: Obx(
-                () => currCtr().loadingState.value.isSuccess
-                    ? _baseCtr.playAllBtn(currCtr().toViewPlayAll)
-                    : const SizedBox.shrink(),
+              child: ValueListenableBuilder<int>(
+                valueListenable: _tabIndex,
+                builder: (context, tabIdx, _) {
+                  final ctr = currCtr(tabIdx);
+                  return Obx(
+                    () => ctr.loadingState.value.isSuccess
+                        ? _baseCtr.playAllBtn(ctr.toViewPlayAll)
+                        : const SizedBox.shrink(),
+                  );
+                },
               ),
             ),
             body: ViewSafeArea.horizontal(
               child: Column(
                 children: [
-                  TabBar(
-                    // isScrollable: true,
-                    // tabAlignment: TabAlignment.start,
-                    controller: _tabController,
-                    tabs: LaterViewType.values.map((item) {
-                      final count = _baseCtr.counts[item.index];
-                      return Tab(
-                        text: '${item.title}${count != -1 ? '($count)' : ''}',
-                      );
-                    }).toList(),
-                    onTap: (_) {
-                      if (!_tabController.indexIsChanging) {
-                        currCtr().scrollController.animToTop();
-                      } else if (enableMultiSelect) {
-                        currCtr(_tabController.previousIndex).handleSelect();
-                      }
-                    },
+                  Obx(
+                    () => TabBar(
+                      // isScrollable: true,
+                      // tabAlignment: TabAlignment.start,
+                      controller: _tabController,
+                      tabs: LaterViewType.values.map((item) {
+                        final count = _baseCtr.counts[item.index];
+                        return Tab(
+                          text: '${item.title}${count != -1 ? '($count)' : ''}',
+                        );
+                      }).toList(),
+                      onTap: (_) {
+                        if (!_tabController.indexIsChanging) {
+                          currCtr().scrollController.animToTop();
+                        } else if (enableMultiSelect) {
+                          currCtr(_tabController.previousIndex).handleSelect();
+                        }
+                      },
+                    ),
                   ),
                   Expanded(
                     child: TabBarView(
@@ -184,53 +193,56 @@ class _LaterPageState extends State<LaterPage>
             },
             icon: const Icon(Icons.search),
           ),
-          Builder(
-            key: _sortKey,
-            builder: (context) {
-              final value = currCtr().asc.value;
-              return PopupMenuButton(
-                initialValue: value,
-                tooltip: '排序',
-                onSelected: (value) => currCtr()
-                  ..asc.value = value
-                  ..onReload(),
-                borderRadius: const .all(.circular(20)),
-                child: Padding(
-                  padding: const .symmetric(horizontal: 12, vertical: 6),
-                  child: Text.rich(
-                    style: TextStyle(fontSize: 14, height: 1, color: color),
-                    strutStyle: const StrutStyle(
-                      leading: 0,
-                      height: 1,
-                      fontSize: 14,
-                    ),
-                    TextSpan(
-                      children: [
-                        TextSpan(text: value ? '最早添加' : '最近添加'),
-                        WidgetSpan(
-                          alignment: .middle,
-                          child: Icon(
-                            size: 14,
-                            MdiIcons.unfoldMoreHorizontal,
-                            color: color,
+          ValueListenableBuilder<int>(
+            valueListenable: _tabIndex,
+            builder: (context, tabIdx, _) {
+              final ctr = currCtr(tabIdx);
+              return Obx(() {
+                final value = ctr.asc.value;
+                return PopupMenuButton(
+                  initialValue: value,
+                  tooltip: '排序',
+                  onSelected: (value) => ctr
+                    ..asc.value = value
+                    ..onReload(),
+                  borderRadius: const .all(.circular(20)),
+                  child: Padding(
+                    padding: const .symmetric(horizontal: 12, vertical: 6),
+                    child: Text.rich(
+                      style: TextStyle(fontSize: 14, height: 1, color: color),
+                      strutStyle: const StrutStyle(
+                        leading: 0,
+                        height: 1,
+                        fontSize: 14,
+                      ),
+                      TextSpan(
+                        children: [
+                          TextSpan(text: value ? '最早添加' : '最近添加'),
+                          WidgetSpan(
+                            alignment: .middle,
+                            child: Icon(
+                              size: 14,
+                              MdiIcons.unfoldMoreHorizontal,
+                              color: color,
+                            ),
                           ),
-                        ),
-                      ],
-                      style: TextStyle(color: color),
+                        ],
+                        style: TextStyle(color: color),
+                      ),
                     ),
                   ),
-                ),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: false,
-                    child: Text('最近添加'),
-                  ),
-                  const PopupMenuItem(
-                    value: true,
-                    child: Text('最早添加'),
-                  ),
-                ],
-              );
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: false,
+                      child: Text('最近添加'),
+                    ),
+                    const PopupMenuItem(
+                      value: true,
+                      child: Text('最早添加'),
+                    ),
+                  ],
+                );
+              });
             },
           ),
           PopupMenuButton(

@@ -39,12 +39,15 @@ class HistoryController
   @override
   void onInit() {
     super.onInit();
-    historyStatus();
+    if (type == null) {
+      historyStatus();
+    }
     queryData();
   }
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     max = null;
     viewAt = null;
     return super.onRefresh();
@@ -82,6 +85,7 @@ class HistoryController
   // 观看历史暂停状态
   Future<void> historyStatus() async {
     final res = await UserHttp.historyStatus(account: account);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       baseCtr.pauseStatus.value = response;
       GStorage.localCache.put(LocalCacheKey.historyPause, response);
@@ -108,14 +112,20 @@ class HistoryController
   }
 
   Future<void> _onDelete(Set<HistoryItemModel> removeList) async {
+    if (removeList.isEmpty) return;
     SmartDialog.showLoading(msg: '请求中');
-    final res = await UserHttp.delHistory(
-      removeList
-          .map((item) => '${item.history.business}_${item.kid}')
-          .join(','),
-      account: account,
-    );
-    SmartDialog.dismiss();
+    final LoadingState res;
+    try {
+      res = await UserHttp.delHistory(
+        removeList
+            .map((item) => '${item.history.business}_${item.kid}')
+            .join(','),
+        account: account,
+      );
+    } finally {
+      SmartDialog.dismiss();
+    }
+    if (isClosed) return;
     if (res.isSuccess) {
       afterDelete(removeList);
       SmartDialog.showToast('已删除');

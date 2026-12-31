@@ -64,12 +64,13 @@ class VideoCardHLater extends StatelessWidget {
                   ),
                   ?videoItem.label,
                   ...videoItem.progressIndicator(theme.colorScheme),
-                  Positioned.fill(
-                    child: selectMask(
-                      theme.colorScheme,
-                      videoItem.checked,
+                  if (enableMultiSelect || videoItem.checked)
+                    Positioned.fill(
+                      child: selectMask(
+                        theme.colorScheme,
+                        videoItem.checked,
+                      ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(width: 10),
@@ -95,34 +96,46 @@ class VideoCardHLater extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: isPgc
                 ? [
-                    Text(
-                      videoItem.bangumi!.season!.title!,
-                      style: TextStyle(
-                        fontSize: theme.textTheme.bodyMedium!.fontSize,
-                        height: 1.42,
-                        letterSpacing: 0.3,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              videoItem.bangumi?.season?.title ??
+                                  videoItem.title ??
+                                  '',
+                              style: TextStyle(
+                                fontSize: theme.textTheme.bodyMedium!.fontSize,
+                                height: 1.42,
+                                letterSpacing: 0.3,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (videoItem.subtitle?.isNotEmpty == true) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              videoItem.subtitle!,
+                              textAlign: TextAlign.start,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: theme.colorScheme.outline,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      videoItem.subtitle!,
-                      textAlign: TextAlign.start,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: theme.colorScheme.outline,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const Spacer(),
                     stat,
                   ]
                 : [
                     Expanded(
                       child: Text(
-                        videoItem.title!,
+                        videoItem.title ?? '',
                         style: TextStyle(
                           fontSize: theme.textTheme.bodyMedium!.fontSize,
                           height: 1.42,
@@ -133,13 +146,13 @@ class VideoCardHLater extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      videoItem.owner!.name!,
+                      videoItem.owner?.name ?? '',
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: 12,
                         height: 1,
                         color: theme.colorScheme.outline,
-                        overflow: TextOverflow.clip,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -155,16 +168,17 @@ class VideoCardHLater extends StatelessWidget {
                     ),
                   ],
           ),
-          Positioned(
-            right: 0,
-            bottom: -8,
-            child: iconButton(
-              tooltip: '移除',
-              onPressed: () => ctr.toViewDel(context, index, videoItem.aid!),
-              icon: const Icon(Icons.clear),
-              iconColor: theme.colorScheme.outline,
+          if (videoItem.aid case final aid?)
+            Positioned(
+              right: 0,
+              bottom: -8,
+              child: iconButton(
+                tooltip: '移除',
+                onPressed: () => ctr.toViewDel(context, index, aid),
+                icon: const Icon(Icons.clear),
+                iconColor: theme.colorScheme.outline,
+              ),
             ),
-          ),
         ],
       ),
     );

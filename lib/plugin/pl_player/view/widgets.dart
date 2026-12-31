@@ -1,11 +1,24 @@
 part of 'view.dart';
 
+final _dmSpotsCache = Expando<List<FlSpot>>('dmSpots');
+
 Widget buildDmChart(
   Color color,
   List<double> dmTrend,
   VideoDetailController videoDetailController, [
   double offset = 0,
 ]) {
+  if (dmTrend.isEmpty) {
+    return const SizedBox.shrink();
+  }
+  final spots = _dmSpotsCache[dmTrend] ??= List<FlSpot>.generate(
+    dmTrend.length,
+    (index) => FlSpot(
+      index.toDouble(),
+      dmTrend[index],
+    ),
+    growable: false,
+  );
   return IgnorePointer(
     child: Container(
       height: 12,
@@ -16,35 +29,32 @@ Widget buildDmChart(
             ? 19.25 + offset
             : 4.25 + offset,
       ),
-      child: LineChart(
-        LineChartData(
-          titlesData: const FlTitlesData(show: false),
-          lineTouchData: const LineTouchData(enabled: false),
-          gridData: const FlGridData(show: false),
-          borderData: FlBorderData(show: false),
-          minX: 0,
-          maxX: (dmTrend.length - 1).toDouble(),
-          minY: 0,
-          maxY: dmTrend.max,
-          lineBarsData: [
-            LineChartBarData(
-              spots: List.generate(
-                dmTrend.length,
-                (index) => FlSpot(
-                  index.toDouble(),
-                  dmTrend[index],
+      child: RepaintBoundary(
+        child: LineChart(
+          LineChartData(
+            titlesData: const FlTitlesData(show: false),
+            lineTouchData: const LineTouchData(enabled: false),
+            gridData: const FlGridData(show: false),
+            borderData: FlBorderData(show: false),
+            minX: 0,
+            maxX: math.max(1.0, (dmTrend.length - 1).toDouble()),
+            minY: 0,
+            maxY: math.max(1.0, dmTrend.max),
+            lineBarsData: [
+              LineChartBarData(
+                spots: spots,
+                isCurved: true,
+                barWidth: 1,
+                color: color,
+                dotData: const FlDotData(show: false),
+                belowBarData: BarAreaData(
+                  show: true,
+                  color: color.withValues(alpha: 0.4),
                 ),
               ),
-              isCurved: true,
-              barWidth: 1,
-              color: color,
-              dotData: const FlDotData(show: false),
-              belowBarData: BarAreaData(
-                show: true,
-                color: color.withValues(alpha: 0.4),
-              ),
-            ),
-          ],
+            ],
+          ),
+          duration: Duration.zero,
         ),
       ),
     ),
@@ -69,7 +79,10 @@ Widget buildSeekPreviewWidget(
         final maxWidth = size.width;
         final maxHeight = size.height;
 
-        final data = plPlayerController.videoShot!.data;
+        final data = plPlayerController.videoShot?.dataOrNull;
+        if (data == null) {
+          return const SizedBox.shrink();
+        }
 
         final double scale = PlatformUtils.isDesktop
             ? maxHeight > maxWidth
@@ -88,19 +101,28 @@ Widget buildSeekPreviewWidget(
         final int imgXLen = data.imgXLen;
         final int imgYLen = data.imgYLen;
         final int totalPerImage = data.totalPerImage;
+        if (data.image.isEmpty ||
+            totalPerImage <= 0 ||
+            imgXLen <= 0 ||
+            imgYLen <= 0) {
+          return const SizedBox.shrink();
+        }
         double imgXSize = data.imgXSize;
         double imgYSize = data.imgYSize;
 
         return Obx(
           () {
-            final index = plPlayerController.previewIndex.value!;
+            final index = plPlayerController.previewIndex.value;
+            if (index == null || index < 0) {
+              return const SizedBox.shrink();
+            }
             int pageIndex = (index ~/ totalPerImage).clamp(
               0,
               data.image.length - 1,
             );
             int align = index % totalPerImage;
             int x = align % imgXLen;
-            int y = align ~/ imgYLen;
+            int y = align ~/ imgXLen;
             final url = data.image[pageIndex];
 
             final dx = plPlayerController.hoverDx;
@@ -114,27 +136,30 @@ Widget buildSeekPreviewWidget(
             final child = ClipRRect(
               borderRadius: Style.mdRadius,
               child: VideoShotImage(
+                controller: plPlayerController,
                 url: url,
                 x: x,
                 y: y,
                 imgXSize: imgXSize,
                 imgYSize: imgYSize,
                 height: height,
-                imageCache: plPlayerController.previewCache,
                 onSetSize: (xSize, ySize) => data
                   ..imgXSize = imgXSize = xSize
                   ..imgYSize = imgYSize = ySize,
-                isMounted: isMounted,
                 position: position,
               ),
             );
 
             if (hovering) {
-              final width = height * imgXSize / imgYSize;
+              final width = imgYSize > 0 ? height * imgXSize / imgYSize : 0.0;
+              final maxLeft = math.max(
+                _kBarMargin,
+                maxWidth - width - _kBarMargin,
+              );
               final left = clampDouble(
                 dx - width / 2 + _kBarMargin,
                 _kBarMargin,
-                maxWidth - width - _kBarMargin,
+                maxLeft,
               );
 
               return Positioned(
@@ -157,7 +182,7 @@ Widget buildSeekPreviewWidget(
 class VideoShotImage extends StatefulWidget {
   const VideoShotImage({
     super.key,
-    required this.imageCache,
+    required this.controller,
     required this.url,
     required this.x,
     required this.y,
@@ -165,11 +190,10 @@ class VideoShotImage extends StatefulWidget {
     required this.imgYSize,
     required this.height,
     required this.onSetSize,
-    required this.isMounted,
     this.position,
   });
 
-  final Map<String, ui.Image?> imageCache;
+  final PlPlayerController controller;
   final String url;
   final int x;
   final int y;
@@ -177,7 +201,6 @@ class VideoShotImage extends StatefulWidget {
   final double imgYSize;
   final double height;
   final Function(double imgXSize, double imgYSize) onSetSize;
-  final ValueGetter<bool> isMounted;
   final String? position;
 
   @override
@@ -228,8 +251,8 @@ class _VideoShotImageState extends State<VideoShotImage> {
   }
 
   void _initSize() {
-    if (widget.imgXSize == 0) {
-      if (_image != null) {
+    if (widget.imgXSize <= 0 || widget.imgYSize <= 0) {
+      if (_image != null && _image!.width > 0 && _image!.height > 0) {
         final imgXSize = _image!.width / 10;
         final imgYSize = _image!.height / 10;
         final height = widget.height;
@@ -264,27 +287,38 @@ class _VideoShotImageState extends State<VideoShotImage> {
     );
   }
 
-  void _loadImg() {
+  Future<void> _loadImg() async {
+    final controller = widget.controller;
     final url = widget.url;
-    _image = widget.imageCache[url];
+    final cache = controller.previewCache;
+    _image = controller.getPreviewImage(url);
     if (_image != null) {
       _initSizeIfNeeded();
-    } else if (!widget.imageCache.containsKey(url)) {
-      widget.imageCache[url] = null;
-      _getImg(url).then((image) {
-        if (image != null) {
-          if (widget.isMounted()) {
-            widget.imageCache[url] = image;
+    } else if (!cache.containsKey(url)) {
+      final gen = controller.previewGen;
+      cache[url] = null;
+      final image = await _getImg(url);
+      if (image != null) {
+        if (!mounted || gen != controller.previewGen) {
+          image.dispose();
+          if (gen == controller.previewGen && cache[url] == null) {
+            cache.remove(url);
           }
-          if (mounted) {
-            _image = image;
-            _initSizeIfNeeded();
-            setState(() {});
-          }
-        } else {
-          widget.imageCache.remove(url);
+          return;
         }
-      });
+        if (!controller.storePreviewImage(url, image, gen)) {
+          return;
+        }
+        if (widget.url == url) {
+          _image = image;
+          _initSizeIfNeeded();
+          setState(() {});
+        }
+      } else {
+        if (gen == controller.previewGen && cache[url] == null) {
+          cache.remove(url);
+        }
+      }
     }
   }
 
@@ -294,7 +328,11 @@ class _VideoShotImageState extends State<VideoShotImage> {
     if (oldWidget.url != widget.url) {
       _loadImg();
     }
-    if (oldWidget.x != widget.x || oldWidget.y != widget.y) {
+    if (oldWidget.height != widget.height ||
+        oldWidget.imgXSize != widget.imgXSize ||
+        oldWidget.imgYSize != widget.imgYSize) {
+      _initSize();
+    } else if (oldWidget.x != widget.x || oldWidget.y != widget.y) {
       _setSrcRect(widget.imgXSize, widget.imgYSize);
     }
   }
@@ -307,7 +345,7 @@ class _VideoShotImageState extends State<VideoShotImage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_image != null) {
+    if (_image != null && _size.isFinite) {
       return CroppedImage(
         size: _size,
         image: _image!,
@@ -349,28 +387,41 @@ class _RenderDanmakuTip extends RenderProxyBox {
     required this._offset,
   });
 
+  static final Paint _fillPaint = Paint()
+    ..color = const Color(0xB3000000)
+    ..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()
+    ..color = const Color(0x7EFFFFFF)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.25;
+
   double _offset;
   double get offset => _offset;
   set offset(double value) {
     if (_offset == value) return;
     _offset = value;
+    _cachedPath = null;
     markNeedsPaint();
   }
 
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final paint = Paint()
-      ..color = const Color(0xB3000000)
-      ..style = .fill;
+  Path? _cachedPath;
+  Size? _cachedSize;
 
+  Path _getPath(Size size) {
+    if (_cachedPath != null && _cachedSize == size) {
+      return _cachedPath!;
+    }
+    _cachedSize = size;
     final radius = size.height / 2;
     const triangleBase = _triangleHeight * 2 / 3;
 
-    final triangleCenterX = (size.width / 2 + _offset).clamp(
-      radius + triangleBase,
-      size.width - radius - triangleBase,
-    );
-    final path = Path()
+    final dx = size.width / 2 + _offset;
+    final minX = radius + triangleBase;
+    final maxX = size.width - minX;
+    final triangleCenterX = minX <= maxX
+        ? dx.clamp(minX, maxX)
+        : size.width / 2;
+    return _cachedPath = Path()
       // triangle (exceed)
       ..moveTo(triangleCenterX - triangleBase, 0)
       ..lineTo(triangleCenterX, -_triangleHeight)
@@ -390,18 +441,17 @@ class _RenderDanmakuTip extends RenderProxyBox {
         radius: Radius.circular(radius),
       )
       ..close();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final path = _getPath(size);
 
     context.canvas
       ..save()
       ..translate(offset.dx, offset.dy)
-      ..drawPath(path, paint)
-      ..drawPath(
-        path,
-        paint
-          ..color = const Color(0x7EFFFFFF)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.25,
-      )
+      ..drawPath(path, _fillPaint)
+      ..drawPath(path, _strokePaint)
       ..restore();
 
     super.paint(context, offset);
@@ -432,6 +482,7 @@ class _VideoTime extends LeafRenderObjectWidget {
     covariant _RenderVideoTime renderObject,
   ) {
     renderObject
+      ..fontSize = MediaQuery.textScalerOf(context).scale(_fontSize)
       ..position = position
       ..duration = duration;
   }
@@ -444,7 +495,16 @@ class _RenderVideoTime extends RenderBox {
     required this._duration,
   });
 
-  final double _fontSize;
+  double _fontSize;
+  set fontSize(double value) {
+    if (_fontSize == value) return;
+    _fontSize = value;
+    _cache?.dispose();
+    _cache = null;
+    _positionCache?.dispose();
+    _positionCache = null;
+    markNeedsLayout();
+  }
 
   String _duration;
   set duration(String value) {
@@ -454,6 +514,7 @@ class _RenderVideoTime extends RenderBox {
     if (paragraph.maxIntrinsicWidth != _cache?.maxIntrinsicWidth) {
       markNeedsLayout();
     } else {
+      markNeedsPaint();
       markNeedsSemanticsUpdate();
     }
     _cache?.dispose();
@@ -462,7 +523,10 @@ class _RenderVideoTime extends RenderBox {
 
   String _position;
   set position(String value) {
+    if (_position == value) return;
     _position = value;
+    _positionCache?.dispose();
+    _positionCache = null;
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
@@ -471,6 +535,7 @@ class _RenderVideoTime extends RenderBox {
   static const _durationColor = Color(0xFFD0D0D0);
 
   ui.Paragraph? _cache;
+  ui.Paragraph? _positionCache;
 
   static ui.Paragraph _buildParagraph(
     Color color,
@@ -514,7 +579,7 @@ class _RenderVideoTime extends RenderBox {
     super.describeSemanticsConfiguration(config);
     config
       ..textDirection = .ltr
-      ..label = 'position:$_position\nduration:$_duration';
+      ..label = '播放进度 $_position，总时长 $_duration';
   }
 
   @override
@@ -524,23 +589,38 @@ class _RenderVideoTime extends RenderBox {
 
   @override
   void paint(PaintingContext context, ui.Offset offset) {
-    final para = _buildParagraph(_positionColor, _position, _fontSize);
+    final durationPara = _cache ??= _buildParagraph(
+      _durationColor,
+      _duration,
+      _fontSize,
+    );
+    final posPara = _positionCache ??= _buildParagraph(
+      _positionColor,
+      _position,
+      _fontSize,
+    );
     context.canvas
       ..drawParagraph(
-        para,
+        posPara,
         Offset(
-          offset.dx + _cache!.maxIntrinsicWidth - para.maxIntrinsicWidth,
+          offset.dx +
+              durationPara.maxIntrinsicWidth -
+              posPara.maxIntrinsicWidth,
           offset.dy,
         ),
       )
-      ..drawParagraph(_cache!, Offset(offset.dx, offset.dy + para.height));
-    para.dispose();
+      ..drawParagraph(
+        durationPara,
+        Offset(offset.dx, offset.dy + posPara.height),
+      );
   }
 
   @override
   void dispose() {
     _cache?.dispose();
     _cache = null;
+    _positionCache?.dispose();
+    _positionCache = null;
     super.dispose();
   }
 

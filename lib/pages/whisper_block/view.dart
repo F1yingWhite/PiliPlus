@@ -155,12 +155,13 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
       enableDrag: false,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (context) {
-        final theme = Theme.of(context);
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colorScheme = theme.colorScheme;
         return Padding(
           padding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 12) +
-              EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+              EdgeInsets.only(bottom: MediaQuery.paddingOf(sheetContext).bottom),
           child: ViewInsetsSafeArea(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -176,13 +177,19 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
                         fontWeight: theme.bold,
                       ),
                     ),
-                    GestureDetector(
-                      onTap: Get.back,
-                      behavior: HitTestBehavior.opaque,
-                      child: Icon(
-                        Icons.clear,
-                        color: theme.colorScheme.onSurfaceVariant,
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
                       ),
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      color: colorScheme.onSurfaceVariant,
+                      icon: const Icon(Icons.clear),
                     ),
                   ],
                 ),
@@ -204,16 +211,25 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
                       borderRadius: BorderRadius.all(Radius.circular(25)),
                     ),
                     filled: true,
-                    fillColor: theme.colorScheme.onInverseSurface,
+                    fillColor: colorScheme.surface == Colors.black
+                        ? colorScheme.surfaceContainerHigh
+                        : colorScheme.onInverseSurface,
                   ),
                   onChanged: (value) => keyword = value,
-                  inputFormatters: [LengthLimitingTextInputFormatter(20)],
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(
+                      _controller.charLimit ?? 20,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 FilledButton.tonal(
-                  onPressed: () {
+                  onPressed: () async {
                     if (keyword.isNotEmpty) {
-                      _controller.onAdd(keyword);
+                      final added = await _controller.onAdd(keyword);
+                      if (added && sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
                     }
                   },
                   child: const Row(

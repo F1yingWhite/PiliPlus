@@ -8,8 +8,9 @@ import 'package:PiliPlus/models_new/video/video_detail/rights.dart';
 import 'package:PiliPlus/models_new/video/video_detail/staff.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat.dart';
 import 'package:PiliPlus/models_new/video/video_detail/ugc_season.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 
 class VideoDetailData {
   String? bvid;
@@ -44,19 +45,18 @@ class VideoDetailData {
   bool get hasSeasonOrParts => hasSeason || hasParts;
 
   SeasonInfo? seasonInfo(int index) {
-    if (ugcSeason != null) {
-      try {
-        return SeasonInfo(
-          index: index,
-          id: ugcSeason!.id!,
-          title: ugcSeason!.title!,
-          cover: ugcSeason!.cover!,
-          mid: owner!.mid!,
-          uname: owner!.name!,
-        );
-      } catch (_) {
-        if (kDebugMode) rethrow;
-      }
+    final season = ugcSeason;
+    final id = season?.id;
+    final mid = owner?.mid;
+    if (season != null && id != null && mid != null) {
+      return SeasonInfo(
+        index: index,
+        id: id,
+        title: season.title ?? '',
+        cover: season.cover ?? '',
+        mid: mid,
+        uname: owner?.name ?? '',
+      );
     }
 
     return null;
@@ -90,47 +90,58 @@ class VideoDetailData {
 
   factory VideoDetailData.fromJson(Map<String, dynamic> json) =>
       VideoDetailData(
-        bvid: json['bvid'] as String?,
-        aid: json['aid'] as int?,
-        videos: json['videos'] as int?,
-        copyright: json['copyright'] as int?,
-        pic: json['pic'] as String?,
-        title: json['title'] as String?,
-        pubdate: json['pubdate'] as int?,
-        ctime: json['ctime'] as int?,
-        desc: json['desc'] as String?,
-        descV2: (json['desc_v2'] as List<dynamic>?)
-            ?.map((e) => DescV2.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        duration: json['duration'] as int?,
-        rights: json['rights'] == null
-            ? null
-            : Rights.fromJson(json['rights'] as Map<String, dynamic>),
-        owner: json['owner'] == null
-            ? null
-            : Owner.fromJson(json['owner'] as Map<String, dynamic>),
-        stat: json['stat'] == null
-            ? null
-            : VideoStat.fromJson(json['stat'] as Map<String, dynamic>),
-        argueInfo: json['argue_info'] == null
-            ? null
-            : ArgueInfo.fromJson(json['argue_info'] as Map<String, dynamic>),
-        cid: json['cid'] as int?,
-        dimension: json['dimension'] == null
-            ? null
-            : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
-        seasonId: json['season_id'] as int?,
-        isUpowerExclusive: json['is_upower_exclusive'] as bool?,
-        pages: (json['pages'] as List<dynamic>?)
-            ?.map((e) => Part.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        ugcSeason: json['ugc_season'] == null
-            ? null
-            : UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>),
-        staff: (json["staff"] as List?)
-            ?.map((item) => Staff.fromJson(item))
-            .toList(),
-        redirectUrl: nonNullOrEmptyString(json['redirect_url']),
+        bvid: json['bvid'] is String ? json['bvid'] as String : null,
+        aid: safeToInt(json['aid']),
+        videos: safeToInt(json['videos']),
+        copyright: safeToInt(json['copyright']),
+        pic: json['pic'] is String ? json['pic'] as String : null,
+        title: json['title'] is String ? json['title'] as String : null,
+        pubdate: safeToInt(json['pubdate']),
+        ctime: safeToInt(json['ctime']),
+        desc: json['desc'] is String ? json['desc'] as String : null,
+        descV2: json['desc_v2'] is List
+            ? (json['desc_v2'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(DescV2.fromJson)
+                  .toList()
+            : null,
+        duration: safeToInt(json['duration']),
+        rights: json['rights'] is Map<String, dynamic>
+            ? Rights.fromJson(json['rights'] as Map<String, dynamic>)
+            : null,
+        owner: json['owner'] is Map<String, dynamic>
+            ? Owner.fromJson(json['owner'] as Map<String, dynamic>)
+            : null,
+        stat: json['stat'] is Map<String, dynamic>
+            ? VideoStat.fromJson(json['stat'] as Map<String, dynamic>)
+            : null,
+        argueInfo: json['argue_info'] is Map<String, dynamic>
+            ? ArgueInfo.fromJson(json['argue_info'] as Map<String, dynamic>)
+            : null,
+        cid: safeToInt(json['cid']),
+        dimension: json['dimension'] is Map<String, dynamic>
+            ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)
+            : null,
+        seasonId: safeToInt(json['season_id']),
+        isUpowerExclusive: safeToBool(json['is_upower_exclusive']),
+        pages: json['pages'] is List
+            ? (json['pages'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(Part.fromJson)
+                  .toList()
+            : null,
+        ugcSeason: json['ugc_season'] is Map<String, dynamic>
+            ? UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>)
+            : null,
+        staff: json['staff'] is List
+            ? (json['staff'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(Staff.fromJson)
+                  .toList()
+            : null,
+        redirectUrl: nonNullOrEmptyString(
+          json['redirect_url'] is String ? json['redirect_url'] as String : null,
+        ),
       );
 
   @override

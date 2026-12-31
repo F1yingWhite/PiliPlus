@@ -18,7 +18,7 @@ import 'package:encrypt/encrypt.dart';
 abstract final class LoginHttp {
   static final String deviceId = LoginUtils.genDeviceId();
   static String get _buvid => AnonymousAccount().buvid;
-  static final Map<String, String> headers = {
+  static Map<String, String> get headers => {
     'buvid': _buvid,
     'env': 'prod',
     'app-key': 'android_hd',
@@ -42,15 +42,14 @@ abstract final class LoginHttp {
     AppSign.appSign(params);
     final res = await Request().post(Api.getTVCode, queryParameters: params);
 
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> data}) {
       try {
-        final Map<String, dynamic> data = res.data['data'];
         return Success((authCode: data['auth_code'], url: data['url']));
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -60,12 +59,17 @@ abstract final class LoginHttp {
       'local_id': '0',
     };
     AppSign.appSign(params);
-    final res = await Request().post(Api.qrcodePoll, queryParameters: params);
+    final res = await Request().post(
+      Api.qrcodePoll,
+      queryParameters: params,
+      options: Options(extra: const {'silent': true}),
+    );
+    final isMap = res.data is Map;
     return {
-      'status': res.data['code'] == 0,
-      'code': res.data['code'],
-      'data': res.data['data'],
-      'msg': res.data['message'],
+      'status': isMap && res.data['code'] == 0,
+      'code': isMap ? res.data['code'] : -1,
+      'data': isMap ? res.data['data'] : null,
+      'msg': isMap ? res.data['message'] : res.data?.toString(),
     };
   }
 
@@ -85,10 +89,17 @@ abstract final class LoginHttp {
   static Future getWebKey() async {
     final res = await Request().get(Api.getWebKey);
     //data: {'disable_rcmd': 0, 'local_id': LoginUtils.generateBuvid()});
-    if (res.data['code'] == 0) {
+    if (res.data case {
+      'code': 0,
+      'data': {'hash': String _, 'key': String _},
+    }) {
       return {'status': true, 'data': res.data['data']};
     } else {
-      return {'status': false, 'data': {}, 'msg': res.data['message']};
+      return {
+        'status': false,
+        'data': {},
+        'msg': res.data is Map ? res.data['message'] : res.data?.toString(),
+      };
     }
   }
 
@@ -145,14 +156,18 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0 && res.data['data']['recaptcha_url'] == "") {
+    if (res.data is Map &&
+        res.data['code'] == 0 &&
+        res.data['data'] is Map &&
+        res.data['data']['recaptcha_url'] == "") {
       return {'status': true, 'data': res.data['data']};
     } else {
+      final isMap = res.data is Map;
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -211,10 +226,24 @@ abstract final class LoginHttp {
     String? passToken,
     String? genTime,
   }) async {
-    dynamic publicKey = RSAKeyParser().parse(key);
-    String passwordEncrypted = Encrypter(
-      RSA(publicKey: publicKey),
-    ).encrypt(salt + password).base64;
+    final String passwordEncrypted;
+    final String dtEncrypted;
+    try {
+      final dynamic publicKey = RSAKeyParser().parse(key);
+      passwordEncrypted = Encrypter(
+        RSA(publicKey: publicKey),
+      ).encrypt(salt + password).base64;
+      dtEncrypted = Encrypter(
+        RSA(publicKey: publicKey),
+      ).encrypt(Utils.generateRandomString(16)).base64;
+    } catch (e) {
+      return {
+        'status': false,
+        'code': -1,
+        'msg': '加密失败: $e',
+        'data': null,
+      };
+    }
 
     Map<String, String> data = {
       'bili_local_id': deviceId,
@@ -228,11 +257,7 @@ abstract final class LoginHttp {
       'device_name': 'vivo',
       'device_platform': 'Android14vivo',
       'disable_rcmd': '0',
-      'dt': Uri.encodeComponent(
-        Encrypter(
-          RSA(publicKey: publicKey),
-        ).encrypt(Utils.generateRandomString(16)).base64,
-      ),
+      'dt': Uri.encodeComponent(dtEncrypted),
       'from_pv': 'main.homepage.avatar-nologin.all.click',
       'from_url': Uri.encodeComponent('bilibili://pegasus/promo'),
       'gee_challenge': ?geeChallenge,
@@ -263,7 +288,8 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {
         'status': true,
         'data': res.data['data'],
@@ -272,9 +298,9 @@ abstract final class LoginHttp {
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -287,7 +313,20 @@ abstract final class LoginHttp {
     required Object cid,
     required String key,
   }) async {
-    dynamic publicKey = RSAKeyParser().parse(key);
+    final String dtEncrypted;
+    try {
+      final dynamic publicKey = RSAKeyParser().parse(key);
+      dtEncrypted = Encrypter(
+        RSA(publicKey: publicKey),
+      ).encrypt(Utils.generateRandomString(16)).base64;
+    } catch (e) {
+      return {
+        'status': false,
+        'code': -1,
+        'msg': '加密失败: $e',
+        'data': null,
+      };
+    }
     Map<String, Object> data = {
       'bili_local_id': deviceId,
       'build': '2001100',
@@ -304,11 +343,7 @@ abstract final class LoginHttp {
       'device_platform': 'Android14vivo',
       // 'device_tourist_id': '',
       'disable_rcmd': '0',
-      'dt': Uri.encodeComponent(
-        Encrypter(
-          RSA(publicKey: publicKey),
-        ).encrypt(Utils.generateRandomString(16)).base64,
-      ),
+      'dt': Uri.encodeComponent(dtEncrypted),
       'from_pv': 'main.my-information.my-login.0.click',
       'from_url': Uri.encodeComponent('bilibili://user_center/mine'),
       'local_id': _buvid,
@@ -329,14 +364,15 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -350,14 +386,15 @@ abstract final class LoginHttp {
       Api.safeCenterGetInfo,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -370,7 +407,7 @@ abstract final class LoginHttp {
         queryParameters: {'gt': gt, 'client_type': 'ios', 'pt': 20},
         options: Options(
           responseType: ResponseType.plain,
-          extra: {'account': const NoAccount()},
+          extra: const {'account': NoAccount(), 'silent': true},
         ),
       );
       return isMissingCaptchaConfig(res.data ?? '');
@@ -384,14 +421,15 @@ abstract final class LoginHttp {
   static Future preCapture() async {
     final res = await Request().post(Api.preCapture);
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -442,14 +480,15 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -484,14 +523,15 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -547,6 +587,7 @@ abstract final class LoginHttp {
         contentType: Headers.formUrlEncodedContentType,
         responseType: ResponseType.plain,
         headers: {"Referer": "https://passport.bilibili.com/"},
+        extra: const {'account': NoAccount()},
       ),
     );
     final Map<String, String> cookies = <String, String>{};
@@ -600,14 +641,15 @@ abstract final class LoginHttp {
       ),
     );
 
-    if (res.data['code'] == 0) {
+    final isMap = res.data is Map;
+    if (isMap && res.data['code'] == 0) {
       return {'status': true, 'data': res.data['data']};
     } else {
       return {
         'status': false,
-        'code': res.data['code'],
-        'msg': res.data['message'],
-        'data': res.data['data'],
+        'code': isMap ? res.data['code'] : -1,
+        'msg': isMap ? res.data['message'] : res.data?.toString(),
+        'data': isMap ? res.data['data'] : null,
       };
     }
   }
@@ -621,10 +663,10 @@ abstract final class LoginHttp {
         extra: {'account': account},
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -638,7 +680,7 @@ abstract final class LoginHttp {
       'csrf': account.csrf,
       'mobi_app': 'android_hd',
       'platform': 'android',
-      'access_key': account.accessKey,
+      'access_key': ?account.accessKey,
       'statistics': Constants.statistics,
     };
     AppSign.appSign(params);
@@ -646,10 +688,10 @@ abstract final class LoginHttp {
       Api.loginDevices,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
-      return Success(LoginDevicesData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> data}) {
+      return Success(LoginDevicesData.fromJson(data));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

@@ -18,6 +18,7 @@ typedef _WebDavConfig = ({
 class WebDav {
   _WebDavConfig? _clientConfig;
   webdav.Client? _client;
+  bool _isBusy = false;
 
   WebDav._internal();
   static final WebDav _instance = WebDav._internal();
@@ -63,12 +64,18 @@ class WebDav {
   }
 
   Future<Pair<bool, String?>> init() async {
+    if (_isBusy) {
+      return Pair(first: false, second: 'WebDAV 操作正在进行中，请稍后再试');
+    }
+    _isBusy = true;
     try {
       await _connect(_getConfig(), force: true);
 
       return Pair(first: true, second: null);
     } catch (e) {
       return Pair(first: false, second: e.toString());
+    } finally {
+      _isBusy = false;
     }
   }
 
@@ -77,44 +84,55 @@ class WebDav {
   }
 
   Future<void> backup() async {
-    // Keep the payload bound to the same settings snapshot as the connection.
-    final config = _getConfig();
-    final data = GStorage.exportAllSettings();
-    final webdav.Client client;
+    if (_isBusy) return;
+    _isBusy = true;
     try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('备份失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/${_getFileName()}';
+      await GStorage.ensureVideoBox();
+      // Keep the payload bound to the same settings snapshot as the connection.
+      final config = _getConfig();
+      final data = GStorage.exportAllSettings();
+      final webdav.Client client;
       try {
-        await client.remove(path);
-      } catch (_) {}
-      await client.write(path, utf8.encode(data));
-      SmartDialog.showToast('备份成功');
-    } catch (e) {
-      SmartDialog.showToast('备份失败: $e');
+        client = await _connect(config);
+      } catch (e) {
+        SmartDialog.showToast('备份失败，请检查配置: $e');
+        return;
+      }
+      try {
+        final path = '${config.directory}/${_getFileName()}';
+        await client.write(path, utf8.encode(data));
+        SmartDialog.showToast('备份成功');
+      } catch (e) {
+        SmartDialog.showToast('备份失败: $e');
+      }
+    } finally {
+      _isBusy = false;
     }
   }
 
   Future<void> restore() async {
-    final config = _getConfig();
-    final webdav.Client client;
+    if (_isBusy) return;
+    _isBusy = true;
     try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('恢复失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/${_getFileName()}';
-      final data = await client.read(path);
-      await GStorage.importAllSettings(utf8.decode(data));
-      SmartDialog.showToast('恢复成功');
-    } catch (e) {
-      SmartDialog.showToast('恢复失败: $e');
+      await GStorage.ensureVideoBox();
+      final config = _getConfig();
+      final webdav.Client client;
+      try {
+        client = await _connect(config);
+      } catch (e) {
+        SmartDialog.showToast('恢复失败，请检查配置: $e');
+        return;
+      }
+      try {
+        final path = '${config.directory}/${_getFileName()}';
+        final data = await client.read(path);
+        await GStorage.importAllSettings(utf8.decode(data));
+        SmartDialog.showToast('恢复成功');
+      } catch (e) {
+        SmartDialog.showToast('恢复失败: $e');
+      }
+    } finally {
+      _isBusy = false;
     }
   }
 }

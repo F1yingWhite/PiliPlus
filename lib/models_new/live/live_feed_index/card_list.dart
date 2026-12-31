@@ -8,9 +8,9 @@ class LiveCardList {
 
   factory LiveCardList.fromJson(Map<String, dynamic> json) => LiveCardList(
     cardType: json['card_type'] as String?,
-    cardData: json['card_data'] == null
-        ? null
-        : CardData.fromJson(json['card_data'] as Map<String, dynamic>),
+    cardData: json['card_data'] is Map<String, dynamic>
+        ? CardData.fromJson(json['card_data'] as Map<String, dynamic>)
+        : null,
   );
 
   static const kAreaEntrance = LiveCardList(cardData: CardData.kAreaEntrance);

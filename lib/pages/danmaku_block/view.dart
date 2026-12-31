@@ -37,9 +37,11 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
 
   @override
   void dispose() {
-    final ruleFilter = RuleFilter.fromRuleTypeEntries(_controller.rules);
-    plPlayerController.filters = ruleFilter;
-    GStorage.localCache.put(LocalCacheKey.danmakuFilterRules, ruleFilter);
+    if (_controller.isLoaded) {
+      final ruleFilter = RuleFilter.fromRuleTypeEntries(_controller.rules);
+      plPlayerController.filters = ruleFilter;
+      GStorage.localCache.put(LocalCacheKey.danmakuFilterRules, ruleFilter);
+    }
     super.dispose();
   }
 
@@ -97,10 +99,12 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
       return scrollableError;
     }
     return CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         ViewSliverSafeArea.bottom(
           sliver: SliverList.builder(
             itemCount: list.length,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, itemIndex) {
               final SimpleRule item = list[itemIndex];
               final child = iconButton(
@@ -132,9 +136,7 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
                             tooltip: '编辑',
                             icon: const Icon(Icons.edit_outlined),
                             onPressed: () => _showAddDialog(
-                              DmBlockType.values[_controller
-                                  .tabController
-                                  .index],
+                              DmBlockType.values[tabIndex],
                               initFilter: item.filter,
                               itemIndex: itemIndex,
                               itemId: item.id,
@@ -196,22 +198,33 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
           TextButton(
             child: const Text('确定'),
             onPressed: () async {
-              if (filter != initFilter) {
-                Get.back();
-                if (itemId != null) {
-                  await _controller.danmakuFilterDel(
-                    type.index,
-                    itemIndex!,
-                    itemId,
-                  );
+              if (filter.trim().isEmpty) {
+                SmartDialog.showToast('输入内容不能为空');
+                return;
+              }
+              if (filter == initFilter) {
+                SmartDialog.showToast('输入内容与上次相同');
+                return;
+              }
+              if (type == DmBlockType.regex) {
+                try {
+                  RegExp(filter, caseSensitive: false);
+                } catch (_) {
+                  SmartDialog.showToast('正则表达式语法错误');
+                  return;
                 }
-                await _controller.danmakuFilterAdd(
-                  filter: filter,
-                  type: type.index,
-                );
-              } else {
-                SmartDialog.showToast(
-                  '输入内容${filter.isEmpty ? "不能为空" : "与上次相同"}',
+              }
+              Get.back();
+              if (!mounted || _controller.isClosed) return;
+              final added = await _controller.danmakuFilterAdd(
+                filter: filter,
+                type: type.index,
+              );
+              if (added && itemId != null && mounted && !_controller.isClosed) {
+                await _controller.danmakuFilterDel(
+                  type.index,
+                  itemIndex!,
+                  itemId,
                 );
               }
             },

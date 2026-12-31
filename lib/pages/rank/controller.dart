@@ -11,6 +11,18 @@ class RankController extends GetxController
   RxInt tabIndex = 0.obs;
   late TabController tabController;
 
+  ZoneController? get controllerOrNull {
+    final index = tabController.index;
+    if (index < 0 || index >= RankType.values.length) {
+      return null;
+    }
+    final item = RankType.values[index];
+    final tag = '${item.rid}${item.seasonType}';
+    return Get.isRegistered<ZoneController>(tag: tag)
+        ? Get.find<ZoneController>(tag: tag)
+        : null;
+  }
+
   ZoneController get controller {
     final item = RankType.values[tabController.index];
     return Get.find<ZoneController>(tag: '${item.rid}${item.seasonType}');
@@ -32,8 +44,16 @@ class RankController extends GetxController
   }
 
   @override
-  Future<void> onRefresh() => controller.onRefresh();
+  void animateToTop() => controllerOrNull?.animateToTop();
 
   @override
-  Future<void> showRefresh() => controller.showRefresh();
+  void toTopOrRefresh() => controllerOrNull?.toTopOrRefresh();
+
+  @override
+  Future<void> onRefresh() =>
+      controllerOrNull?.onRefresh() ?? Future.syncValue(null);
+
+  @override
+  Future<void> showRefresh() =>
+      controllerOrNull?.showRefresh() ?? Future.syncValue(null);
 }

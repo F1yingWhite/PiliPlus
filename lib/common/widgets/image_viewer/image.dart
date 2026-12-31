@@ -308,10 +308,20 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     _placeholderStreamListener = ImageStreamListener(
       (image, synchronousCall) {
         if (_imageInfo != null) {
+          image.dispose();
           _stopListeningToPlaceholder();
           return;
         }
-        _replaceImage(info: image);
+        if (synchronousCall) {
+          _replaceImage(info: image);
+        } else if (mounted) {
+          setState(() {
+            _replaceImage(info: image);
+          });
+        } else {
+          image.dispose();
+          _stopListeningToPlaceholder();
+        }
       },
     );
     _placeholderStream!.addListener(_placeholderStreamListener!);
@@ -537,14 +547,18 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     if (_imageInfo != null) {
       final imgWidth = _imageInfo!.image.width.toDouble();
       final imgHeight = _imageInfo!.image.height.toDouble();
-      final imgRatio = imgHeight / imgWidth;
-      isLongPic =
-          imgRatio > Style.imgMaxRatio &&
-          imgHeight > widget.containerSize.height;
-      if (isLongPic) {
-        final compatWidth = math.min(650.0, widget.containerSize.width);
-        minScale = compatWidth / widget.containerSize.height * imgRatio;
-        maxScale = math.max(widget.maxScale, minScale * 3);
+      if (imgWidth > 0 && widget.containerSize.height > 0) {
+        final imgRatio = imgHeight / imgWidth;
+        isLongPic =
+            imgRatio > Style.imgMaxRatio &&
+            imgHeight > widget.containerSize.height;
+        if (isLongPic) {
+          final compatWidth = math.min(650.0, widget.containerSize.width);
+          minScale = compatWidth / widget.containerSize.height * imgRatio;
+          maxScale = math.max(widget.maxScale, minScale * 3);
+        }
+      } else {
+        isLongPic = false;
       }
       childSize = Size(imgWidth, imgHeight);
     } else {

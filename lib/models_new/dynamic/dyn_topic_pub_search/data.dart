@@ -12,11 +12,14 @@ class TopicPubSearchData {
 
   factory TopicPubSearchData.fromJson(Map<String, dynamic> json) =>
       TopicPubSearchData(
-        topicItems: (json['topic_items'] as List<dynamic>?)
-            ?.map((e) => TopicItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        pageInfo: json['page_info'] == null
-            ? null
-            : PageInfo.fromJson(json['page_info'] as Map<String, dynamic>),
+        topicItems: json['topic_items'] is List
+            ? (json['topic_items'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(TopicItem.fromJson)
+                  .toList()
+            : null,
+        pageInfo: json['page_info'] is Map<String, dynamic>
+            ? PageInfo.fromJson(json['page_info'] as Map<String, dynamic>)
+            : null,
       );
 }

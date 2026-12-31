@@ -52,8 +52,10 @@ class _FavPanelState extends State<FavPanel> {
       case Loading():
         return m3eLoading;
       case Success():
-        final list = widget.ctr.favFolderData.value.list!;
+        final list = widget.ctr.favFolderData.value.list ?? const [];
         return ListView.builder(
+          addAutomaticKeepAlives: false,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           controller: widget.scrollController,
           itemCount: list.length,
           itemBuilder: (context, index) {
@@ -150,13 +152,15 @@ class _FavPanelState extends State<FavPanel> {
             TextButton.icon(
               onPressed: () => Get.toNamed('/createFav')?.then((data) {
                 if (data is FavFolderInfo && mounted) {
-                  widget.ctr.favFolderData.value.list?.insert(
-                    1,
-                    data
-                      ..favState = 1
-                      ..mediaCount = 1,
-                  );
-                  setState(() {});
+                  if (widget.ctr.favFolderData.value.list case final list?) {
+                    list.insert(
+                      list.isEmpty ? 0 : 1,
+                      data
+                        ..favState = 1
+                        ..mediaCount = 1,
+                    );
+                    setState(() {});
+                  }
                 }
               }),
               icon: Icon(Icons.add, color: colorScheme.primary),
@@ -190,15 +194,19 @@ class _FavPanelState extends State<FavPanel> {
                 style: FilledButton.styleFrom(
                   visualDensity: .compact,
                   foregroundColor: colorScheme.outline,
-                  backgroundColor: colorScheme.onInverseSurface,
+                  backgroundColor: colorScheme.surface == Colors.black
+                      ? colorScheme.surfaceContainerHigh
+                      : colorScheme.onInverseSurface,
                 ),
                 child: const Text('取消'),
               ),
               FilledButton.tonal(
-                onPressed: () {
-                  feedBack();
-                  widget.ctr.actionFavVideo();
-                },
+                onPressed: loadingState is Success
+                    ? () {
+                        feedBack();
+                        widget.ctr.actionFavVideo();
+                      }
+                    : null,
                 style: const ButtonStyle(visualDensity: .compact),
                 child: const Text('完成'),
               ),

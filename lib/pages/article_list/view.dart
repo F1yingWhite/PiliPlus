@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/common/skeleton/video_card_h.dart';
+import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -26,7 +30,7 @@ class ArticleListPage extends StatefulWidget {
   State<ArticleListPage> createState() => _ArticleListPageState();
 }
 
-class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
+class _ArticleListPageState extends State<ArticleListPage> {
   final _controller = Get.put(
     ArticleListController(),
     tag: Get.parameters['id']!,
@@ -34,11 +38,19 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
 
   bool _reverse = false;
   late ThemeData theme;
+  late SliverGridDelegate _gridDelegate;
+  late double _headerExpandedHeight;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    _headerExpandedHeight =
+        kToolbarHeight + math.max(127.0, textScaler.scale(120.0) + 7);
+    _gridDelegate = Grid.videoCardHDelegate(
+      mainAxisExtent: math.max(110.0, textScaler.scale(100.0) + 12),
+    );
   }
 
   @override
@@ -48,6 +60,7 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             Obx(() => _buildHeader(_controller.list.value)),
             ViewSliverSafeArea.all(
@@ -61,22 +74,27 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
     );
   }
 
-  @override
-  Widget get gridSkeleton => SliverSafeArea(
+  Widget get _gridSkeleton => SliverSafeArea(
     top: true,
     sliver: SliverPadding(
-      padding: const .only(top: kToolbarHeight + 120),
-      sliver: super.gridSkeleton,
+      padding: EdgeInsets.only(top: _headerExpandedHeight - 7),
+      sliver: SliverGrid(
+        gridDelegate: _gridDelegate,
+        delegate: const SliverSingleChildDelegate(
+          count: 10,
+          child: VideoCardHSkeleton(),
+        ),
+      ),
     ),
   );
 
   Widget _buildBody(LoadingState<List<ArticleListItemModel>?> loadingState) {
     return switch (loadingState) {
-      Loading() => gridSkeleton,
+      Loading() => _gridSkeleton,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGridReverse.builder(
-                gridDelegate: gridDelegate,
+                gridDelegate: _gridDelegate,
                 itemBuilder: (context, index) =>
                     ArticleListItem(item: response[index]),
                 itemCount: response.length,
@@ -103,9 +121,9 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
       style: TextStyle(color: theme.colorScheme.outlineVariant),
     );
     return SliverAppBar.medium(
-      title: Text(item.name!),
+      title: Text(item.name ?? ''),
       pinned: true,
-      expandedHeight: kToolbarHeight + 127,
+      expandedHeight: _headerExpandedHeight,
       flexibleSpace: FlexibleSpaceBar(
         background: ViewSafeArea.only(
           left: true,
@@ -130,7 +148,7 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
                   crossAxisAlignment: .start,
                   children: [
                     Text(
-                      item.name!,
+                      item.name ?? '',
                       maxLines: 1,
                       overflow: .ellipsis,
                       style: TextStyle(
@@ -138,13 +156,15 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
                         fontWeight: theme.bold,
                       ),
                     ),
-                    if (_controller.author != null) ...[
+                    if (_controller.author case final author?) ...[
                       const SizedBox(height: 10),
                       GestureDetector(
                         behavior: .opaque,
-                        onTap: () => Get.toNamed(
-                          '/member?mid=${_controller.author!.mid}',
-                        ),
+                        onTap: author.mid == null
+                            ? null
+                            : () => Get.toNamed(
+                                '/member?mid=${author.mid}',
+                              ),
                         child: Row(
                           spacing: 8,
                           mainAxisSize: .min,
@@ -153,9 +173,15 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
                               width: 20,
                               height: 20,
                               type: .avatar,
-                              src: _controller.author!.face,
+                              src: author.face,
                             ),
-                            Flexible(child: Text(_controller.author!.name!)),
+                            Flexible(
+                              child: Text(
+                                author.name ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -179,6 +205,8 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
                         ],
                         style: style,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     Text.rich(
                       TextSpan(
@@ -192,6 +220,8 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
                         ],
                         style: style,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),

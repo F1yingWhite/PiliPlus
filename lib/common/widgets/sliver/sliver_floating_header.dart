@@ -113,13 +113,16 @@ class _SliverFloatingHeaderWidget extends SingleChildRenderObjectWidget {
 
 class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
   RenderSliverFloatingHeader({
-    required this._backgroundColor,
-  });
+    required Color backgroundColor,
+  }) : _backgroundColor = backgroundColor,
+       _paint = Paint()..color = backgroundColor;
 
+  final Paint _paint;
   Color _backgroundColor;
   set backgroundColor(Color value) {
     if (_backgroundColor == value) return;
     _backgroundColor = value;
+    _paint.color = value;
     markNeedsPaint();
   }
 
@@ -214,7 +217,7 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
           size.width,
           size.height + 2,
         ),
-        Paint()..color = _backgroundColor,
+        _paint,
       );
       context.paintChild(child!, offset);
     }

@@ -62,9 +62,11 @@ mixin DynReplyLocateStateMixin<T extends StatefulWidget>
         controller
           ..targetRootRpId = null
           ..targetSecondRpId = null;
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => replyReply(context, item, targetSecondRpId),
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            replyReply(context, item, targetSecondRpId);
+          }
+        });
       }
     }
     return child;
@@ -125,6 +127,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
 
   Widget buildReplyHeader() {
     final secondary = theme.colorScheme.secondary;
+    final sortStyle = TextStyle(fontSize: 13, color: secondary);
     return SliverPinnedHeader(
       backgroundColor: theme.colorScheme.surface,
       child: Padding(
@@ -147,7 +150,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
               label: Obx(
                 () => Text(
                   controller.sortType.value.descShort,
-                  style: TextStyle(fontSize: 13, color: secondary),
+                  style: sortStyle,
                 ),
               ),
             ),
@@ -178,6 +181,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
           return ArticleSliverList.builder(
             itemCount: count,
             isArticle: isArticle,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               if (hasVote) {
                 if (index == 0) {
@@ -189,6 +193,10 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
               if (index == response.length) {
                 return buildFooter();
               } else {
+                if (index >= response.length - 4 &&
+                    controller.foldCard == null) {
+                  controller.onLoadMore();
+                }
                 return buildReply(context, index, response[index]);
               }
             },

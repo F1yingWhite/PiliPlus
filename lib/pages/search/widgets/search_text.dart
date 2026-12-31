@@ -36,7 +36,11 @@ class SearchText extends StatelessWidget {
     late final colorScheme = ColorScheme.of(context);
     final hasLongPress = onLongPress != null;
     return Material(
-      color: bgColor ?? colorScheme.onInverseSurface,
+      color:
+          bgColor ??
+          (colorScheme.surface == Colors.black
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.onInverseSurface),
       borderRadius: borderRadius,
       child: InkWell(
         onTap: () => onTap?.call(text),

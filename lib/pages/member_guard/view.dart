@@ -84,6 +84,7 @@ class _MemberGuardState extends State<MemberGuard> {
               SliverPadding(
                 padding: const .only(top: 10),
                 sliver: SliverList.separated(
+                  addAutomaticKeepAlives: false,
                   itemCount: response.length,
                   itemBuilder: (context, index) {
                     if (index == response.length - 1) {

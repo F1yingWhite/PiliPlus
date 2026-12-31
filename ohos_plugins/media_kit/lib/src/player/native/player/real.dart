@@ -62,11 +62,14 @@ class NativePlayer {
     PlayerConfiguration configuration = const PlayerConfiguration(),
   }) {
     final player = NativePlayer._(configuration: configuration);
-    player.ensureSessionReady().then((_) {
-      if (!player._disposed) {
-        configuration.ready?.call();
-      }
-    });
+    player
+        .ensureSessionReady()
+        .then((_) {
+          if (!player._disposed) {
+            configuration.ready?.call();
+          }
+        })
+        .catchError((Object _) {});
     return player;
   }
 
@@ -142,7 +145,7 @@ class NativePlayer {
     null,
   );
   final ValueNotifier<int> videoRotationNotifier = ValueNotifier<int>(0);
-  final Completer<void> _firstFrameCompleter = Completer<void>();
+  Completer<void> _firstFrameCompleter = Completer<void>();
 
   Future<void> get firstFrameFuture => _firstFrameCompleter.future;
 
@@ -150,10 +153,17 @@ class NativePlayer {
   StreamSubscription<Map<String, Object?>>? _eventSub;
 
   int _sourceVersion = 0;
+  int _playStateGen = 0;
   int _seekRequestId = 0;
   int _pendingSeekRequestId = 0;
   DateTime? _pendingSeekAt;
   bool _disposed = false;
+  int _replayingLoopVersion = -1;
+  int _subtitleSeq = 0;
+  List<String> _activeVideoBackups = const <String>[];
+  List<String> _activeAudioBackups = const <String>[];
+  Map<String, String>? _activeMediaHeaders;
+  String? _activeCacheProfile;
 
   /// Whether [dispose] has been called on this player instance.
   bool get disposed => _disposed;
@@ -165,6 +175,7 @@ class NativePlayer {
   bool _hasVideoTrack = false;
   bool _hasAudioTrack = false;
   String _hwdec = 'libmpv';
+  String _configuredHwdec = 'auto-safe';
   String _activeVideoUrl = '';
   String _activeAudioUrl = '';
 
@@ -202,47 +213,108 @@ class NativePlayer {
   Future<void> ensureSessionReady() => _initFuture;
 
   Future<void> _initializeSession() async {
-    final handle = await OhosPlayerChannel.create(diagnostics: true);
-    if (_disposed) {
-      if (handle != null) {
-        await OhosPlayerChannel.release(handle.sessionId);
-      }
-      return;
-    }
+    final handle = await OhosPlayerChannel.create(diagnostics: false);
     if (handle == null) {
       return;
     }
-
-    _sessionId = handle.sessionId;
-    _textureId = handle.textureId;
-    textureIdNotifier.value = handle.textureId;
-
-    _eventSub = OhosPlayerChannel.events.listen(_onNativeEvent);
-
-    // Apply initial volume if configured differently from 100%.
-    if (_state.volume != 100.0) {
-      await OhosPlayerChannel.setVolume(
-        handle.sessionId,
-        (_state.volume / 100.0).clamp(0.0, 1.0),
-      );
+    if (_disposed) {
+      await OhosPlayerChannel.release(handle.sessionId);
+      return;
     }
 
-    final initialRotate = int.tryParse(_properties['video-rotate'] ?? '');
-    if (initialRotate != null && initialRotate != 0) {
-      await OhosPlayerChannel.setVideoRotation(handle.sessionId, initialRotate);
-    }
+    final sid = handle.sessionId;
+    try {
+      // Apply initial channel configuration before publishing _sessionId so
+      // callers waiting on _initFuture see a fully configured native session.
+      if (_state.volume != 100.0) {
+        await OhosPlayerChannel.setVolume(
+          sid,
+          (_state.volume / 100.0).clamp(0.0, 1.0),
+        );
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
 
-    final initialAf = _properties['af'];
-    if (initialAf != null && initialAf.isNotEmpty) {
-      await OhosPlayerChannel.setProperty(handle.sessionId, 'af', initialAf);
-    }
-    final initialLavfi = _properties['lavfi-complex'];
-    if (initialLavfi != null && initialLavfi.isNotEmpty) {
-      await OhosPlayerChannel.setProperty(
-        handle.sessionId,
-        'lavfi-complex',
-        _stripOuterQuotes(initialLavfi),
-      );
+      final initialRotate = int.tryParse(_properties['video-rotate'] ?? '');
+      if (initialRotate != null && initialRotate != 0) {
+        final normalizedRotate = ((initialRotate % 360) + 360) % 360;
+        _properties['video-rotate'] = normalizedRotate.toString();
+        videoRotationNotifier.value = normalizedRotate;
+        final vp = _state.videoParams.copyWith(rotate: normalizedRotate);
+        _state = _state.copyWith(videoParams: vp);
+        _addSafe(_videoParamsController, vp);
+        await OhosPlayerChannel.setVideoRotation(sid, normalizedRotate);
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
+
+      final initialVid =
+          _properties['file-local-options/vid'] ?? _properties['vid'];
+      if (initialVid != null && initialVid.isNotEmpty) {
+        final audioOnly = initialVid == 'no';
+        final nextVideoTrack = audioOnly
+            ? VideoTrack.no()
+            : (_state.tracks.video.length > 2
+                  ? _state.tracks.video[2]
+                  : VideoTrack.auto());
+        if (_state.track.video != nextVideoTrack) {
+          final nextTrack = _state.track.copyWith(video: nextVideoTrack);
+          _state = _state.copyWith(track: nextTrack);
+          _addSafe(_trackController, nextTrack);
+        }
+        await OhosPlayerChannel.setAudioOnly(sid, audioOnly);
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
+
+      final initialAf = _properties['af'];
+      if (initialAf != null && initialAf.isNotEmpty) {
+        await OhosPlayerChannel.setProperty(sid, 'af', initialAf);
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
+      final initialLavfi = _properties['lavfi-complex'];
+      if (initialLavfi != null && initialLavfi.isNotEmpty) {
+        await OhosPlayerChannel.setProperty(
+          sid,
+          'lavfi-complex',
+          _stripOuterQuotes(initialLavfi),
+        );
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
+      final initialHwdec = _properties['hwdec'];
+      if (initialHwdec != null && initialHwdec.isNotEmpty) {
+        _configuredHwdec = initialHwdec.trim().toLowerCase() == 'no'
+            ? 'no'
+            : 'auto-safe';
+        _properties['hwdec'] = _configuredHwdec;
+        await OhosPlayerChannel.setProperty(sid, 'hwdec', _configuredHwdec);
+        if (_disposed) {
+          await OhosPlayerChannel.release(sid);
+          return;
+        }
+      }
+
+      _sessionId = sid;
+      _textureId = handle.textureId;
+      textureIdNotifier.value = handle.textureId;
+      _eventSub = OhosPlayerChannel.events.listen(_onNativeEvent);
+    } catch (_) {
+      if (_sessionId == null) {
+        await OhosPlayerChannel.release(sid);
+      }
+      rethrow;
     }
   }
 
@@ -299,11 +371,16 @@ class NativePlayer {
     }
 
     _current = List<Media>.unmodifiable(playlist.medias);
-    _sourceVersion++;
+    final version = ++_sourceVersion;
+    _playStateGen++;
     _opened = true;
     _loaded = false;
     _firstFrameReceived = false;
     _bufferEmittedForSource = false;
+    _replayingLoopVersion = -1;
+    if (_firstFrameCompleter.isCompleted) {
+      _firstFrameCompleter = Completer<void>();
+    }
 
     final extras = target.extras;
     final extraAudioFiles =
@@ -318,18 +395,36 @@ class NativePlayer {
     final explicitAudioOnly =
         extras?['vid']?.toString() == 'no' ||
         extras?['file-local-options/vid']?.toString() == 'no';
-    _hasVideoTrack = parsed.isEdl && !explicitAudioOnly;
+    _hasVideoTrack = !explicitAudioOnly;
     _hasAudioTrack = parsed.audioUrl.isNotEmpty || !parsed.isEdl;
 
     // Reset subtitle output when switching media; external subtitle tracks are
     // re-selected by PiliPlus via [setSubtitleTrack].
+    _subtitleSeq++;
     _subtitleCues = const <SubtitleCue>[];
+
+    // Normalize per-media rotation and clear stale rotation from prior media.
+    final rotateRaw = extras?['video-rotate']?.toString();
+    final parsedRotate = int.tryParse(rotateRaw ?? '') ?? 0;
+    final targetRotate = ((parsedRotate % 360) + 360) % 360;
+    final prevRotate = _state.videoParams.rotate ?? 0;
+    final prevPropRotate = int.tryParse(_properties['video-rotate'] ?? '') ?? 0;
+    final rotateChanged =
+        targetRotate != prevRotate ||
+        targetRotate != videoRotationNotifier.value ||
+        targetRotate != prevPropRotate;
+    _properties['video-rotate'] = targetRotate.toString();
+    videoRotationNotifier.value = targetRotate;
+    final nextVideoParams = _state.videoParams.copyWith(rotate: targetRotate);
 
     final startPos = target.start ?? Duration.zero;
     final prevPlaying = _state.playing;
     final prevDuration = _state.duration;
     final newTracks = _buildTracks(width: 0, height: 0);
-    final newTrack = _buildActiveTrack(newTracks);
+    final newTrack = _buildActiveTrack(
+      newTracks,
+      subtitle: SubtitleTrack.no(),
+    );
 
     _pendingSeekRequestId = 0;
     _pendingSeekAt = null;
@@ -343,6 +438,7 @@ class NativePlayer {
       buffering: true,
       width: 0,
       height: 0,
+      videoParams: nextVideoParams,
       tracks: newTracks,
       track: newTrack,
       subtitle: const <String>['', ''],
@@ -357,6 +453,9 @@ class NativePlayer {
     if (prevDuration != Duration.zero) {
       _addSafe(_durationController, Duration.zero);
     }
+    if (rotateChanged) {
+      _addSafe(_videoParamsController, nextVideoParams);
+    }
     _addSafe(_completedController, false);
     _addSafe(_bufferingController, true);
     _addSafe(_positionController, startPos);
@@ -365,31 +464,48 @@ class NativePlayer {
     _addSafe(_subtitleController, const <String>['', '']);
 
     final sid = _sessionId;
-    if (sid == null) return;
-
-    await OhosPlayerChannel.setAudioOnly(sid, explicitAudioOnly);
-
-    // Apply optional per-media rotation before opening.
-    final rotateRaw = extras?['video-rotate']?.toString();
-    if (rotateRaw != null) {
-      final deg = int.tryParse(rotateRaw);
-      if (deg != null) {
-        _properties['video-rotate'] = deg.toString();
-        videoRotationNotifier.value = ((deg % 360) + 360) % 360;
-        await OhosPlayerChannel.setVideoRotation(sid, deg);
+    if (sid == null) {
+      final wasPlaying = _state.playing;
+      final wasBuffering = _state.buffering;
+      _state = _state.copyWith(playing: false, buffering: false);
+      if (wasPlaying) {
+        _addSafe(_playingController, false);
       }
+      if (wasBuffering) {
+        _addSafe(_bufferingController, false);
+      }
+      if (!_firstFrameCompleter.isCompleted) {
+        _firstFrameCompleter.complete();
+      }
+      _addSafe(
+        _errorController,
+        'Failed to initialize native HarmonyOS player session',
+      );
+      return;
     }
 
-    final mergedHeaders = _buildEffectiveHeaders(target.httpHeaders);
+    _activeMediaHeaders = target.httpHeaders == null
+        ? null
+        : Map<String, String>.unmodifiable(target.httpHeaders!);
+    final mergedHeaders = _buildEffectiveHeaders(_activeMediaHeaders);
     final proxy =
         extras?['http-proxy']?.toString() ?? _properties['http-proxy'] ?? '';
     final videoBackups = _parseBackupList(extras?['bili-video-backups']);
     final audioBackups = _parseBackupList(extras?['bili-audio-backups']);
+    _activeVideoBackups = videoBackups;
+    _activeAudioBackups = audioBackups;
 
     final rawLavfi = extras?['lavfi-complex']?.toString() ?? '';
     final normalizedLavfi = _stripOuterQuotes(rawLavfi);
     _properties['lavfi-complex'] = normalizedLavfi;
-    await OhosPlayerChannel.setProperty(sid, 'lavfi-complex', normalizedLavfi);
+
+    final hintWidth = _parsePositiveInt(extras?['bili-hint-width']);
+    final hintHeight = _parsePositiveInt(extras?['bili-hint-height']);
+    final cacheProfile = _resolveCacheProfile(parsed.videoUrl, extras);
+    _activeCacheProfile = cacheProfile;
+    final exactStartRaw = extras?['bili-exact-start'];
+    final exactStart =
+        exactStartRaw == true || exactStartRaw?.toString() == '1';
 
     await OhosPlayerChannel.open(
       sessionId: sid,
@@ -400,9 +516,97 @@ class NativePlayer {
       headers: mergedHeaders,
       proxy: proxy,
       startSeconds: startPos.inMilliseconds / 1000.0,
-      sourceVersion: _sourceVersion,
+      sourceVersion: version,
       autoPlay: play,
+      audioOnly: explicitAudioOnly,
+      lavfiComplex: normalizedLavfi,
+      videoRotation: targetRotate,
+      hintWidth: hintWidth,
+      hintHeight: hintHeight,
+      cacheProfile: cacheProfile,
+      exactStart: exactStart,
     );
+  }
+
+  /// Preloads [media] into the native HarmonyOS preloader slot so a subsequent
+  /// [open] call with matching URLs can adopt the warmed native player.
+  Future<bool> preload(Media media) async {
+    if (_disposed) return false;
+    await _initFuture;
+    if (_disposed) return false;
+
+    final extras = media.extras;
+    final extraAudioFiles =
+        extras?['audio-files']?.toString() ?? _properties['audio-files'] ?? '';
+    final parsed = parseMediaUri(media.uri, externalAudioUrl: extraAudioFiles);
+    if (parsed.videoUrl.isEmpty) return false;
+
+    final mergedHeaders = _buildEffectiveHeaders(media.httpHeaders);
+    final proxy =
+        extras?['http-proxy']?.toString() ?? _properties['http-proxy'] ?? '';
+    final videoBackups = _parseBackupList(extras?['bili-video-backups']);
+    final audioBackups = _parseBackupList(extras?['bili-audio-backups']);
+    final cacheProfile = _resolveCacheProfile(parsed.videoUrl, extras);
+    final exactStartRaw = extras?['bili-exact-start'];
+    final exactStart =
+        exactStartRaw == true || exactStartRaw?.toString() == '1';
+    final startPos = media.start ?? Duration.zero;
+    final startSeconds = startPos > Duration.zero
+        ? startPos.inMilliseconds / 1000.0
+        : 0.0;
+
+    return OhosPlayerChannel.preloadMedia(
+      videoUrl: parsed.videoUrl,
+      audioUrl: parsed.audioUrl.isEmpty ? null : parsed.audioUrl,
+      videoBackups: videoBackups.isEmpty ? null : videoBackups,
+      audioBackups: audioBackups.isEmpty ? null : audioBackups,
+      headers: mergedHeaders.isEmpty ? null : mergedHeaders,
+      proxy: proxy.isEmpty ? null : proxy,
+      startSeconds: startSeconds,
+      cacheProfile: cacheProfile,
+      exactStart: exactStart,
+      hwdec: _configuredHwdec,
+    );
+  }
+
+  /// Cancels any active native HarmonyOS preloaded media instance.
+  Future<void> cancelPreload() async {
+    if (_disposed) return;
+    await OhosPlayerChannel.cancelPreload();
+  }
+
+  static int? _parsePositiveInt(Object? raw) {
+    if (raw is int) return raw > 0 ? raw : null;
+    if (raw is num) {
+      final value = raw.toInt();
+      return value > 0 ? value : null;
+    }
+    if (raw is String) {
+      final value = int.tryParse(raw.trim());
+      return (value != null && value > 0) ? value : null;
+    }
+    return null;
+  }
+
+  static String _resolveCacheProfile(
+    String videoUrl,
+    Map<String, Object?>? extras,
+  ) {
+    final cacheOpt = extras?['cache']?.toString().trim().toLowerCase();
+    final trimmed = videoUrl.trim();
+    final isLocalUrl =
+        trimmed.startsWith('file://') ||
+        trimmed.startsWith('/') ||
+        (trimmed.length >= 2 && trimmed[1] == ':');
+    if (cacheOpt == 'no' || isLocalUrl) {
+      return 'local';
+    }
+    final isLiveFlag = extras?['bili-is-live']?.toString();
+    final maxBackBytes = extras?['demuxer-max-back-bytes']?.toString();
+    if (isLiveFlag == '1' || isLiveFlag == 'true' || maxBackBytes == '0') {
+      return 'live';
+    }
+    return 'vod';
   }
 
   static List<String> _parseBackupList(Object? raw) {
@@ -430,13 +634,21 @@ class NativePlayer {
     final sid = _sessionId;
     if (sid == null) return;
 
+    final version = _sourceVersion;
+    final gen = ++_playStateGen;
     // If replaying from EOF (e.g. single-cycle audio mode), rewind first.
     if (_state.completed) {
       await seek(Duration.zero);
+      if (_disposed || version != _sourceVersion || gen != _playStateGen) {
+        return;
+      }
     }
 
     await OhosPlayerChannel.play(sid);
-    if (!_disposed && (!_state.playing || _state.completed)) {
+    if (!_disposed &&
+        gen == _playStateGen &&
+        version == _sourceVersion &&
+        (!_state.playing || _state.completed)) {
       _state = _state.copyWith(playing: true, completed: false);
       _addSafe(_completedController, false);
       _addSafe(_playingController, true);
@@ -451,8 +663,13 @@ class NativePlayer {
     final sid = _sessionId;
     if (sid == null) return;
 
+    final version = _sourceVersion;
+    final gen = ++_playStateGen;
     await OhosPlayerChannel.pause(sid);
-    if (!_disposed && _state.playing) {
+    if (!_disposed &&
+        gen == _playStateGen &&
+        version == _sourceVersion &&
+        _state.playing) {
       _state = _state.copyWith(playing: false);
       _addSafe(_playingController, false);
     }
@@ -472,16 +689,27 @@ class NativePlayer {
     if (_disposed) return;
     await _initFuture;
     if (_disposed) return;
-    final sid = _sessionId;
-    if (sid != null) {
-      await OhosPlayerChannel.pause(sid);
-    }
+    _sourceVersion++;
+    _playStateGen++;
+    _subtitleSeq++;
     _opened = false;
     _loaded = false;
     _firstFrameReceived = false;
+    _replayingLoopVersion = -1;
+    _activeMediaHeaders = null;
+    _activeCacheProfile = null;
+    if (!_firstFrameCompleter.isCompleted) {
+      _firstFrameCompleter.complete();
+    }
+    final sid = _sessionId;
+    if (sid != null) {
+      await OhosPlayerChannel.stop(sid);
+    }
+    if (_disposed || _opened) return;
     _current = const <Media>[];
     _subtitleCues = const <SubtitleCue>[];
     videoRectNotifier.value = null;
+    final clearedTrack = _state.track.copyWith(subtitle: SubtitleTrack.no());
     _state = _state.copyWith(
       playlist: const Playlist(<Media>[]),
       playing: false,
@@ -492,6 +720,7 @@ class NativePlayer {
       buffer: Duration.zero,
       width: 0,
       height: 0,
+      track: clearedTrack,
       subtitle: const <String>['', ''],
     );
     _addSafe(_sizeController, const (0, 0));
@@ -499,11 +728,12 @@ class NativePlayer {
     _addSafe(_bufferingController, false);
     _addSafe(_positionController, Duration.zero);
     _addSafe(_durationController, Duration.zero);
+    _addSafe(_trackController, clearedTrack);
     _addSafe(_subtitleController, const <String>['', '']);
   }
 
   /// Seeks to [duration].
-  Future<void> seek(Duration duration) async {
+  Future<void> seek(Duration duration, {bool precise = true}) async {
     if (_disposed) return;
     await _initFuture;
     if (_disposed) return;
@@ -522,13 +752,13 @@ class NativePlayer {
       sid,
       clamped.inMilliseconds / 1000.0,
       requestId: _seekRequestId,
-      precise: true,
+      precise: precise,
     );
   }
 
   /// Sets playback speed multiplier (0.25 .. 4.0).
   Future<void> setRate(double rate) async {
-    if (_disposed) return;
+    if (_disposed || !rate.isFinite) return;
     await _initFuture;
     if (_disposed) return;
     final safeRate = rate.clamp(0.25, 4.0).toDouble();
@@ -543,7 +773,7 @@ class NativePlayer {
 
   /// Sets volume on mpv's `0.0 .. 100.0` scale (mapped to `0.0 .. 1.0` natively).
   Future<void> setVolume(double volume) async {
-    if (_disposed) return;
+    if (_disposed || !volume.isFinite) return;
     await _initFuture;
     if (_disposed) return;
     final safeVol = volume < 0.0 ? 0.0 : volume;
@@ -605,18 +835,39 @@ class NativePlayer {
 
     if (track.uri && track.id.isNotEmpty) {
       _properties['audio-files'] = track.id;
+      _activeAudioUrl = track.id;
       final sid = _sessionId;
       if (sid != null && _activeVideoUrl.isNotEmpty) {
-        _sourceVersion++;
+        final version = ++_sourceVersion;
+        _loaded = false;
+        _firstFrameReceived = false;
+        _replayingLoopVersion = -1;
+        if (_firstFrameCompleter.isCompleted) {
+          _firstFrameCompleter = Completer<void>();
+        }
+        final audioOnly = _state.track.video.id == 'no';
+        final lavfiComplex = _stripOuterQuotes(
+          _properties['lavfi-complex'] ?? '',
+        );
+        final videoRotation = ((videoRotationNotifier.value % 360) + 360) % 360;
+        final cacheProfile =
+            _activeCacheProfile ?? _resolveCacheProfile(_activeVideoUrl, null);
         await OhosPlayerChannel.open(
           sessionId: sid,
           videoUrl: _activeVideoUrl,
           audioUrl: track.id,
-          headers: _buildEffectiveHeaders(null),
+          videoBackups: _activeVideoBackups,
+          audioBackups: _activeAudioBackups,
+          headers: _buildEffectiveHeaders(_activeMediaHeaders),
           proxy: _properties['http-proxy'] ?? '',
           startSeconds: _state.position.inMilliseconds / 1000.0,
-          sourceVersion: _sourceVersion,
+          sourceVersion: version,
           autoPlay: _state.playing,
+          audioOnly: audioOnly,
+          lavfiComplex: lavfiComplex,
+          videoRotation: videoRotation,
+          cacheProfile: cacheProfile,
+          exactStart: true,
         );
       }
     }
@@ -626,6 +877,7 @@ class NativePlayer {
   /// `memory://<WebVTT>`, or a local `.vtt`/`.srt` file path).
   Future<void> setSubtitleTrack(SubtitleTrack track) async {
     if (_disposed) return;
+    final seq = ++_subtitleSeq;
 
     final nextTrack = _state.track.copyWith(subtitle: track);
     _state = _state.copyWith(track: nextTrack);
@@ -643,22 +895,29 @@ class NativePlayer {
     } else if (track.data) {
       rawContent = track.id;
     } else if (track.uri) {
-      final path = track.id.startsWith('file://')
-          ? track.id.substring('file://'.length)
-          : track.id;
+      final parsedUri = Uri.tryParse(track.id);
+      String path;
+      if (parsedUri != null && parsedUri.scheme == 'file') {
+        try {
+          path = parsedUri.host.isEmpty
+              ? parsedUri.toFilePath()
+              : Uri.decodeComponent(parsedUri.path);
+        } catch (_) {
+          path = parsedUri.path;
+        }
+      } else {
+        path = track.id;
+      }
       if (!path.startsWith('http://') && !path.startsWith('https://')) {
         try {
-          final file = File(path);
-          if (file.existsSync()) {
-            rawContent = await file.readAsString();
-          }
+          rawContent = await File(path).readAsString();
         } catch (_) {
           rawContent = null;
         }
       }
     }
 
-    if (_disposed) return;
+    if (_disposed || seq != _subtitleSeq) return;
     if (rawContent != null && rawContent.isNotEmpty) {
       _subtitleCues = SubtitleParser.parse(rawContent);
       _updateSubtitleForPosition(_state.position);
@@ -680,7 +939,6 @@ class NativePlayer {
     if (_disposed) return;
     _properties[name] = value;
 
-    final sid = _sessionId;
     switch (name) {
       case 'volume':
         final v = double.tryParse(value);
@@ -695,16 +953,34 @@ class NativePlayer {
       case 'video-rotate':
         final deg = int.tryParse(value) ?? 0;
         final normalized = ((deg % 360) + 360) % 360;
+        final normalizedStr = normalized.toString();
+        _properties['video-rotate'] = normalizedStr;
         videoRotationNotifier.value = normalized;
         final vp = _state.videoParams.copyWith(rotate: normalized);
         _state = _state.copyWith(videoParams: vp);
         _addSafe(_videoParamsController, vp);
+        await _initFuture;
+        if (_disposed || _properties['video-rotate'] != normalizedStr) return;
+        final sid = _sessionId;
         if (sid != null) {
           await OhosPlayerChannel.setVideoRotation(sid, normalized);
         }
       case 'vid':
       case 'file-local-options/vid':
         final audioOnly = value == 'no';
+        final nextVideoTrack = audioOnly
+            ? VideoTrack.no()
+            : (_state.tracks.video.length > 2
+                  ? _state.tracks.video[2]
+                  : VideoTrack.auto());
+        if (_state.track.video != nextVideoTrack) {
+          final nextTrack = _state.track.copyWith(video: nextVideoTrack);
+          _state = _state.copyWith(track: nextTrack);
+          _addSafe(_trackController, nextTrack);
+        }
+        await _initFuture;
+        if (_disposed || _properties[name] != value) return;
+        final sid = _sessionId;
         if (sid != null) {
           await OhosPlayerChannel.setAudioOnly(sid, audioOnly);
         }
@@ -713,14 +989,35 @@ class NativePlayer {
       case 'referrer':
         setMediaHeader(referer: value);
       case 'af':
+        await _initFuture;
+        if (_disposed || _properties['af'] != value) return;
+        final sid = _sessionId;
         if (sid != null) {
           await OhosPlayerChannel.setProperty(sid, 'af', value);
         }
       case 'lavfi-complex':
         final normalized = _stripOuterQuotes(value);
         _properties['lavfi-complex'] = normalized;
+        await _initFuture;
+        if (_disposed || _properties['lavfi-complex'] != normalized) return;
+        final sid = _sessionId;
         if (sid != null) {
           await OhosPlayerChannel.setProperty(sid, 'lavfi-complex', normalized);
+        }
+      case 'hwdec':
+        final normalized = value.trim().toLowerCase() == 'no'
+            ? 'no'
+            : 'auto-safe';
+        _properties['hwdec'] = normalized;
+        if (normalized == _configuredHwdec && _sessionId != null) {
+          return;
+        }
+        _configuredHwdec = normalized;
+        await _initFuture;
+        if (_disposed || _properties['hwdec'] != normalized) return;
+        final sid = _sessionId;
+        if (sid != null) {
+          await OhosPlayerChannel.setProperty(sid, 'hwdec', normalized);
         }
       default:
         break;
@@ -811,9 +1108,17 @@ class NativePlayer {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    if (!_firstFrameCompleter.isCompleted) {
+      _firstFrameCompleter.complete();
+    }
 
     await _eventSub?.cancel();
     _eventSub = null;
+
+    // Wait for any in-flight native create() to finish so release is serialized.
+    try {
+      await _initFuture;
+    } catch (_) {}
 
     final sid = _sessionId;
     _sessionId = null;
@@ -859,12 +1164,25 @@ class NativePlayer {
     ]);
   }
 
+  static int? _safeToInt(Object? raw) {
+    if (raw is int) return raw;
+    if (raw is num && raw.isFinite) return raw.toInt();
+    return null;
+  }
+
+  static Duration _secondsToDuration(double seconds) {
+    if (!seconds.isFinite || seconds <= 0) return Duration.zero;
+    final ms = seconds * 1000.0;
+    if (!ms.isFinite) return const Duration(milliseconds: 1 << 50);
+    return Duration(milliseconds: ms.round().clamp(0, 1 << 50));
+  }
+
   void _onNativeEvent(Map<String, Object?> payload) {
-    if (_disposed) return;
-    final sid = (payload['sessionId'] as num?)?.toInt();
+    if (_disposed || !_opened) return;
+    final sid = _safeToInt(payload['sessionId']);
     if (sid == null || sid != _sessionId) return;
 
-    final sourceVersion = (payload['sourceVersion'] as num?)?.toInt() ?? 0;
+    final sourceVersion = _safeToInt(payload['sourceVersion']) ?? 0;
     if (sourceVersion > 0 && sourceVersion < _sourceVersion) {
       return;
     }
@@ -881,16 +1199,22 @@ class NativePlayer {
     final posSec = (payload['position'] as num?)?.toDouble() ?? 0.0;
     final durSec = (payload['duration'] as num?)?.toDouble() ?? 0.0;
     final bufSec = (payload['bufferedSeconds'] as num?)?.toDouble() ?? posSec;
-    final width = (payload['width'] as num?)?.toInt() ?? 0;
-    final height = (payload['height'] as num?)?.toInt() ?? 0;
-    final rotation = (payload['videoRotation'] as num?)?.toInt() ?? 0;
+    final width = _safeToInt(payload['width']) ?? 0;
+    final height = _safeToInt(payload['height']) ?? 0;
+    final rotation = _safeToInt(payload['videoRotation']) ?? 0;
     final paused = payload['paused'] == true;
     final buffering = payload['buffering'] == true;
     final eof = payload['eof'] == true;
     final loaded = payload['loaded'] == true;
-    final speed = (payload['speed'] as num?)?.toDouble() ?? _state.rate;
+    final rawSpeed = (payload['speed'] as num?)?.toDouble();
+    final speed = (rawSpeed != null && rawSpeed.isFinite)
+        ? rawSpeed
+        : _state.rate;
     final hwdec = payload['hwdec']?.toString() ?? '';
-    final videoFps = (payload['videoFps'] as num?)?.toDouble() ?? 0.0;
+    final rawVideoFps = (payload['videoFps'] as num?)?.toDouble();
+    final videoFps = (rawVideoFps != null && rawVideoFps.isFinite)
+        ? rawVideoFps
+        : 0.0;
 
     if (hwdec.isNotEmpty) {
       _hwdec = hwdec;
@@ -899,15 +1223,15 @@ class NativePlayer {
       _loaded = true;
     }
 
-    final pos = Duration(
-      milliseconds: (posSec * 1000).round().clamp(0, 1 << 50),
-    );
-    final dur = Duration(
-      milliseconds: (durSec * 1000).round().clamp(0, 1 << 50),
-    );
-    final buf = Duration(
-      milliseconds: (bufSec * 1000).round().clamp(0, 1 << 50),
-    );
+    final pos = posSec.isFinite
+        ? _secondsToDuration(posSec)
+        : _state.position;
+    final dur = durSec.isFinite
+        ? _secondsToDuration(durSec)
+        : Duration.zero;
+    final buf = bufSec.isFinite
+        ? _secondsToDuration(bufSec)
+        : _state.buffer;
 
     final prev = _state;
     var next = prev;
@@ -1012,14 +1336,32 @@ class NativePlayer {
       _addSafe(_rateController, next.rate);
     }
     if (playingChanged) {
+      _playStateGen++;
       _addSafe(_playingController, effectivePlaying);
     }
     if (completedChanged) {
       _addSafe(_completedController, effectiveEof);
       if (effectiveEof && _state.playlistMode == PlaylistMode.single) {
-        seek(Duration.zero).then((_) => play());
+        _triggerSingleLoopReplay();
       }
     }
+  }
+
+  void _triggerSingleLoopReplay() {
+    if (_disposed || !_opened || _replayingLoopVersion == _sourceVersion) {
+      return;
+    }
+    final version = _sourceVersion;
+    _replayingLoopVersion = version;
+    seek(Duration.zero).then((_) {
+      if (!_disposed && _opened && version == _sourceVersion) {
+        return play();
+      }
+    }).catchError((Object _) {}).whenComplete(() {
+      if (_replayingLoopVersion == version) {
+        _replayingLoopVersion = -1;
+      }
+    });
   }
 
   void _handleDiscretePayload(Map<String, Object?> payload) {
@@ -1028,8 +1370,8 @@ class NativePlayer {
       case 'ready':
         _loaded = true;
         final durSec = (payload['duration'] as num?)?.toDouble() ?? 0.0;
-        if (durSec > 0) {
-          final dur = Duration(milliseconds: (durSec * 1000).round());
+        if (durSec.isFinite && durSec > 0) {
+          final dur = _secondsToDuration(durSec);
           if (dur != _state.duration) {
             _state = _state.copyWith(duration: dur);
             _addSafe(_durationController, dur);
@@ -1045,8 +1387,8 @@ class NativePlayer {
         if (!_firstFrameCompleter.isCompleted) {
           _firstFrameCompleter.complete();
         }
-        final width = (payload['width'] as num?)?.toInt() ?? _state.width;
-        final height = (payload['height'] as num?)?.toInt() ?? _state.height;
+        final width = _safeToInt(payload['width']) ?? _state.width;
+        final height = _safeToInt(payload['height']) ?? _state.height;
         if (width > 0 && height > 0) {
           if (width != _state.width || height != _state.height) {
             _hasVideoTrack = true;
@@ -1086,14 +1428,17 @@ class NativePlayer {
           _addSafe(_bufferingController, false);
         }
       case 'seekDone':
-        final reqId = (payload['requestId'] as num?)?.toInt() ?? 0;
+        final reqId = _safeToInt(payload['requestId']) ?? 0;
+        if (_pendingSeekRequestId > 0 && reqId < _pendingSeekRequestId) {
+          break;
+        }
         if (reqId == 0 || reqId >= _pendingSeekRequestId) {
           _pendingSeekRequestId = 0;
           _pendingSeekAt = null;
         }
         final posSec = (payload['position'] as num?)?.toDouble() ?? -1.0;
-        if (posSec >= 0) {
-          final pos = Duration(milliseconds: (posSec * 1000).round());
+        if (posSec.isFinite && posSec >= 0) {
+          final pos = _secondsToDuration(posSec);
           _state = _state.copyWith(position: pos);
           _addSafe(_positionController, pos);
           _updateSubtitleForPosition(pos);
@@ -1103,16 +1448,17 @@ class NativePlayer {
         final wasCompleted = _state.completed;
         _state = _state.copyWith(playing: false, completed: true);
         if (wasPlaying) {
+          _playStateGen++;
           _addSafe(_playingController, false);
         }
         if (!wasCompleted) {
           _addSafe(_completedController, true);
         }
         if (_state.playlistMode == PlaylistMode.single) {
-          seek(Duration.zero).then((_) => play());
+          _triggerSingleLoopReplay();
         }
       case 'error':
-        final code = (payload['errorCode'] as num?)?.toInt() ?? -1;
+        final code = _safeToInt(payload['errorCode']) ?? -1;
         final rawMsg = payload['errorMessage']?.toString() ?? 'Playback error';
         final isAudioError = rawMsg.contains('音轨');
         final isHttpVideo =
@@ -1122,7 +1468,9 @@ class NativePlayer {
             _activeAudioUrl.startsWith('https://') ||
             _activeAudioUrl.startsWith('http://');
         final String msg;
-        if (isAudioError && isHttpAudio) {
+        if (rawMsg.contains('UNSUPPORTED_CODEC')) {
+          msg = 'Could not open codec ($rawMsg)';
+        } else if (isAudioError && isHttpAudio) {
           msg = 'Can not open external file $_activeAudioUrl ($rawMsg)';
         } else if (!_loaded && code != 0 && isHttpVideo) {
           msg = 'Failed to open $_activeVideoUrl ($rawMsg)';
@@ -1131,9 +1479,23 @@ class NativePlayer {
         } else {
           msg = rawMsg;
         }
-        if (!_loaded && _state.playing) {
-          _state = _state.copyWith(playing: false);
-          _addSafe(_playingController, false);
+        final clearPlaying = !isAudioError && _state.playing;
+        final clearBuffering = _state.buffering;
+        if (clearPlaying || clearBuffering) {
+          _state = _state.copyWith(
+            playing: clearPlaying ? false : _state.playing,
+            buffering: clearBuffering ? false : _state.buffering,
+          );
+          if (clearPlaying) {
+            _playStateGen++;
+            _addSafe(_playingController, false);
+          }
+          if (clearBuffering) {
+            _addSafe(_bufferingController, false);
+          }
+        }
+        if (!isAudioError && !_firstFrameCompleter.isCompleted) {
+          _firstFrameCompleter.complete();
         }
         _addSafe(
           _logController,
@@ -1188,11 +1550,19 @@ class NativePlayer {
     );
   }
 
-  Track _buildActiveTrack(Tracks tracks) {
+  Track _buildActiveTrack(Tracks tracks, {SubtitleTrack? subtitle}) {
+    final currentVideo = _state.track.video;
+    final currentAudio = _state.track.audio;
+    final video = currentVideo.id == 'no'
+        ? currentVideo
+        : (tracks.video.length > 2 ? tracks.video[2] : VideoTrack.no());
+    final audio = currentAudio.uri
+        ? currentAudio
+        : (tracks.audio.length > 2 ? tracks.audio[2] : AudioTrack.no());
     return Track(
-      video: tracks.video.length > 2 ? tracks.video[2] : VideoTrack.no(),
-      audio: tracks.audio.length > 2 ? tracks.audio[2] : AudioTrack.no(),
-      subtitle: _state.track.subtitle,
+      video: video,
+      audio: audio,
+      subtitle: subtitle ?? _state.track.subtitle,
     );
   }
 

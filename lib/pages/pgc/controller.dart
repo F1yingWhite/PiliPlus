@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/pgc.dart';
@@ -58,6 +60,7 @@ class PgcController
   }
 
   // follow
+  int _followReqGen = 0;
   late int followPage = 1;
   late RxInt followCount = (-1).obs;
   late bool followLoading = false;
@@ -75,13 +78,19 @@ class PgcController
       PgcHttp.pgcTimeline(types: 1, before: 6, after: 6),
       PgcHttp.pgcTimeline(types: 4, before: 6, after: 6),
     ]);
+    if (isClosed) return;
+    if (!res.first.isSuccess && !res[1].isSuccess) {
+      timelineState.value = res.first;
+      return;
+    }
     final list1 = res.first.dataOrNull;
     final list2 = res[1].dataOrNull;
     if (list1 != null &&
         list2 != null &&
         list1.isNotEmpty &&
         list2.isNotEmpty) {
-      for (var i = 0; i < list1.length; i++) {
+      final len = math.min(list1.length, list2.length);
+      for (var i = 0; i < len; i++) {
         list1[i].addAll(list2[i]);
       }
     }
@@ -91,47 +100,63 @@ class PgcController
   // 我的订阅
   Future<void> queryPgcFollow([bool isRefresh = true]) async {
     if (!accountService.isLogin.value ||
-        followLoading ||
-        (!isRefresh && followEnd)) {
+        (!isRefresh && (followLoading || followEnd))) {
       return;
     }
+    if (isRefresh) {
+      followPage = 1;
+      followEnd = false;
+    }
+    final reqGen = ++_followReqGen;
     followLoading = true;
-    final res = await FavHttp.favPgc(
-      type: tabType == HomeTabType.bangumi ? 1 : 2,
-      pn: followPage,
-    );
-
-    if (res case Success(:final response)) {
-      final list = response.list;
-      followCount.value = response.total ?? -1;
-
-      if (list == null || list.isEmpty) {
-        followEnd = true;
-        if (isRefresh) {
-          followState.value = Success(list);
-        }
-        followLoading = false;
+    try {
+      final res = await FavHttp.favPgc(
+        type: tabType == HomeTabType.bangumi ? 1 : 2,
+        pn: followPage,
+      );
+      if (isClosed ||
+          reqGen != _followReqGen ||
+          !accountService.isLogin.value) {
         return;
       }
 
-      if (isRefresh) {
-        if (list.length >= followCount.value) {
+      if (res case Success(:final response)) {
+        final list = response.list;
+        followCount.value = response.total ?? -1;
+
+        if (list == null || list.isEmpty) {
           followEnd = true;
+          if (isRefresh) {
+            followState.value = Success(list);
+          }
+          return;
         }
-        followState.value = Success(list);
-        followController.jumpToTop();
-      } else if (followState.value case Success(:final response)) {
-        final currentList = response!..addAll(list);
-        if (currentList.length >= followCount.value) {
-          followEnd = true;
+
+        if (isRefresh) {
+          if (followCount.value >= 0 && list.length >= followCount.value) {
+            followEnd = true;
+          }
+          followState.value = Success(list);
+          if (followController.hasClients) {
+            followController.jumpToTop();
+          }
+        } else if (followState.value case Success(:final response?)) {
+          final currentList = response..addAll(list);
+          if (followCount.value >= 0 &&
+              currentList.length >= followCount.value) {
+            followEnd = true;
+          }
+          followState.refresh();
         }
-        followState.refresh();
+        followPage++;
+      } else if (isRefresh) {
+        followState.value = res as Error;
       }
-      followPage++;
-    } else if (isRefresh) {
-      followState.value = res as Error;
+    } finally {
+      if (reqGen == _followReqGen) {
+        followLoading = false;
+      }
     }
-    followLoading = false;
   }
 
   @override
@@ -151,6 +176,11 @@ class PgcController
     if (isLogin) {
       _refreshPgcFollow();
     } else {
+      _followReqGen++;
+      followLoading = false;
+      followPage = 1;
+      followEnd = false;
+      followCount.value = -1;
       followState.value = LoadingState.loading();
     }
   }

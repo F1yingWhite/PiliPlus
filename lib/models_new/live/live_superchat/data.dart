@@ -7,10 +7,11 @@ class SuperChatData {
 
   factory SuperChatData.fromJson(Map<String, dynamic> json, int roomId) =>
       SuperChatData(
-        list: (json['list'] as List<dynamic>?)
-            ?.map(
-              (e) => SuperChatItem.fromJson(e as Map<String, dynamic>, roomId),
-            )
-            .toList(),
+        list: json['list'] is List
+            ? (json['list'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map((e) => SuperChatItem.fromJson(e, roomId))
+                  .toList()
+            : null,
       );
 }

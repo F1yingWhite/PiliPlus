@@ -42,12 +42,19 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
+                  final item = response[index];
                   return VideoCardH(
-                    videoItem: response[index],
-                    onRemove: () => _relatedController.loadingState
-                      ..value.data!.removeAt(index)
-                      ..refresh(),
+                    videoItem: item,
+                    onRemove: () {
+                      if (_relatedController.isClosed) return;
+                      if (_relatedController.loadingState.value.dataOrNull
+                              ?.remove(item) ==
+                          true) {
+                        _relatedController.loadingState.refresh();
+                      }
+                    },
                   );
                 },
                 itemCount: response.length,

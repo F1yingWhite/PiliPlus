@@ -38,6 +38,7 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -64,15 +65,31 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
           ),
         );
       case Success(:final response):
-        final divider = Divider(
-          indent: 72,
-          endIndent: 20,
-          height: 6,
-          color: Colors.grey.withValues(alpha: 0.1),
-        );
-        return SliverMainAxisGroup(
-          slivers: [
-            if (_controller.card != null) ...[
+        final Widget content;
+        if (response != null && response.isNotEmpty) {
+          final divider = Divider(
+            indent: 72,
+            endIndent: 20,
+            height: 6,
+            color: Colors.grey.withValues(alpha: 0.1),
+          );
+          content = SliverList.separated(
+            addAutomaticKeepAlives: false,
+            itemCount: response.length,
+            itemBuilder: (context, index) {
+              if (index >= response.length - 4) {
+                _controller.onLoadMore();
+              }
+              return _buildItem(theme, response[index]);
+            },
+            separatorBuilder: (context, index) => divider,
+          );
+        } else {
+          content = HttpError(onReload: _controller.onReload);
+        }
+        if (_controller.card != null) {
+          return SliverMainAxisGroup(
+            slivers: [
               _buildCard(_controller.card!),
               SliverToBoxAdapter(
                 child: Divider(
@@ -80,19 +97,11 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
                   color: Colors.grey.withValues(alpha: 0.1),
                 ),
               ),
+              content,
             ],
-            SliverList.separated(
-              itemCount: response!.length,
-              itemBuilder: (context, index) {
-                if (index == response.length - 1) {
-                  _controller.onLoadMore();
-                }
-                return _buildItem(theme, response[index]);
-              },
-              separatorBuilder: (context, index) => divider,
-            ),
-          ],
-        );
+          );
+        }
+        return content;
       case Error(:final errMsg):
         return HttpError(
           errMsg: errMsg,
@@ -115,19 +124,22 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
   }
 
   Widget _buildItem(ThemeData theme, MsgLikeDetailItem item) {
+    final user = item.user;
     return ListTile(
-      onTap: () => Get.toNamed('/member?mid=${item.user!.mid}'),
+      onTap: user?.mid != null
+          ? () => Get.toNamed('/member?mid=${user!.mid}')
+          : null,
       leading: NetworkImgLayer(
         width: 45,
         height: 45,
         type: ImageType.avatar,
-        src: item.user!.avatar,
+        src: user?.avatar,
       ),
       title: Text.rich(
         TextSpan(
           children: [
             TextSpan(
-              text: "${item.user!.nickname}",
+              text: user?.nickname ?? '',
               style: theme.textTheme.titleSmall!.copyWith(
                 height: 1.5,
                 color: theme.colorScheme.primary,

@@ -39,26 +39,31 @@ mixin CommonDownloadActionMixin<T extends StatefulWidget>
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
     if (checkUpdateCount(multiSelectCtr.checkedCount)) return false;
+    final checked = multiSelectCtr.allChecked.toList();
 
     bool dismiss = false;
     SmartDialog.showLoading(
       onDismiss: () {
         dismiss = true;
-        multiSelectCtr.handleSelect();
+        if (mounted) multiSelectCtr.handleSelect();
       },
     );
 
     bool isSuccess = true;
-    for (final chunk in multiSelectCtr.allChecked.mapChunked(
-      kUpdateConcurrency,
-      toElement,
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
+    try {
+      for (final chunk in checked.mapChunked(
+        kUpdateConcurrency,
+        toElement,
+      )) {
+        final res = await Future.wait(chunk);
+        if (res.any((e) => !e)) isSuccess = false;
+        if (dismiss) break;
+      }
+    } catch (_) {
+      isSuccess = false;
+    } finally {
+      toastUpdateResult(dismiss, isSuccess);
     }
-
-    toastUpdateResult(dismiss, isSuccess);
 
     return isSuccess;
   }
@@ -102,22 +107,27 @@ mixin BaseDownloadActionMixin<
     DownloadPageInfo pageInfo,
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
-    if (checkUpdateCount(pageInfo.entries.length)) return false;
+    final entries = pageInfo.entries.toList();
+    if (checkUpdateCount(entries.length)) return false;
 
     bool dismiss = false;
     SmartDialog.showLoading(onDismiss: () => dismiss = true);
 
     bool isSuccess = true;
-    for (final chunk in pageInfo.entries.mapChunked(
-      kUpdateConcurrency,
-      toElement,
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
+    try {
+      for (final chunk in entries.mapChunked(
+        kUpdateConcurrency,
+        toElement,
+      )) {
+        final res = await Future.wait(chunk);
+        if (res.any((e) => !e)) isSuccess = false;
+        if (dismiss) break;
+      }
+    } catch (_) {
+      isSuccess = false;
+    } finally {
+      toastUpdateResult(dismiss, isSuccess);
     }
-
-    toastUpdateResult(dismiss, isSuccess);
 
     return isSuccess;
   }
@@ -141,7 +151,8 @@ mixin BaseDownloadActionMixin<
   void _onUpdatePlayInfo() => onUpdate(downloadService.updatePlayInfo);
 
   void _showUpdateMenu(BuildContext context) {
-    final renderBox = context.findRenderObject() as RenderBox;
+    final renderBox = context.findRenderObject() as RenderBox?;
+    if (renderBox == null) return;
     showMenu(
       context: context,
       position: PageUtils.menuPosition(

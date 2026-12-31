@@ -1,5 +1,6 @@
 import 'dart:convert' show jsonEncode;
 
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:uuid/uuid.dart' show Uuid;
 
 class LiveTraceReq {
@@ -47,12 +48,26 @@ class LiveTraceResp {
     required this.secretRule,
   });
 
-  factory LiveTraceResp.fromJson(Map<String, dynamic> json) => LiveTraceResp(
-    timestamp: json['timestamp'],
-    interval: json['heartbeat_interval'] ?? kInterval,
-    secretKey: json['secret_key'],
-    secretRule: List<int>.from(json['secret_rule']),
-  );
+  factory LiveTraceResp.fromJson(Map<String, dynamic> json) {
+    final rawTs = json['timestamp'];
+    final rawInterval = json['heartbeat_interval'];
+    return LiveTraceResp(
+      timestamp: rawTs is num && !rawTs.isFinite ? 0 : (safeToInt(rawTs) ?? 0),
+      interval: rawInterval is num && !rawInterval.isFinite
+          ? kInterval
+          : (safeToInt(rawInterval) ?? kInterval),
+      secretKey: json['secret_key'] is String
+          ? json['secret_key'] as String
+          : '',
+      secretRule: json['secret_rule'] is List
+          ? (json['secret_rule'] as List)
+                .whereType<num>()
+                .where((e) => e.isFinite)
+                .map((e) => e.toInt())
+                .toList()
+          : <int>[],
+    );
+  }
 
   @override
   String toString() =>

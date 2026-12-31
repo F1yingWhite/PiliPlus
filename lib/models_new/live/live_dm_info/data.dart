@@ -10,9 +10,12 @@ class LiveDmInfoData {
   });
 
   factory LiveDmInfoData.fromJson(Map<String, dynamic> json) => LiveDmInfoData(
-    token: json['token'] as String,
-    hostList: (json['host_list'] as List<dynamic>)
-        .map((e) => HostList.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    token: json['token'] is String ? json['token'] as String : '',
+    hostList: json['host_list'] is List
+        ? (json['host_list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(HostList.fromJson)
+              .toList()
+        : <HostList>[],
   );
 }

@@ -53,6 +53,7 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
       body: refreshIndicator(
         onRefresh: _ctr.onRefresh,
         child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             ViewSliverSafeArea.all(
@@ -87,10 +88,11 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemCount: response.length,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _ctr.onLoadMore();
                   }
                   return MemberCoinLikeItem(item: response[index]);

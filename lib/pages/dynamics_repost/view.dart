@@ -71,6 +71,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   late final String? _uname;
 
   late final RxBool _reply = false.obs;
+  Timer? _focusTimer;
 
   static const _durtion = Duration(milliseconds: 300);
 
@@ -100,6 +101,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
 
   @override
   void dispose() {
+    _focusTimer?.cancel();
     Get
       ..delete<EmotePanelController>()
       ..delete<DynMentionController>();
@@ -222,7 +224,8 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     behavior: HitTestBehavior.opaque,
     onTap: () {
       setState(() => _expanded = true);
-      Timer(_durtion, () {
+      _focusTimer?.cancel();
+      _focusTimer = Timer(_durtion, () {
         if (mounted) {
           focusNode.requestFocus();
         }
@@ -452,56 +455,71 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     }
     final Map<String, int> atNameToMid = {};
     for (final e in editController.items) {
-      if (e.type == .at) {
-        atNameToMid[e.rawText] ??= int.parse(e.id!);
+      if (e.type == .at && e.id != null) {
+        final mid = int.tryParse(e.id!);
+        if (mid != null) {
+          atNameToMid[e.rawText] ??= mid;
+        }
       }
     }
     final message = editController.rawText;
-    final res = await VideoHttp.replyAdd(
-      type: replyInfo.replyType,
-      oid: replyInfo.oid,
-      message: message,
-      atNameToMid: atNameToMid,
-    );
-    if (res is! Success) {
-      SmartDialog.showToast('评论失败: $res');
+    try {
+      final res = await VideoHttp.replyAdd(
+        type: replyInfo.replyType,
+        oid: replyInfo.oid,
+        message: message,
+        atNameToMid: atNameToMid,
+      );
+      if (res is! Success) {
+        SmartDialog.showToast('评论失败: $res');
+      }
+    } catch (e) {
+      SmartDialog.showToast('评论失败: $e');
     }
   }
 
   @override
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading();
-    _replyIfNeeded();
-    List<Map<String, dynamic>>? richContent = getRichContent();
-    final hasRichText = richContent != null;
-    List<Map<String, dynamic>>? repostContent = widget.item?.orig != null
-        ? getRepostContent(widget.item!)
-        : null;
-    if (hasRichText && repostContent != null) {
-      richContent.addAll(repostContent);
-    }
-    final res = await DynamicsHttp.createDynamic(
-      mid: Accounts.main.mid,
-      dynIdStr: widget.item?.idStr ?? widget.dynIdStr,
-      rid: widget.rid,
-      dynType: widget.dynType,
-      rawText: hasRichText ? null : editController.text,
-      extraContent: richContent ?? repostContent,
-    );
-    SmartDialog.dismiss();
-    if (res case Success(:final response)) {
-      hasPub = true;
-      Get.back();
-      SmartDialog.showToast('转发成功');
-      widget.onSuccess?.call();
-      final id = response?['dyn_id'];
-      RequestUtils.insertCreatedDyn(id);
-      RequestUtils.checkCreatedDyn(
-        id: id,
-        dynText: editController.rawText,
+    try {
+      final rawText = editController.rawText;
+      final replyFuture = _replyIfNeeded();
+      List<Map<String, dynamic>>? richContent = getRichContent();
+      final hasRichText = richContent != null;
+      List<Map<String, dynamic>>? repostContent = widget.item?.orig != null
+          ? getRepostContent(widget.item!)
+          : null;
+      if (hasRichText && repostContent != null) {
+        richContent.addAll(repostContent);
+      }
+      final res = await DynamicsHttp.createDynamic(
+        mid: Accounts.main.mid,
+        dynIdStr: widget.item?.idStr ?? widget.dynIdStr,
+        rid: widget.rid,
+        dynType: widget.dynType,
+        rawText: hasRichText ? null : editController.text,
+        extraContent: richContent ?? repostContent,
       );
-    } else {
-      res.toast();
+      await replyFuture;
+      SmartDialog.dismiss(status: SmartStatus.loading);
+      if (res case Success(:final response)) {
+        hasPub = true;
+        if (mounted) {
+          Get.back();
+        }
+        SmartDialog.showToast('转发成功');
+        widget.onSuccess?.call();
+        final id = response?['dyn_id'];
+        RequestUtils.insertCreatedDyn(id);
+        RequestUtils.checkCreatedDyn(
+          id: id,
+          dynText: rawText,
+        );
+      } else {
+        res.toast();
+      }
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
   }
 

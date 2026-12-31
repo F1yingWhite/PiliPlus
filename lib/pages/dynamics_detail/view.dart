@@ -62,6 +62,8 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   late final DynLikeController _likeController;
 
   late final RxBool _isRefreshing = false.obs;
+  Timer? _editTimer;
+  bool _isLiking = false;
 
   void _stopRefresh() {
     if (!mounted) return;
@@ -110,6 +112,8 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
 
   @override
   void dispose() {
+    _editTimer?.cancel();
+    _editTimer = null;
     _scrollable = null;
     tabController.dispose();
     super.dispose();
@@ -252,7 +256,8 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         repostDynId: item.orig?.idStr,
       ),
       onSuccess: () {
-        Timer(
+        _editTimer?.cancel();
+        _editTimer = Timer(
           const Duration(milliseconds: 500),
           () async {
             if (!mounted) return;
@@ -269,31 +274,34 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     );
   }
 
-  PreferredSizeWidget _buildAppBar() => AppBar(
-    title: Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Obx(
-        () {
-          final showTitle = controller.showTitle.value;
-          return AnimatedOpacity(
-            opacity: showTitle ? 1 : 0,
-            duration: const Duration(milliseconds: 300),
-            child: IgnorePointer(
-              ignoring: !showTitle,
-              child: AuthorPanel(
-                item: controller.dynItem,
-                isDetail: true,
-                onSetPubSetting: controller.onSetPubSetting,
-                onEdit: _onEdit,
-                onSetReplySubject: controller.onSetReplySubject,
+  PreferredSizeWidget _buildAppBar() {
+    final authorPanel = AuthorPanel(
+      item: controller.dynItem,
+      isDetail: true,
+      onSetPubSetting: controller.onSetPubSetting,
+      onEdit: _onEdit,
+      onSetReplySubject: controller.onSetReplySubject,
+    );
+    return AppBar(
+      title: Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: Obx(
+          () {
+            final showTitle = controller.showTitle.value;
+            return AnimatedOpacity(
+              opacity: showTitle ? 1 : 0,
+              duration: const Duration(milliseconds: 300),
+              child: IgnorePointer(
+                ignoring: !showTitle,
+                child: authorPanel,
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
-    ),
-    actions: isPortrait ? null : [ratioWidget(), const SizedBox(width: 16)],
-  );
+      actions: isPortrait ? null : [ratioWidget(), const SizedBox(width: 16)],
+    );
+  }
 
   Widget _buildTabBar() {
     return SizedBox(
@@ -351,6 +359,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     Widget reply = CustomScrollView(
       primary: true,
       key: const PageStorageKey(DynType.reply),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       physics: ReloadScrollPhysics(
         controller: controller,
         parent: isPortrait ? platformAlwaysClampingPhysics : null,
@@ -449,6 +458,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     return DynLayout(
       left: CustomScrollView(
         primary: true,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             sliver: _buildDynPanel(),
@@ -496,7 +506,11 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         count = text;
       }
       final color = status ? primary : outline;
-      final child = Icon(status ? activatedIcon : icon, size: 16, color: color);
+      final child = Icon(
+        status ? (activatedIcon ?? icon) : icon,
+        size: 16,
+        color: color,
+      );
       return TextButton.icon(
         icon: child,
         style: btnStyle,
@@ -595,12 +609,25 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                               activatedIcon: FontAwesomeIcons.solidThumbsUp,
                               text: '点赞',
                               stat: moduleStat?.like,
-                              onPressed: (iconColor) =>
-                                  RequestUtils.onLikeDynamic(
+                              onPressed: (iconColor) async {
+                                if (_isLiking || moduleStat?.like == null) {
+                                  return;
+                                }
+                                _isLiking = true;
+                                try {
+                                  await RequestUtils.onLikeDynamic(
                                     dynItem,
                                     iconColor == primary,
-                                    context.refresh,
-                                  ),
+                                    () {
+                                      if (context.mounted) {
+                                        context.refresh();
+                                      }
+                                    },
+                                  );
+                                } finally {
+                                  _isLiking = false;
+                                }
+                              },
                             );
                           },
                         ),
@@ -621,28 +648,25 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     final secondary = colorScheme.secondary;
     final child = Padding(
       padding: const .fromLTRB(12, 2.5, 6, 2.5),
-      child: Obx(
-        () {
-          final sortType = controller.sortType.value;
-          return Row(
-            mainAxisAlignment: .spaceBetween,
-            children: [
-              Text(sortType.desc),
-              TextButton.icon(
-                style: Style.buttonStyle.copyWith(
-                  overlayColor: overlayColor(secondary),
-                  foregroundColor: WidgetStatePropertyAll(secondary),
-                ),
-                onPressed: controller.queryBySort,
-                icon: Icon(Icons.sort, size: 16, color: secondary),
-                label: Text(
-                  sortType.descShort,
-                  style: const TextStyle(fontSize: 13),
-                ),
+      child: Row(
+        mainAxisAlignment: .spaceBetween,
+        children: [
+          Obx(() => Text(controller.sortType.value.desc)),
+          TextButton.icon(
+            style: Style.buttonStyle.copyWith(
+              overlayColor: overlayColor(secondary),
+              foregroundColor: WidgetStatePropertyAll(secondary),
+            ),
+            onPressed: controller.queryBySort,
+            icon: Icon(Icons.sort, size: 16, color: secondary),
+            label: Obx(
+              () => Text(
+                controller.sortType.value.descShort,
+                style: const TextStyle(fontSize: 13),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
     return SliverFloatingHeaderWidget(

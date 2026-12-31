@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 const Widget m3eLoading = Center(child: M3ELoadingIndicator());
 
 const Widget linearLoading = SliverToBoxAdapter(
-  child: LinearProgressIndicator(),
+  child: RepaintBoundary(
+    child: LinearProgressIndicator(),
+  ),
 );
 
 const Widget scrollableError = CustomScrollView(slivers: [HttpError()]);

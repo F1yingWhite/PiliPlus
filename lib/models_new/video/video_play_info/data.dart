@@ -1,6 +1,7 @@
 import 'package:PiliPlus/models_new/video/video_play_info/interaction.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle_info.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/view_point.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PlayInfoData {
   int? lastPlayCid;
@@ -16,15 +17,18 @@ class PlayInfoData {
   });
 
   factory PlayInfoData.fromJson(Map<String, dynamic> json) => PlayInfoData(
-    lastPlayCid: json['last_play_cid'] as int?,
-    subtitle: json['subtitle'] == null
-        ? null
-        : SubtitleInfo.fromJson(json['subtitle'] as Map<String, dynamic>),
-    viewPoints: (json['view_points'] as List?)
-        ?.map((e) => ViewPoint.fromJson(e))
-        .toList(),
-    interaction: json["interaction"] == null
-        ? null
-        : Interaction.fromJson(json["interaction"]),
+    lastPlayCid: safeToInt(json['last_play_cid']),
+    subtitle: json['subtitle'] is Map<String, dynamic>
+        ? SubtitleInfo.fromJson(json['subtitle'] as Map<String, dynamic>)
+        : null,
+    viewPoints: json['view_points'] is List
+        ? (json['view_points'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ViewPoint.fromJson)
+              .toList()
+        : null,
+    interaction: json["interaction"] is Map<String, dynamic>
+        ? Interaction.fromJson(json["interaction"] as Map<String, dynamic>)
+        : null,
   );
 }

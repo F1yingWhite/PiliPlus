@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/pgc/pgc_timeline/episode.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class TimelineResult {
   String? date;
@@ -16,13 +17,16 @@ class TimelineResult {
   });
 
   factory TimelineResult.fromJson(Map<String, dynamic> json) => TimelineResult(
-    date: json['date'] as String?,
-    dateTs: json['date_ts'] as int?,
-    dayOfWeek: json['day_of_week'] as int?,
-    episodes: (json['episodes'] as List<dynamic>?)
-        ?.map((e) => Episode.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    isToday: json['is_today'] as int?,
+    date: json['date'] is String ? json['date'] as String : null,
+    dateTs: safeToInt(json['date_ts']),
+    dayOfWeek: safeToInt(json['day_of_week']),
+    episodes: json['episodes'] is List
+        ? (json['episodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Episode.fromJson)
+              .toList()
+        : null,
+    isToday: safeToInt(json['is_today']),
   );
 
   void addAll(TimelineResult other) {

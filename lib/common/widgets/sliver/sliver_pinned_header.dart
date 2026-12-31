@@ -47,13 +47,22 @@ class SliverPinnedHeader extends SingleChildRenderObjectWidget {
 
 class RenderSliverPinnedHeader extends RenderSliverSingleBoxAdapter {
   RenderSliverPinnedHeader({
-    required this._backgroundColor,
-  });
+    required Color? backgroundColor,
+  }) : _backgroundColor = backgroundColor,
+       _paint = backgroundColor != null
+           ? (Paint()..color = backgroundColor)
+           : null;
 
+  Paint? _paint;
   Color? _backgroundColor;
   set backgroundColor(Color? value) {
     if (_backgroundColor == value) return;
     _backgroundColor = value;
+    if (value != null) {
+      (_paint ??= Paint()).color = value;
+    } else {
+      _paint = null;
+    }
     if (_isPinned) markNeedsPaint();
   }
 
@@ -91,7 +100,7 @@ class RenderSliverPinnedHeader extends RenderSliverSingleBoxAdapter {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (child != null && geometry!.visible) {
-      if (_isPinned && _backgroundColor != null) {
+      if (_isPinned && _paint != null) {
         final size = child!.size;
         context.canvas.drawRect(
           Rect.fromLTWH(
@@ -100,7 +109,7 @@ class RenderSliverPinnedHeader extends RenderSliverSingleBoxAdapter {
             size.width,
             size.height + 2,
           ),
-          Paint()..color = _backgroundColor!,
+          _paint!,
         );
       }
       context.paintChild(child!, offset);

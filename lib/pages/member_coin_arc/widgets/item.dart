@@ -39,12 +39,13 @@ class MemberCoinLikeItem extends StatelessWidget {
             return;
           }
 
-          if (item.param != null) {
+          final aid = int.tryParse(item.param ?? '');
+          if (aid != null) {
             final res = await SearchHttp.ab2cWithDimension(aid: item.param);
             final cid = res?.cid;
             if (cid != null) {
               PageUtils.toVideoPage(
-                aid: int.parse(item.param!),
+                aid: aid,
                 cid: cid,
                 cover: item.cover,
                 title: item.title,
@@ -104,22 +105,35 @@ class MemberCoinLikeItem extends StatelessWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      StatWidget(
-                        type: StatType.play,
-                        value: item.play,
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              StatWidget(
+                                type: StatType.play,
+                                value: item.play,
+                              ),
+                              const SizedBox(width: 8),
+                              StatWidget(
+                                type: StatType.danmaku,
+                                value: item.danmaku,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      StatWidget(
-                        type: StatType.danmaku,
-                        value: item.danmaku,
-                      ),
-                      const Spacer(),
+                      const SizedBox(width: 4),
                       Text(
                         DateFormatUtils.dateFormat(
                           item.ctime,
                           short: VideoCardV.shortFormat,
                           long: VideoCardV.longFormat,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11,
                           color: Theme.of(context).colorScheme.outline,

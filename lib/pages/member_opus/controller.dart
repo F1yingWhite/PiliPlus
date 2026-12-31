@@ -6,7 +6,6 @@ import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/pages/member/controller.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:get/get.dart';
 
 class MemberOpusController
@@ -31,11 +30,13 @@ class MemberOpusController
   @override
   void onInit() {
     super.onInit();
-    filter = Get.find<MemberController>(tag: heroTag).tab2
-        ?.firstWhereOrNull((e) => e.param == 'contribute')
-        ?.items
-        ?.firstWhereOrNull((e) => e.param == 'opus')
-        ?.filter;
+    if (Get.isRegistered<MemberController>(tag: heroTag)) {
+      filter = Get.find<MemberController>(tag: heroTag).tab2
+          ?.firstWhereOrNull((e) => e.param == 'contribute')
+          ?.items
+          ?.firstWhereOrNull((e) => e.param == 'opus')
+          ?.filter;
+    }
     queryData();
   }
 
@@ -80,9 +81,9 @@ class MemberOpusController
     try {
       final outerController = Get.find<MemberController>(tag: heroTag)
           .scrollController;
-      outerController.jumpTo(outerController.offset);
-    } catch (_) {
-      if (kDebugMode) rethrow;
-    }
+      if (outerController.hasClients) {
+        outerController.jumpTo(outerController.offset);
+      }
+    } catch (_) {}
   }
 }

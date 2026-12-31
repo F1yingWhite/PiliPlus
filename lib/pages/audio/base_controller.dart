@@ -1,5 +1,6 @@
-import 'dart:async' show Timer, StreamSubscription;
+import 'dart:async' show Timer, StreamSubscription, unawaited;
 
+import 'package:PiliPlus/main.dart' show ensureMediaKitInitialized;
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
@@ -22,6 +23,8 @@ import 'package:media_kit/media_kit.dart';
 mixin BaseAudioController<T>
     on GetxController, TickerProvider, BlockConfigMixin, BlockMixin {
   bool hasInit = false;
+  Future<void>? _initPlayerFuture;
+  int _openSeq = 0;
   @override
   Player? player;
   List<StreamSubscription>? subscriptions;
@@ -47,6 +50,18 @@ mixin BaseAudioController<T>
 
   void didChangeDependencies(BuildContext context) {}
 
+  void _bindServiceHandler() {
+    if (isClosed) return;
+    videoPlayerServiceHandler
+      ?..onPlay = onPlay
+      ..onPause = onPause
+      ..onSeek = onSeek
+      ..onSkipToNext = playNext
+      ..onSkipToPrevious = playPrev
+      ..isPlaying = (() => player?.state.playing ?? false)
+      ..hasEpisodes = (() => playlist != null && playlist!.length > 1);
+  }
+
   @override
   void onInit() {
     super.onInit();
@@ -58,15 +73,8 @@ mixin BaseAudioController<T>
       } catch (_) {}
     }
 
-    videoPlayerServiceHandler
-      ?..onPlay = onPlay
-      ..onPause = onPause
-      ..onSeek = onSeek
-      ..onSeek = onSeek
-      ..onSkipToNext = playNext
-      ..onSkipToPrevious = playPrev
-      ..isPlaying = (() => player?.state.playing ?? false)
-      ..hasEpisodes = (() => playlist != null && playlist!.length > 1);
+    _bindServiceHandler();
+    unawaited(setupServiceLocator().then((_) => _bindServiceHandler()));
 
     animController = AnimationController(
       vsync: this,
@@ -131,14 +139,16 @@ mixin BaseAudioController<T>
   }
 
   Future<void> onPlay() async {
-    if (player == null) return;
+    if (isClosed || player == null) return;
     await player!.play();
+    if (isClosed) return;
     await audioSessionHandler?.setActive(true);
   }
 
   Future<void> onPause() async {
-    if (player == null) return;
+    if (isClosed || player == null) return;
     await player!.pause();
+    if (isClosed) return;
     await audioSessionHandler?.setActive(false);
   }
 
@@ -175,12 +185,14 @@ mixin BaseAudioController<T>
   }
 
   Future<void> onOpenMedia(String url, {bool grpc = true}) async {
+    final seq = ++_openSeq;
     await _initPlayerIfNeeded();
-    if (player == null) return;
+    if (isClosed || player == null || seq != _openSeq) return;
     _setMediaHeaderIfNeeded(grpc);
     await player!.open(Media(url, start: start), play: false);
-    await onPlay();
+    if (isClosed || player == null || seq != _openSeq) return;
     start = null;
+    await onPlay();
   }
 
   void updatePlaybackState({Duration? position, String? debugLabel}) {
@@ -194,11 +206,21 @@ mixin BaseAudioController<T>
     );
   }
 
-  Future<void> _initPlayerIfNeeded() async {
-    if (hasInit) return;
+  Future<void> _initPlayerIfNeeded() {
+    if (player != null) return Future.value();
+    return _initPlayerFuture ??= _initPlayer().whenComplete(() {
+      if (player == null) {
+        _initPlayerFuture = null;
+      }
+    });
+  }
+
+  Future<void> _initPlayer() async {
+    assert(player == null && subscriptions == null);
+    ensureMediaKitInitialized();
+    final locatorFuture = setupServiceLocator();
     hasInit = true;
-    assert(player == null, subscriptions = null);
-    player = await Player.create(
+    final created = await Player.create(
       configuration: PlayerConfiguration(
         options: {
           'volume': PlatformUtils.isDesktop
@@ -208,15 +230,17 @@ mixin BaseAudioController<T>
         },
       ),
     );
+    await locatorFuture;
     if (isClosed) {
-      player!.dispose();
-      player = null;
+      created.dispose();
       return;
     }
-    final stream = player!.stream;
+    _bindServiceHandler();
+    player = created;
+    final stream = created.stream;
     subscriptions = [
       stream.position.listen((position) {
-        if (isDragging) return;
+        if (isClosed || isDragging) return;
         final seconds = position.inSeconds;
         if (seconds != this.position.value) {
           if (seconds == 0 && playerStatus.isPlaying) {
@@ -227,9 +251,11 @@ mixin BaseAudioController<T>
         }
       }),
       stream.duration.listen((duration) {
+        if (isClosed) return;
         this.duration.value = duration.inSeconds;
       }),
       stream.playing.listen((playing) {
+        if (isClosed) return;
         if (playing) {
           animController.forward();
           playerStatus = .playing;
@@ -242,12 +268,14 @@ mixin BaseAudioController<T>
         }
       }),
       stream.buffering.listen((bool buffering) {
+        if (isClosed) return;
         if (!playerStatus.isCompleted) {
           stopStatusTimer();
           updatePlaybackState();
         }
       }),
       stream.completed.listen((completed) {
+        if (isClosed || player == null) return;
         videoDetailController?.playedTime = player!.state.duration;
         if (completed) {
           playerStatus = .completed;
@@ -323,6 +351,7 @@ mixin BaseAudioController<T>
     subscriptions?.forEach((e) => e.cancel());
     subscriptions?.clear();
     subscriptions = null;
+    _initPlayerFuture = null;
     player?.dispose();
     player = null;
     animController.dispose();

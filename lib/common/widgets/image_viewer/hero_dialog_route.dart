@@ -26,10 +26,15 @@ class HeroDialogRoute<T> extends PageRoute<T> {
   Duration get transitionDuration => const Duration(milliseconds: 300);
 
   @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+
+  @override
   bool get maintainState => true;
 
   @override
   Color? get barrierColor => null;
+
+  static final _fadeTween = CurveTween(curve: Curves.easeOutCubic);
 
   @override
   Widget buildTransitions(
@@ -39,7 +44,7 @@ class HeroDialogRoute<T> extends PageRoute<T> {
     Widget child,
   ) {
     return FadeTransition(
-      opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+      opacity: animation.drive(_fadeTween),
       child: child,
     );
   }

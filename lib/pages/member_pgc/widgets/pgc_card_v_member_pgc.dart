@@ -16,8 +16,17 @@ class PgcCardVMemberPgc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      shape: RoundedRectangleBorder(
+        borderRadius: Style.mdRadius,
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: Style.mdRadius,
         onTap: () => PageUtils.viewPgc(seasonId: item.param),

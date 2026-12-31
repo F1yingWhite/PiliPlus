@@ -9,11 +9,11 @@ class LiveContributionRankData {
 
   factory LiveContributionRankData.fromJson(Map<String, dynamic> json) =>
       LiveContributionRankData(
-        item: (json['item'] as List<dynamic>?)
-            ?.map(
-              (e) =>
-                  LiveContributionRankItem.fromJson(e as Map<String, dynamic>),
-            )
-            .toList(),
+        item: json['item'] is List
+            ? (json['item'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(LiveContributionRankItem.fromJson)
+                  .toList()
+            : null,
       );
 }

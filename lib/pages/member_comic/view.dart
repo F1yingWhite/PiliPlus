@@ -59,6 +59,7 @@ class _MemberComicState extends State<MemberComic>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
                   if (index == response.length - 1) {

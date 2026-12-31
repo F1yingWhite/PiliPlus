@@ -195,6 +195,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
         key: ValueKey(scrollController.hashCode),
         controller: scrollController,
         physics: ReloadScrollPhysics(controller: controller),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           if (!isDialogue) ...[
             if ((widget.firstFloor ?? controller.firstFloor.value)
@@ -310,12 +311,14 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                       progress == 1.0) {
                     return const SizedBox.shrink();
                   }
-                  return LinearProgressIndicator(
-                    // ignore: deprecated_member_use
-                    year2023: true,
-                    borderRadius: const .all(.circular(4)),
-                    value: progress,
-                    stopIndicatorColor: Colors.transparent,
+                  return RepaintBoundary(
+                    child: LinearProgressIndicator(
+                      // ignore: deprecated_member_use
+                      year2023: true,
+                      borderRadius: const .all(.circular(4)),
+                      value: progress,
+                      stopIndicatorColor: Colors.transparent,
+                    ),
                   );
                 },
               ),
@@ -348,10 +351,11 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
             child: VideoReplySkeleton(),
           ),
         );
-      case Success(:final response!):
+      case Success(:final response):
         if (controller.replyTree.value case final tree?
             when controller.showReplyTree) {
           return SuperSliverList.builder(
+            addAutomaticKeepAlives: false,
             listController: controller.listController,
             itemCount: tree.length + 1,
             itemBuilder: (context, index) {
@@ -386,20 +390,22 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
             },
           );
         } else {
+          final list = response ?? const <ReplyInfo>[];
           return SuperSliverList.builder(
+            addAutomaticKeepAlives: false,
             listController: controller.listController,
             itemBuilder: (context, index) {
-              if (index == response.length) {
+              if (index == list.length) {
                 return buildFooter();
               }
 
-              final child = _replyItem(context, response[index], index);
+              final child = _replyItem(context, list[index], index);
               if (jumpIndex == index) {
                 return controller.colorAnimWrapper(theme.colorScheme, child);
               }
               return child;
             },
-            itemCount: response.length + 1,
+            itemCount: list.length + 1,
           );
         }
       case Error(:final errMsg):

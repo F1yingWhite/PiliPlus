@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -77,11 +78,18 @@ struct Snapshot {
     int64_t mistimedFrames = -1;
 };
 
-enum class ControlKind { Pause, Seek, Rate, Volume, Resize, AudioOnly, Reload, VideoRotation, SetProperty };
+enum class ControlKind { Pause, Stop, Seek, Rate, Volume, Resize, AudioOnly, Reload, VideoRotation, SetProperty };
 
 struct TrackBackups {
     std::vector<std::string> video;
     std::vector<std::string> audio;
+};
+
+struct OpenConfig {
+    bool autoPlay = false;
+    std::string cacheProfile;
+    bool exactStart = false;
+    std::string shaderCacheDir;
 };
 
 struct Control {
@@ -93,10 +101,16 @@ struct Control {
     int64_t height = 0;
     std::string video;
     std::string audio;
+    std::string proxy;
+    bool hasProxy = false;
     std::vector<std::string> headers;
     TrackBackups backups;
     std::string propName;
     std::string propValue;
+    bool autoPlay = false;
+    std::string cacheProfile;
+    bool exactStart = false;
+    std::string shaderCacheDir;
 };
 
 struct Reply {
@@ -117,6 +131,13 @@ struct Session {
     uint64_t preloadHook = 0;
     std::atomic<bool> requiresExternalAudio{false};
     bool trackBackupsConfigured = false;
+    std::string shaderCacheDir;
+    std::string activeCacheProfile;
+    std::atomic<bool> autoPlay{false};
+    std::atomic<bool> userPaused{false};
+    uint32_t nativeId = 0;
+    std::atomic<bool> notifyPending{false};
+    std::function<void(uint32_t)> onNotify;
     // Guards control submission and wakeup against closing/handle retirement.
     std::mutex queueMutex;
     std::deque<Control> controls;
@@ -130,6 +151,9 @@ struct Session {
     double activeSeek = -1;
     bool activeSeekAccepted = false;
     bool activeSeekStarted = false;
+    int pendingSeekReplies = 0;
+    bool seekable = true;
+    bool stopRequested = false;
     bool fileLoaded = false;
     int64_t pendingEntryId = -1;
     bool audioOnlyRequested = false;
@@ -138,6 +162,7 @@ struct Session {
     // Event-thread-owned. 0 = no override; -1 = failed update/reset to retry.
     double configuredDisplayFps = 0;
     std::chrono::steady_clock::time_point nextDisplayRefresh;
+    std::chrono::steady_clock::time_point lastAudioPtsUpdate;
 };
 
 struct PolledState {
@@ -145,13 +170,18 @@ struct PolledState {
     std::deque<Event> events;
 };
 
-std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFile,
-                                    bool softwareDecode = false, bool preload = false,
-                                    bool diagnostics = true, bool emulatorCompat = false);
-void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface);
+std::shared_ptr<Session> BuildSession(
+    uint64_t surface, const std::string &caFile,
+    bool softwareDecode = false, bool preload = false,
+    bool diagnostics = true, bool emulatorCompat = false,
+    const std::string &shaderCacheDir = "",
+    uint32_t nativeId = 0,
+    std::function<std::function<void(uint32_t)>(const std::weak_ptr<Session> &)> makeNotify = nullptr);
+void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface, bool autoPlay = false);
 void OpenNative(const std::shared_ptr<Session> &session, const std::string &video,
                 const std::string &audio, const std::vector<std::string> &headers,
-                const std::string &proxy = "", const TrackBackups &backups = {}, double startSeconds = 0);
+                const std::string &proxy = "", const TrackBackups &backups = {}, double startSeconds = 0,
+                const OpenConfig &config = {});
 void CloseNative(const std::shared_ptr<Session> &session);
 bool EnqueueControl(const std::shared_ptr<Session> &session, const Control &control);
 PolledState TakeSnapshot(const std::shared_ptr<Session> &session);

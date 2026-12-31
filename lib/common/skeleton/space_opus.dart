@@ -2,12 +2,25 @@ import 'package:PiliPlus/common/skeleton/skeleton.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:material_ui/material_ui.dart';
 
-class SpaceOpusSkeleton extends StatelessWidget {
+class SpaceOpusSkeleton extends StatefulWidget {
   const SpaceOpusSkeleton({super.key});
 
   @override
+  State<SpaceOpusSkeleton> createState() => _SpaceOpusSkeletonState();
+}
+
+class _SpaceOpusSkeletonState extends State<SpaceOpusSkeleton> {
+  late final double _aspectRatio;
+
+  @override
+  void initState() {
+    super.initState();
+    _aspectRatio = 1 / (0.68 + 0.82 * Utils.random.nextDouble());
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final surface = ColorScheme.of(context).onInverseSurface;
+    final surface = Skeleton.blockColor(ColorScheme.of(context));
     return Skeleton(
       child: Card(
         shape: const RoundedRectangleBorder(borderRadius: .all(.circular(6))),
@@ -15,7 +28,7 @@ class SpaceOpusSkeleton extends StatelessWidget {
           crossAxisAlignment: .start,
           children: [
             AspectRatio(
-              aspectRatio: 1 / (0.68 + 0.82 * Utils.random.nextDouble()),
+              aspectRatio: _aspectRatio,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: surface,

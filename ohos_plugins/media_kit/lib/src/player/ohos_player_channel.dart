@@ -30,31 +30,43 @@ abstract final class OhosPlayerChannel {
     return _broadcastEvents ??= _events
         .receiveBroadcastStream()
         .map<Map<String, Object?>>((dynamic event) {
+          if (event is Map<String, Object?>) {
+            return event;
+          }
           if (event is Map) {
-            return event.map(
-              (dynamic k, dynamic v) =>
+            return event.map<String, Object?>(
+              (Object? k, Object? v) =>
                   MapEntry<String, Object?>(k.toString(), v),
             );
           }
           return const <String, Object?>{};
         })
         .handleError((Object _) {})
-        .asBroadcastStream();
+        .asBroadcastStream(
+          onCancel: (StreamSubscription<Map<String, Object?>> sub) {
+            unawaited(sub.cancel());
+            _broadcastEvents = null;
+          },
+        );
   }
 
   static Future<OhosPlayerSessionHandle?> create({
-    bool diagnostics = true,
+    bool diagnostics = false,
   }) async {
     try {
-      final raw = await _method.invokeMapMethod<Object?, Object?>(
-        'create',
-        <String, Object?>{'diagnostics': diagnostics},
-      );
+      final raw = await _method
+          .invokeMapMethod<Object?, Object?>(
+            'create',
+            <String, Object?>{'diagnostics': diagnostics},
+          )
+          .timeout(const Duration(seconds: 5));
       if (raw == null) return null;
       final sid = (raw['sessionId'] as num?)?.toInt() ?? 0;
       final tid = (raw['textureId'] as num?)?.toInt() ?? -1;
       if (sid <= 0 || tid < 0) return null;
       return OhosPlayerSessionHandle(sessionId: sid, textureId: tid);
+    } on TimeoutException {
+      return null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -73,6 +85,13 @@ abstract final class OhosPlayerChannel {
     double startSeconds = 0.0,
     required int sourceVersion,
     required bool autoPlay,
+    bool? audioOnly,
+    String? lavfiComplex,
+    int? videoRotation,
+    int? hintWidth,
+    int? hintHeight,
+    String? cacheProfile,
+    bool? exactStart,
   }) async {
     await _safeCall('open', <String, Object?>{
       'sessionId': sessionId,
@@ -85,6 +104,13 @@ abstract final class OhosPlayerChannel {
       'startSeconds': startSeconds,
       'sourceVersion': sourceVersion,
       'autoPlay': autoPlay,
+      'audioOnly': ?audioOnly,
+      'lavfiComplex': ?lavfiComplex,
+      'videoRotation': ?videoRotation,
+      'hintWidth': ?hintWidth,
+      'hintHeight': ?hintHeight,
+      'cacheProfile': ?cacheProfile,
+      'exactStart': ?exactStart,
     });
   }
 
@@ -93,6 +119,9 @@ abstract final class OhosPlayerChannel {
 
   static Future<void> pause(int sessionId) =>
       _safeCall('pause', <String, Object?>{'sessionId': sessionId});
+
+  static Future<void> stop(int sessionId) =>
+      _safeCall('stop', <String, Object?>{'sessionId': sessionId});
 
   static Future<void> seek(
     int sessionId,
@@ -140,14 +169,64 @@ abstract final class OhosPlayerChannel {
 
   static Future<Uint8List?> captureFrame(int sessionId) async {
     try {
-      return await _method.invokeMethod<Uint8List>(
-        'captureFrame',
-        <String, Object?>{'sessionId': sessionId},
-      );
+      return await _method
+          .invokeMethod<Uint8List>(
+            'captureFrame',
+            <String, Object?>{'sessionId': sessionId},
+          )
+          .timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      return null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  static Future<bool> preloadMedia({
+    required String videoUrl,
+    String? audioUrl,
+    List<String>? videoBackups,
+    List<String>? audioBackups,
+    Map<String, String>? headers,
+    String? proxy,
+    double startSeconds = 0.0,
+    String? cacheProfile,
+    bool? exactStart,
+    String? hwdec,
+  }) async {
+    try {
+      final result = await _method.invokeMethod<bool>(
+        'preloadMedia',
+        <String, Object?>{
+          'videoUrl': videoUrl,
+          'audioUrl': ?audioUrl,
+          'videoBackups': ?videoBackups,
+          'audioBackups': ?audioBackups,
+          'headers': ?headers,
+          'proxy': ?proxy,
+          'startSeconds': startSeconds,
+          'cacheProfile': ?cacheProfile,
+          'exactStart': ?exactStart,
+          'hwdec': ?hwdec,
+        },
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  static Future<void> cancelPreload() async {
+    try {
+      await _method.invokeMethod<void>('cancelPreload');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
     }
   }
 

@@ -70,6 +70,7 @@ class _SettingsSearchPageState
       appBar: AppBar(
         actions: [
           IconButton(
+            tooltip: '清空',
             onPressed: () {
               if (_textEditingController.text.isNotEmpty) {
                 _textEditingController.clear();
@@ -107,6 +108,7 @@ class _SettingsSearchPageState
                         delegate: SliverChildBuilderDelegate(
                           (context, index) => _list[index].widget,
                           childCount: _list.length,
+                          addAutomaticKeepAlives: false,
                         ),
                       ),
               ),

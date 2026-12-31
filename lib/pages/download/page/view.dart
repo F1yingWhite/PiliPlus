@@ -103,38 +103,34 @@ class _DownloadPagePageState extends State<DownloadPagePage>
   Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
-    if (checkUpdateCount(checkedCount)) return false;
+    final entries = [
+      for (final page in allChecked) ...page.entries,
+    ];
+    if (checkUpdateCount(entries.length)) return false;
 
     bool dismiss = false;
     SmartDialog.showLoading(
       onDismiss: () {
         dismiss = true;
-        handleSelect();
+        if (mounted) handleSelect();
       },
     );
 
     bool isSuccess = true;
-    for (final chunk in allChecked.mapChunked(
-      kUpdateConcurrency,
-      (page) async {
-        bool isSuccess = true;
-        for (final chunk in page.entries.mapChunked(
-          kUpdateConcurrency,
-          toElement,
-        )) {
-          final res = await Future.wait(chunk);
-          if (res.any((e) => !e)) isSuccess = false;
-          if (dismiss) break;
-        }
-        return isSuccess;
-      },
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
+    try {
+      for (final chunk in entries.mapChunked(
+        kUpdateConcurrency,
+        toElement,
+      )) {
+        final res = await Future.wait(chunk);
+        if (res.any((e) => !e)) isSuccess = false;
+        if (dismiss) break;
+      }
+    } catch (_) {
+      isSuccess = false;
+    } finally {
+      toastUpdateResult(dismiss, isSuccess);
     }
-
-    toastUpdateResult(dismiss, isSuccess);
 
     return isSuccess;
   }
@@ -178,6 +174,7 @@ class _DownloadPagePageState extends State<DownloadPagePage>
                 sliver: Obx(() {
                   if (_pages.isNotEmpty) {
                     return SliverGrid.builder(
+                      addAutomaticKeepAlives: false,
                       gridDelegate: gridDelegate,
                       itemBuilder: (context, index) {
                         final page = list[index];
@@ -236,22 +233,25 @@ class _DownloadPagePageState extends State<DownloadPagePage>
       title: const Text('确定删除选中视频？'),
       onConfirm: () async {
         SmartDialog.showLoading();
-        final watchProgress = GStorage.watchProgress;
-        for (final page in allChecked) {
-          await watchProgress.deleteAll(
-            page.entries.map((e) => e.cid.toString()),
-          );
-          await downloadService.deletePage(
-            pageDirPath: page.dirPath,
-            refresh: false,
-          );
+        try {
+          final watchProgress = GStorage.watchProgress;
+          for (final page in allChecked.toList()) {
+            await watchProgress.deleteAll(
+              page.entries.map((e) => e.cid.toString()),
+            );
+            await downloadService.deletePage(
+              pageDirPath: page.dirPath,
+              refresh: false,
+            );
+          }
+          downloadService.flagNotifier.refresh();
+          if (mounted && enableMultiSelect.value) {
+            rxCount.value = 0;
+            enableMultiSelect.value = false;
+          }
+        } finally {
+          SmartDialog.dismiss();
         }
-        downloadService.flagNotifier.refresh();
-        if (enableMultiSelect.value) {
-          rxCount.value = 0;
-          enableMultiSelect.value = false;
-        }
-        SmartDialog.dismiss();
       },
     );
   }

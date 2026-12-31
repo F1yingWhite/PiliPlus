@@ -1,14 +1,16 @@
+import 'dart:math' show max;
+
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart'
     show DynamicsDataModel, ItemModulesModel;
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
@@ -22,7 +24,8 @@ List<SettingsModel> get dynSettings => [
     switchModel: SwitchModel.split(
       defaultVal: true,
       setKey: SettingBoxKey.checkDynamic,
-      onChanged: (value) => Get.find<MainController>().checkDynamic = value,
+      onChanged: (value) =>
+          Get.safeFind<MainController>()?.checkDynamic = value,
       onTap: _showDynDialog,
     ),
   ),
@@ -52,7 +55,7 @@ List<SettingsModel> get dynSettings => [
     title: '屏蔽带货动态',
     leading: const Icon(CustomIcons.shopping_bag_not_interested),
     setKey: SettingBoxKey.antiGoodsDyn,
-    defaultVal: false,
+    defaultVal: true,
     onChanged: (value) => DynamicsDataModel.antiGoodsDyn = value,
   ),
   const SwitchModel(
@@ -104,14 +107,10 @@ void _showDynDialog(BuildContext context) {
         ),
         TextButton(
           onPressed: () {
-            try {
-              final val = int.parse(dynamicPeriod);
-              Get.back();
-              GStorage.setting.put(SettingBoxKey.dynamicPeriod, val);
-              Get.find<MainController>().dynamicPeriod = val * 60 * 1000;
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
-            }
+            final val = max(1, int.tryParse(dynamicPeriod) ?? 1);
+            Get.back();
+            GStorage.setting.put(SettingBoxKey.dynamicPeriod, val);
+            Get.safeFind<MainController>()?.dynamicPeriod = val * 60 * 1000;
           },
           child: const Text('确定'),
         ),

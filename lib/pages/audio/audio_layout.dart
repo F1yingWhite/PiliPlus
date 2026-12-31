@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
@@ -69,11 +71,11 @@ class _RenderAudioLayout extends RenderBox
     if (isPortrait) {
       const padding = 10.0;
       final rightSize = (right..layout(looseC, parentUsesSize: true)).size;
-      final lefHeight = maxHeight - rightSize.height;
-      setOffset(right, Offset(0.0, lefHeight));
+      final leftHeight = math.max(0.0, maxHeight - rightSize.height - padding);
+      setOffset(right, Offset(0.0, math.max(0.0, maxHeight - rightSize.height)));
 
       left.layout(
-        BoxConstraints.tightFor(width: maxWidth, height: lefHeight - padding),
+        BoxConstraints.tightFor(width: maxWidth, height: leftHeight),
       );
       setOffset(left, .zero);
     } else {

@@ -11,9 +11,14 @@ class Stream {
     Map<String, dynamic> json,
     List<LiveQuality>? liveQn,
   ) => Stream(
-    protocolName: json['protocol_name'],
-    format: (json['format'] as List<dynamic>)
-        .map((e) => Format.fromJson(e as Map<String, dynamic>, liveQn))
-        .toList(),
+    protocolName: json['protocol_name'] is String
+        ? json['protocol_name'] as String
+        : null,
+    format: json['format'] is List
+        ? (json['format'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((e) => Format.fromJson(e, liveQn))
+              .toList()
+        : <Format>[],
   );
 }

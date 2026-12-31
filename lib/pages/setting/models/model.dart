@@ -256,10 +256,17 @@ SettingsModel getBanWordModel({
             TextButton(
               child: const Text('保存'),
               onPressed: () {
+                final RegExp regExp;
+                try {
+                  regExp = RegExp(editValue, caseSensitive: false);
+                } on FormatException catch (e) {
+                  SmartDialog.showToast('正则表达式无效: $e');
+                  return;
+                }
                 Get.back();
                 banWord = editValue;
                 setState();
-                onChanged(RegExp(banWord, caseSensitive: false));
+                onChanged(regExp);
                 SmartDialog.showToast('已保存');
                 GStorage.setting.put(key, banWord);
               },
@@ -301,15 +308,16 @@ SettingsModel getVideoFilterSelectModel({
           }
         : null,
     onTap: (context, setState) async {
+      final options = [...values]
+        ..addIf(!values.contains(value), value)
+        ..sort();
       var result = await showDialog<int>(
         context: context,
         builder: (context) => SelectDialog<int>(
           title: '选择$title${isFilter ? '（0即不过滤）' : ''}',
           value: value,
           values:
-              (values
-                    ..addIf(!values.contains(value), value)
-                    ..sort())
+              options
                   .map((e) => (e, suffix == null ? e.toString() : '$e $suffix'))
                   .toList()
                 ..add((-1, '自定义')),
@@ -340,7 +348,14 @@ SettingsModel getVideoFilterSelectModel({
                 TextButton(
                   onPressed: () {
                     try {
-                      result = int.parse(valueStr);
+                      final parsed = int.parse(valueStr);
+                      if (isFilter ? parsed < 0 : parsed <= 0) {
+                        SmartDialog.showToast(
+                          isFilter ? '请输入大于等于 0 的整数' : '请输入大于 0 的整数',
+                        );
+                        return;
+                      }
+                      result = parsed;
                       Get.back();
                     } catch (e) {
                       SmartDialog.showToast(e.toString());

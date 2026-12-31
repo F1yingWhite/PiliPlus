@@ -1,9 +1,11 @@
+import 'dart:async' show unawaited;
 import 'dart:ffi';
 import 'dart:io' show File;
 import 'dart:typed_data';
 import 'dart:ui' show loadFontFromList;
 
 import 'package:PiliPlus/utils/android/bindings.g.dart';
+import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/fontconfig.g.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -38,7 +40,8 @@ abstract final class FontUtils {
   }
 
   static AppFont _initAppFont() {
-    final String? appFont = GStorage.setting.get(SettingBoxKey.appFont);
+    final raw = GStorage.setting.get(SettingBoxKey.appFont);
+    final appFont = raw is String ? raw : null;
     if (_isCutsomFont(appFont)) {
       if (fontFile.existsSync()) {
         return (fontFamily: appFont, isCustom: true);
@@ -72,9 +75,7 @@ abstract final class FontUtils {
   }
 
   static void removeFontIfExists() {
-    if (fontFile.existsSync()) {
-      fontFile.delete();
-    }
+    unawaited(fontFile.tryDel());
   }
 
   @pragma('vm:notify-debugger-on-exception')

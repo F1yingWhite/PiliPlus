@@ -25,10 +25,19 @@ class SeasonPanel extends StatelessWidget {
   }
 
   void _jumpToCurrent([_, bool anim = false]) {
-    final position = pgcController.seasonController!.position;
+    final controller = pgcController.seasonController;
+    final seasons = pgcController.pgcItem.seasons;
+    if (pgcController.isClosed ||
+        seasons == null ||
+        seasons.isEmpty ||
+        controller == null ||
+        !controller.hasClients) {
+      return;
+    }
+    final position = controller.position;
     final scrollOffset = calcPageItemOffset(
-      index: pgcController.seasonIndex,
-      itemCount: pgcController.pgcItem.seasons!.length,
+      index: pgcController.seasonIndex.clamp(0, seasons.length - 1),
+      itemCount: seasons.length,
       viewportDimension: position.viewportDimension,
     );
     if (anim) {
@@ -44,11 +53,15 @@ class SeasonPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seasons = pgcController.pgcItem.seasons!;
+    final seasons = pgcController.pgcItem.seasons;
+    if (seasons == null || seasons.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final controller = _scrollController;
     final colorScheme = ColorScheme.of(context);
+    final isPureBlack = colorScheme.surface == Colors.black;
     return SizedBox(
-      height: 35,
+      height: 40,
       child: ListView.builder(
         padding: .zero,
         itemExtent: kPageItemExtent,
@@ -56,6 +69,7 @@ class SeasonPanel extends StatelessWidget {
         itemCount: seasons.length,
         scrollDirection: .horizontal,
         physics: const AlwaysScrollableScrollPhysics(),
+        addAutomaticKeepAlives: false,
         itemBuilder: (context, index) {
           final item = seasons[index];
           final isCurr = index == pgcController.seasonIndex;
@@ -63,13 +77,30 @@ class SeasonPanel extends StatelessWidget {
             width: kPageItemExtent,
             margin: index != seasons.length - 1 ? const .only(right: 10) : null,
             child: Material(
-              color: colorScheme.onInverseSurface,
-              borderRadius: const .all(.circular(6)),
+              color: isPureBlack
+                  ? colorScheme.surfaceContainerHigh
+                  : colorScheme.onInverseSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: const .all(.circular(6)),
+                side: isPureBlack
+                    ? BorderSide(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.2,
+                        ),
+                        width: 0.5,
+                      )
+                    : BorderSide.none,
+              ),
               child: InkWell(
                 borderRadius: const .all(.circular(6)),
                 onTap: () {
-                  if (isCurr || pgcController.changingSeason) return;
-                  pgcController.changeSeason(item.seasonId!, index).then((res) {
+                  final seasonId = item.seasonId;
+                  if (isCurr ||
+                      pgcController.changingSeason ||
+                      seasonId == null) {
+                    return;
+                  }
+                  pgcController.changeSeason(seasonId, index).then((res) {
                     if (context.mounted && res) {
                       onSeasonChanged();
                       _jumpToCurrent(null, true);
@@ -81,7 +112,7 @@ class SeasonPanel extends StatelessWidget {
                   child: Align(
                     alignment: .centerLeft,
                     child: Text(
-                      item.seasonTitle!,
+                      item.seasonTitle ?? '',
                       maxLines: 1,
                       overflow: .ellipsis,
                       style: TextStyle(

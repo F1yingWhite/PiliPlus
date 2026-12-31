@@ -25,15 +25,22 @@ class OfflineAudioController extends GetxController
   void onInit() {
     super.onInit();
     final args = Get.arguments;
-    playlist = args['playlist'] ?? Get.find<DownloadController>().episodes;
-    final int index;
-    if (args['index'] case final int i) {
-      index = i;
-    } else {
-      final cid = args['cid'] as int;
-      index = math.max(0, playlist!.indexWhere((e) => e.cid == cid));
+    playlist =
+        args['playlist'] ??
+        (Get.isRegistered<DownloadController>()
+            ? Get.find<DownloadController>().episodes
+            : const <BiliDownloadEntryInfo>[]);
+    if (playlist != null && playlist!.isNotEmpty) {
+      final int index;
+      if (args['index'] case final int i) {
+        index = i.clamp(0, playlist!.length - 1);
+      } else if (args['cid'] case final int cid) {
+        index = math.max(0, playlist!.indexWhere((e) => e.cid == cid));
+      } else {
+        index = 0;
+      }
+      playIndex(index);
     }
-    playIndex(index);
   }
 
   @override
@@ -77,8 +84,13 @@ class OfflineAudioController extends GetxController
     final entry = playlist![index];
     final fileSource = FileSource.fromEntry(entry);
     updateCurrItem(entry);
-    onOpenMedia(fileSource.audioSource ?? fileSource.videoSource)
-        .whenComplete(() => _initLocalSkipIfNeeded(entry));
+    onOpenMedia(fileSource.audioSource ?? fileSource.videoSource).whenComplete(
+      () {
+        if (!isClosed) {
+          _initLocalSkipIfNeeded(entry);
+        }
+      },
+    );
   }
 
   void _initLocalSkipIfNeeded(BiliDownloadEntryInfo entry) {

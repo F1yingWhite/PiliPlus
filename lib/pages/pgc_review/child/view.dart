@@ -74,6 +74,7 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: ReloadScrollPhysics(controller: _controller),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           _buildHeader(theme),
           ViewSliverSafeArea.bottom(
@@ -106,11 +107,12 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
             color: theme.colorScheme.outline.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _controller.onLoadMore();
               }
-              return _itemWidget(theme, index, response[index]);
+              return _itemWidget(theme, response[index]);
             },
             itemCount: response.length,
             separatorBuilder: (context, index) => divider,
@@ -125,15 +127,15 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
     }
   }
 
-  Widget _itemWidget(ThemeData theme, int index, PgcReviewItemModel item) {
-    final author = item.author!;
+  Widget _itemWidget(ThemeData theme, PgcReviewItemModel item) {
+    final author = item.author;
     void showMore() => showDialog(
       context: context,
       builder: (context) => SimpleDialog(
         clipBehavior: Clip.hardEdge,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         children: [
-          if (author.mid == Accounts.main.mid) ...[
+          if (author != null && author.mid == Accounts.main.mid) ...[
             DialogOption(
               child: const Text('编辑', style: TextStyle(fontSize: 14)),
               onPressed: () {
@@ -158,11 +160,13 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
               child: const Text('删除', style: TextStyle(fontSize: 14)),
               onPressed: () {
                 Get.back();
-                showConfirmDialog(
-                  context: context,
-                  title: const Text('删除短评，同时删除评分？'),
-                  onConfirm: () => _controller.onDel(index, item.reviewId!),
-                );
+                if (item.reviewId case final reviewId?) {
+                  showConfirmDialog(
+                    context: context,
+                    title: const Text('删除短评，同时删除评分？'),
+                    onConfirm: () => _controller.onDel(reviewId),
+                  );
+                }
               },
             ),
           ],
@@ -185,7 +189,7 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: isLongReview
+        onTap: isLongReview && item.articleId != null
             ? () => ArticlePage.toArticlePage(
                 id: item.articleId!.toString(),
                 type: .read,
@@ -202,76 +206,84 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
             children: [
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Get.toNamed('/member?mid=${author.mid}'),
+                onTap: author?.mid != null
+                    ? () => Get.toNamed('/member?mid=${author!.mid}')
+                    : null,
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     NetworkImgLayer(
                       height: 34,
                       width: 34,
-                      src: author.avatar,
+                      src: author?.avatar,
                       type: ImageType.avatar,
                     ),
                     const SizedBox(width: 10),
-                    Column(
-                      spacing: 2,
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          spacing: 6,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              author.uname!,
-                              style: TextStyle(
-                                color:
-                                    author.vip != null &&
-                                        author.vip!.status > 0 &&
-                                        author.vip!.type == 2
-                                    ? theme.colorScheme.vipColor
-                                    : theme.colorScheme.outline,
-                                fontSize: 13,
-                              ),
-                            ),
-                            BiliUtils.levelPicture(
-                              author.level!,
-                              height: 11,
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            if (item.pushTimeStr != null) ...[
-                              Text(
-                                item.pushTimeStr!,
-                                style: TextStyle(
-                                  color: theme.colorScheme.outline,
-                                  fontSize: 12,
+                    Expanded(
+                      child: Column(
+                        spacing: 2,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            spacing: 6,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  author?.uname ?? '',
+                                  maxLines: 1,
+                                  overflow: .ellipsis,
+                                  style: TextStyle(
+                                    color:
+                                        author?.vip != null &&
+                                            author!.vip!.status > 0 &&
+                                            author.vip!.type == 2
+                                        ? theme.colorScheme.vipColor
+                                        : theme.colorScheme.outline,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              if (author?.level case final level?)
+                                BiliUtils.levelPicture(
+                                  level,
+                                  height: 11,
+                                ),
                             ],
-                            ...List.generate(
-                              5,
-                              (index) {
-                                if (index <= item.score - 1) {
+                          ),
+                          Row(
+                            children: [
+                              if (item.pushTimeStr != null) ...[
+                                Text(
+                                  item.pushTimeStr!,
+                                  style: TextStyle(
+                                    color: theme.colorScheme.outline,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              ...List.generate(
+                                5,
+                                (index) {
+                                  if (index <= item.score - 1) {
+                                    return const Icon(
+                                      CustomIcons.star_favorite_solid,
+                                      size: 13,
+                                      color: Color(0xFFFFAD35),
+                                    );
+                                  }
                                   return const Icon(
-                                    CustomIcons.star_favorite_solid,
-                                    size: 13,
-                                    color: Color(0xFFFFAD35),
+                                    CustomIcons.star_favorite_line,
+                                    size: 14,
+                                    color: Colors.grey,
                                   );
-                                }
-                                return const Icon(
-                                  CustomIcons.star_favorite_line,
-                                  size: 14,
-                                  color: Colors.grey,
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -286,16 +298,17 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
                     fontWeight: theme.bold,
                   ),
                 ),
-              if (isLongReview)
-                Text(
-                  item.content!,
-                  style: const TextStyle(height: 1.75),
-                )
-              else
-                SelectionText(
-                  item.content!,
-                  style: const TextStyle(height: 1.75),
-                ),
+              if (item.content case final content? when content.isNotEmpty)
+                if (isLongReview)
+                  Text(
+                    content,
+                    style: const TextStyle(height: 1.75),
+                  )
+                else
+                  SelectionText(
+                    content,
+                    style: const TextStyle(height: 1.75),
+                  ),
               Builder(
                 builder: (context) {
                   final Color color = theme.colorScheme.outline;
@@ -312,30 +325,36 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
                     children: [
                       if (!isLongReview)
                         SizedBox(
-                          height: 32,
-                          child: TextButton(
-                            style: const ButtonStyle(
-                              visualDensity: .compact,
-                              tapTargetSize: .shrinkWrap,
-                              padding: WidgetStatePropertyAll(.zero),
-                              minimumSize: WidgetStatePropertyAll(.square(40)),
-                            ),
-                            onPressed: () => _controller.onDislike(
-                              item,
-                              isDislike,
-                              item.reviewId,
-                            ),
-                            child: Icon(
-                              isDislike
-                                  ? FontAwesomeIcons.solidThumbsDown
-                                  : FontAwesomeIcons.thumbsDown,
-                              size: 16,
-                              color: isDislike ? primary : color,
+                          height: 40,
+                          child: Tooltip(
+                            message: '点踩',
+                            child: TextButton(
+                              style: const ButtonStyle(
+                                visualDensity: .compact,
+                                tapTargetSize: .shrinkWrap,
+                                padding: WidgetStatePropertyAll(.zero),
+                                minimumSize: WidgetStatePropertyAll(
+                                  .square(40),
+                                ),
+                              ),
+                              onPressed: () => _controller.onDislike(
+                                item,
+                                isDislike,
+                                item.reviewId,
+                              ),
+                              child: Icon(
+                                isDislike
+                                    ? FontAwesomeIcons.solidThumbsDown
+                                    : FontAwesomeIcons.thumbsDown,
+                                size: 16,
+                                semanticLabel: '点踩',
+                                color: isDislike ? primary : color,
+                              ),
                             ),
                           ),
                         ),
                       SizedBox(
-                        height: 32,
+                        height: 40,
                         child: TextButton(
                           style: style,
                           onPressed: isLongReview

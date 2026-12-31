@@ -28,6 +28,7 @@ class _SubPageState extends State<SubPage> with GridMixin {
         onRefresh: _subController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(
@@ -46,9 +47,10 @@ class _SubPageState extends State<SubPage> with GridMixin {
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _subController.onLoadMore();
                   }
                   final item = response[index];

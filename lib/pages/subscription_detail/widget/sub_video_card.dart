@@ -36,6 +36,7 @@ class SubVideoCardH extends StatelessWidget {
       child: InkWell(
         onTap: () async {
           final res = await SearchHttp.ab2cWithDimension(bvid: videoItem.bvid);
+          if (!context.mounted) return;
           final cid = res?.cid;
           if (cid != null) {
             PageUtils.toVideoPage(
@@ -91,7 +92,7 @@ class SubVideoCardH extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              videoItem.title!,
+              videoItem.title ?? '',
               textAlign: TextAlign.start,
               style: const TextStyle(
                 letterSpacing: 0.3,

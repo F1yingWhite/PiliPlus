@@ -8,9 +8,9 @@ class UserRealNameData {
 
   factory UserRealNameData.fromJson(Map<String, dynamic> json) =>
       UserRealNameData(
-        name: json['name'] as String?,
-        rejectPage: json['reject_page'] == null
-            ? null
-            : RejectPage.fromJson(json['reject_page'] as Map<String, dynamic>),
+        name: json['name'] is String ? json['name'] as String : null,
+        rejectPage: json['reject_page'] is Map<String, dynamic>
+            ? RejectPage.fromJson(json['reject_page'] as Map<String, dynamic>)
+            : null,
       );
 }

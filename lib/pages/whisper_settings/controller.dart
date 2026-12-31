@@ -36,12 +36,25 @@ class WhisperSettingsController
   Future<LoadingState<GetImSettingsReply>> customGetData() =>
       ImGrpc.getImSettings(type: imSettingType);
 
+  final Set<int> _pendingKeys = {};
+
+  bool isPending(int key) => _pendingKeys.contains(key);
+
   Future<bool> onSet(Map<int, Setting> settings) async {
-    final res = await ImGrpc.setImSettings(settings: settings);
-    if (!res.isSuccess) {
-      res.toast();
+    final keys = settings.keys;
+    if (keys.any(_pendingKeys.contains)) {
       return false;
     }
-    return true;
+    _pendingKeys.addAll(keys);
+    try {
+      final res = await ImGrpc.setImSettings(settings: settings);
+      if (!res.isSuccess) {
+        res.toast();
+        return false;
+      }
+      return true;
+    } finally {
+      _pendingKeys.removeAll(keys);
+    }
   }
 }

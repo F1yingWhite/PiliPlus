@@ -17,11 +17,14 @@ class PgcConditionFilter extends PgcCondition {
 
   factory PgcConditionFilter.fromJson(Map<String, dynamic> json) =>
       PgcConditionFilter(
-        field: json['field'] as String?,
-        name: json['name'] as String?,
-        values: (json['values'] as List<dynamic>?)
-            ?.map((e) => PgcConditionValue.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        field: json['field'] is String ? json['field'] as String : null,
+        name: json['name'] is String ? json['name'] as String : null,
+        values: json['values'] is List
+            ? (json['values'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(PgcConditionValue.fromJson)
+                  .toList()
+            : null,
       );
 }
 
@@ -32,8 +35,8 @@ class PgcConditionOrder extends PgcCondition {
 
   factory PgcConditionOrder.fromJson(Map<String, dynamic> json) =>
       PgcConditionOrder(
-        field: json['field'] as String?,
-        name: json['name'] as String?,
-        sort: json['sort'] as String?,
+        field: json['field'] is String ? json['field'] as String : null,
+        name: json['name'] is String ? json['name'] as String : null,
+        sort: json['sort'] is String ? json['sort'] as String : null,
       );
 }

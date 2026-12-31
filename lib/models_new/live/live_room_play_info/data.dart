@@ -1,4 +1,6 @@
 import 'package:PiliPlus/models_new/live/live_room_play_info/playurl_info.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class RoomPlayInfoData {
   int? roomId;
@@ -21,16 +23,18 @@ class RoomPlayInfoData {
 
   factory RoomPlayInfoData.fromJson(Map<String, dynamic> json) =>
       RoomPlayInfoData(
-        roomId: json['room_id'] as int?,
-        shortId: json['short_id'] as int?,
-        uid: json['uid'] as int?,
-        isPortrait: json['is_portrait'] as bool?,
-        liveStatus: json['live_status'] as int?,
-        liveTime: json['live_time'] as int?,
-        playurlInfo: json['playurl_info'] == null
+        roomId: safeToInt(json['room_id']),
+        shortId: safeToInt(json['short_id']),
+        uid: safeToInt(json['uid']),
+        isPortrait: json['is_portrait'] is String
             ? null
-            : PlayurlInfo.fromJson(
+            : safeToBool(json['is_portrait']),
+        liveStatus: safeToInt(json['live_status']),
+        liveTime: safeToInt(json['live_time']),
+        playurlInfo: json['playurl_info'] is Map<String, dynamic>
+            ? PlayurlInfo.fromJson(
                 json['playurl_info'] as Map<String, dynamic>,
-              ),
+              )
+            : null,
       );
 }

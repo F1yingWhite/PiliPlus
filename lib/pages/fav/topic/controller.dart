@@ -38,12 +38,15 @@ class FavTopicController
   Future<LoadingState<FavTopicData>> customGetData() =>
       FavHttp.favTopic(page: page);
 
-  Future<void> onRemove(int index, int id) async {
+  Future<void> onRemove(int id) async {
     final res = await FavHttp.delFavTopic(id);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        list.removeWhere((e) => e.id == id);
+        loadingState.refresh();
+      }
       SmartDialog.showToast('已取消收藏');
     } else {
       res.toast();

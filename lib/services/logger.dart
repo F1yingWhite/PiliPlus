@@ -25,7 +25,8 @@ abstract final class LoggerUtils {
     String dir = (await getApplicationDocumentsDirectory()).path;
     final String filename = p.join(dir, '.pili_logs.json');
     final File file = File(filename);
-    if (!file.existsSync()) {
+    // ignore: avoid_slow_async_io
+    if (!await file.exists()) {
       await file.create(recursive: true);
     }
     return _logFile = file;

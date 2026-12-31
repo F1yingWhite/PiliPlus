@@ -6,10 +6,16 @@ class BaseEmote {
   late final isOfficial = emoticonUnique.startsWith('official_');
 
   BaseEmote.fromJson(Map<String, dynamic> json) {
-    url = json['url'];
-    emoticonUnique = json['emoticon_unique'];
-    width = (json['width'] as num).toDouble();
-    height = (json['height'] as num?)?.toDouble() ?? width;
+    url = json['url'] is String ? json['url'] as String : '';
+    emoticonUnique = json['emoticon_unique'] is String
+        ? json['emoticon_unique'] as String
+        : '';
+    final rawWidth = json['width'];
+    final rawHeight = json['height'];
+    width = rawWidth is num && rawWidth.isFinite ? rawWidth.toDouble() : 0.0;
+    height = rawHeight is num && rawHeight.isFinite
+        ? rawHeight.toDouble()
+        : width;
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{

@@ -149,6 +149,7 @@ class _RenderLiveRoomLayout extends RenderBox
     if (_isFullScreen == value) return;
     _isFullScreen = value;
     markNeedsLayout();
+    markNeedsSemanticsUpdate();
   }
 
   @override
@@ -195,13 +196,16 @@ class _RenderLiveRoomLayout extends RenderBox
         }
 
         final player = this.player;
-        final playerHeight = maxHeight - appBarSize.height - inputSize.height;
+        final playerHeight = math.max(
+          0.0,
+          maxHeight - appBarSize.height - inputSize.height,
+        );
         playerSize = Size(maxWidth, playerHeight);
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(player, Offset(0.0, appBarSize.height));
 
         if (!isFullScreen) {
-          final chatHeight = maxHeight * 0.32;
+          final chatHeight = math.max(0.0, maxHeight * 0.32);
           final chat = this.chat
             ..layout(
               BoxConstraints.tightFor(width: maxWidth, height: chatHeight),
@@ -214,9 +218,12 @@ class _RenderLiveRoomLayout extends RenderBox
 
       case .PH:
         final player = this.player;
-        final playerHeight = isFullScreen
-            ? maxHeight - appBarSize.height
-            : maxWidth / Style.aspectRatio16x9;
+        final playerHeight = math.max(
+          0.0,
+          isFullScreen
+              ? maxHeight - appBarSize.height
+              : maxWidth / Style.aspectRatio16x9,
+        );
         playerSize = Size(maxWidth, playerHeight);
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(player, Offset(0.0, appBarSize.height));
@@ -230,12 +237,15 @@ class _RenderLiveRoomLayout extends RenderBox
 
         if (!isFullScreen) {
           final chatOffsetY = appBarSize.height + playerHeight + _kChatPadding;
+          final chatHeight = math.max(
+            0.0,
+            maxHeight - chatOffsetY - inputSize.height - _kChatPadding,
+          );
           final chat = this.chat
             ..layout(
               BoxConstraints.tightFor(
                 width: maxWidth,
-                height:
-                    maxHeight - chatOffsetY - inputSize.height - _kChatPadding,
+                height: chatHeight,
               ),
             );
           setOffset(chat, Offset(0.0, chatOffsetY));
@@ -249,18 +259,20 @@ class _RenderLiveRoomLayout extends RenderBox
           playerHeight = maxHeight;
           rightWidth = 0.0;
         } else {
-          playerWidth =
-              clampDouble(maxHeight / maxWidth * 1.08, 0.56, 0.7) * maxWidth;
+          playerWidth = maxWidth > 0
+              ? clampDouble(maxHeight / maxWidth * 1.08, 0.56, 0.7) * maxWidth
+              : 0.0;
           rightWidth = math.min(_kMaxChatWidth, maxWidth - playerWidth);
           playerWidth = maxWidth - rightWidth;
-          rightWidth -= padding.right;
-          playerHeight = isFullScreen
-              ? maxHeight
-              : maxHeight - appBarSize.height - padding.bottom;
+          rightWidth = math.max(0.0, rightWidth - padding.right);
+          playerHeight = math.max(
+            0.0,
+            maxHeight - appBarSize.height - padding.bottom,
+          );
         }
         playerSize = Size(
-          isFullScreen ? playerWidth : playerWidth - padding.left,
-          playerHeight,
+          math.max(0.0, isFullScreen ? playerWidth : playerWidth - padding.left),
+          math.max(0.0, playerHeight),
         );
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(
@@ -277,12 +289,15 @@ class _RenderLiveRoomLayout extends RenderBox
 
         if (!isFullScreen) {
           final chatOffsetY = appBarSize.height;
+          final chatHeight = math.max(
+            0.0,
+            maxHeight - chatOffsetY - inputSize.height - _kChatPadding,
+          );
           final chat = this.chat
             ..layout(
               BoxConstraints.tightFor(
                 width: rightWidth,
-                height:
-                    maxHeight - chatOffsetY - inputSize.height - _kChatPadding,
+                height: chatHeight,
               ),
             );
           setOffset(chat, Offset(playerWidth, chatOffsetY));
@@ -290,9 +305,11 @@ class _RenderLiveRoomLayout extends RenderBox
     }
   }
 
+  static final Paint _bgPaint = Paint()..color = Colors.black;
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.canvas.drawRect(offset & size, Paint()..color = Colors.black);
+    context.canvas.drawRect(offset & size, _bgPaint);
 
     void doPaint(RenderBox? child) {
       if (child != null) {
@@ -329,7 +346,7 @@ class _RenderLiveRoomLayout extends RenderBox
   }
 
   @override
-  void visitChildren(RenderObjectVisitor visitor) {
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     if (isFullScreen) {
       visitor(player);
       visitor(appBar);

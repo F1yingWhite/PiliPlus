@@ -85,6 +85,15 @@ class _SharePanelState extends State<SharePanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isPureBlack = colorScheme.surface == Colors.black;
+    final pureBlackBorderSide = BorderSide(
+      color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+      width: 0.5,
+    );
+    final inputBorder = OutlineInputBorder(
+      borderSide: isPureBlack ? pureBlackBorderSide : BorderSide.none,
+      borderRadius: const .all(.circular(20)),
+    );
     return BottomSafeArea(
       minLeft: 12,
       minTop: 12,
@@ -100,7 +109,7 @@ class _SharePanelState extends State<SharePanel> {
               children: [
                 const Text('分享给'),
                 iconButton(
-                  size: 32,
+                  size: 40,
                   iconSize: 18,
                   tooltip: '关闭',
                   icon: const Icon(Icons.clear),
@@ -119,6 +128,7 @@ class _SharePanelState extends State<SharePanel> {
                       itemCount: _userList.length,
                       scrollDirection: .horizontal,
                       controller: _scrollController,
+                      addAutomaticKeepAlives: false,
                       separatorBuilder: (_, _) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
                         final item = _userList[index];
@@ -192,6 +202,7 @@ class _SharePanelState extends State<SharePanel> {
                           .push(
                             GetPageRoute(page: () => const ContactPage()),
                           );
+                      if (!mounted) return;
                       if (userModel != null) {
                         _userList
                           ..remove(userModel)
@@ -214,7 +225,12 @@ class _SharePanelState extends State<SharePanel> {
                               height: 40,
                               decoration: BoxDecoration(
                                 shape: .circle,
-                                color: colorScheme.onInverseSurface,
+                                color: isPureBlack
+                                    ? colorScheme.surfaceContainerHigh
+                                    : colorScheme.onInverseSurface,
+                                border: isPureBlack
+                                    ? Border.fromBorderSide(pureBlackBorderSide)
+                                    : null,
                               ),
                               child: Icon(
                                 Icons.person_add_alt,
@@ -245,17 +261,18 @@ class _SharePanelState extends State<SharePanel> {
                       hintText: '说说你的想法吧...',
                       visualDensity: .standard,
                       hintStyle: const TextStyle(fontSize: 14),
-                      border: const OutlineInputBorder(
-                        borderSide: BorderSide.none,
-                        borderRadius: .all(.circular(20)),
-                      ),
+                      border: inputBorder,
+                      enabledBorder: isPureBlack ? inputBorder : null,
+                      focusedBorder: isPureBlack ? inputBorder : null,
                       filled: true,
                       isDense: true,
                       contentPadding: const .symmetric(
                         horizontal: 12,
                         vertical: 6,
                       ),
-                      fillColor: colorScheme.onInverseSurface,
+                      fillColor: isPureBlack
+                          ? colorScheme.surfaceContainerHigh
+                          : colorScheme.onInverseSurface,
                     ),
                     inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   ),
@@ -284,16 +301,20 @@ class _SharePanelState extends State<SharePanel> {
       return;
     }
     SmartDialog.showLoading();
-    final res = await Future.wait(
-      list.map(
-        (user) => RequestUtils.pmShare(
-          receiverId: user.mid,
-          content: widget.content,
-          message: _controller.text,
+    final List<bool> res;
+    try {
+      res = await Future.wait(
+        list.map(
+          (user) => RequestUtils.pmShare(
+            receiverId: user.mid,
+            content: widget.content,
+            message: _controller.text,
+          ),
         ),
-      ),
-    );
-    SmartDialog.dismiss();
+      );
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    }
     if (res.every((e) => e)) {
       Get.back();
       SmartDialog.showToast('分享成功');

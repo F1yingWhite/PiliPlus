@@ -37,21 +37,25 @@ class FavVideoCardH extends StatelessWidget {
   void _onTap() {
     // 0/4/16/...: 正常；9: up自己删除；1: 其他原因删除
     if (const [1, 9].contains(item.attr)) {
-      Get.toNamed('/member?mid=${item.upper?.mid}');
+      if (item.upper?.mid case final mid?) {
+        Get.toNamed('/member?mid=$mid');
+      }
       return;
     }
 
     switch (item.type) {
       case 12:
-        AudioPage.toAudioPage(
-          oid: item.id!,
-          itemType: 3,
-          from: PlaylistSource.AUDIO_CARD,
-        );
+        if (item.id case final id?) {
+          AudioPage.toAudioPage(
+            oid: id,
+            itemType: 3,
+            from: PlaylistSource.AUDIO_CARD,
+          );
+        }
         break;
       case 24:
         PageUtils.viewPgc(
-          seasonId: item.ogv!.seasonId,
+          seasonId: item.ogv?.seasonId,
           epId: item.id,
         );
         break;
@@ -128,7 +132,7 @@ class FavVideoCardH extends StatelessWidget {
                       bottom: null,
                       left: null,
                     ),
-                  if (!isSort)
+                  if (!isSort && (ctr!.enableMultiSelect.value || item.checked))
                     Positioned.fill(
                       child: selectMask(
                         colorScheme,
@@ -155,28 +159,37 @@ class FavVideoCardH extends StatelessWidget {
             spacing: 3,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                item.title!,
-                textAlign: TextAlign.start,
-                style: const TextStyle(
-                  letterSpacing: 0.3,
+              Expanded(
+                child: Column(
+                  spacing: 3,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.title ?? '',
+                        textAlign: TextAlign.start,
+                        style: const TextStyle(
+                          letterSpacing: 0.3,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (item.type == 24 && item.intro?.isNotEmpty == true)
+                      Text(
+                        item.intro!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline,
+                        ),
+                      ),
+                  ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
-              if (item.type == 24 && item.intro?.isNotEmpty == true)
-                Text(
-                  item.intro!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.outline,
-                  ),
-                ),
-              const Spacer(),
               Text(
-                '${DateFormatUtils.dateFormat(item.favTime)} ${item.upper?.name}',
+                '${DateFormatUtils.dateFormat(item.favTime)} ${item.upper?.name ?? ''}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -186,18 +199,25 @@ class FavVideoCardH extends StatelessWidget {
                 ),
               ),
               if (item.type != 24)
-                Row(
-                  spacing: 8,
-                  children: [
-                    StatWidget(
-                      type: StatType.play,
-                      value: item.cntInfo?.play,
+                Padding(
+                  padding: const EdgeInsets.only(right: 32),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        StatWidget(
+                          type: StatType.play,
+                          value: item.cntInfo?.play,
+                        ),
+                        StatWidget(
+                          type: StatType.danmaku,
+                          value: item.cntInfo?.danmaku,
+                        ),
+                      ],
                     ),
-                    StatWidget(
-                      type: StatType.danmaku,
-                      value: item.cntInfo?.danmaku,
-                    ),
-                  ],
+                  ),
                 ),
             ],
           ),
@@ -225,7 +245,11 @@ class FavVideoCardH extends StatelessWidget {
                       TextButton(
                         onPressed: () {
                           Get.back();
-                          ctr!.onCancelFav(index!, item.id!, item.type!);
+                          if (item.id case final id?) {
+                            if (item.type case final type?) {
+                              ctr!.onCancelFav(index!, id, type);
+                            }
+                          }
                         },
                         child: const Text('确定取消'),
                       ),

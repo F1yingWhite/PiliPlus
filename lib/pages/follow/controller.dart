@@ -22,6 +22,7 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
   late final Rx<LoadingState> followState = LoadingState.loading().obs;
   late final RxList<MemberTagItemModel> tabs = <MemberTagItemModel>[].obs;
   TabController? tabController;
+  final List<TabController> _pendingDisposeControllers = [];
 
   late final Rx<FollowOrderType> orderType = Pref.followOrderType.obs;
 
@@ -57,11 +58,13 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
 
   Future<void> _queryUserName() async {
     final res = await MemberHttp.memberCardInfo(mid: mid);
+    if (isClosed) return;
     name.value = res.dataOrNull?.card?.name;
   }
 
   Future<void> queryFollowUpTags() async {
     final res = await MemberHttp.followUpTags();
+    if (isClosed) return;
     if (res case Success(:final response)) {
       tabs
         ..assign(MemberTagItemModel(name: '全部关注'))
@@ -75,9 +78,17 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
 
   void onInitTab() {
     int initialIndex = 0;
-    if (tabController != null) {
-      initialIndex = tabController!.index.clamp(0, tabs.length - 1);
-      tabController!.dispose();
+    final oldController = tabController;
+    if (oldController != null) {
+      initialIndex = tabs.isEmpty
+          ? 0
+          : oldController.index.clamp(0, tabs.length - 1);
+      _pendingDisposeControllers.add(oldController);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pendingDisposeControllers.remove(oldController)) {
+          oldController.dispose();
+        }
+      });
     }
     tabController = TabController(
       initialIndex: initialIndex,
@@ -100,6 +111,7 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
 
   Future<void> onUpdateTag(MemberTagItemModel item, String tagName) async {
     final res = await MemberHttp.updateFollowTag(item.tagid!, tagName);
+    if (isClosed) return;
     if (res.isSuccess) {
       item.name = tagName;
       tabs.refresh();
@@ -111,10 +123,14 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
 
   Future<void> onDelTag(int index, int tagid) async {
     final res = await MemberHttp.delFollowTag(tagid);
+    if (isClosed) return;
     if (res.isSuccess) {
-      tabs.removeAt(index);
-      onInitTab();
-      followState.refresh();
+      final removeIdx = tabs.indexWhere((e) => e.tagid == tagid);
+      if (removeIdx != -1) {
+        tabs.removeAt(removeIdx);
+        onInitTab();
+        followState.refresh();
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();
@@ -123,6 +139,10 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
 
   @override
   void onClose() {
+    for (final controller in _pendingDisposeControllers) {
+      controller.dispose();
+    }
+    _pendingDisposeControllers.clear();
     tabController?.dispose();
     tabController = null;
     super.onClose();

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class UserInfo {
   final int viewCount;
@@ -12,16 +13,27 @@ class UserInfo {
     required this.segmentCount,
   });
 
-  factory UserInfo.fromJson(Map<String, dynamic> json) => UserInfo(
-    viewCount: json['viewCount'],
-    minutesSaved: (json['minutesSaved'] as num).toDouble(),
-    segmentCount: json['segmentCount'],
-  );
+  factory UserInfo.fromJson(Map<String, dynamic> json) {
+    final rawViewCount = json['viewCount'];
+    final rawMinutesSaved = json['minutesSaved'];
+    final rawSegmentCount = json['segmentCount'];
+    return UserInfo(
+      viewCount: rawViewCount is num && !rawViewCount.isFinite
+          ? 0
+          : (safeToInt(rawViewCount) ?? 0),
+      minutesSaved: rawMinutesSaved is num && rawMinutesSaved.isFinite
+          ? rawMinutesSaved.toDouble()
+          : 0.0,
+      segmentCount: rawSegmentCount is num && !rawSegmentCount.isFinite
+          ? 0
+          : (safeToInt(rawSegmentCount) ?? 0),
+    );
+  }
 
   @override
   String toString() {
     String minutes = DurationUtils.formatTimeDuration(
-      Duration(minutes: minutesSaved.round()),
+      Duration(minutes: minutesSaved.isFinite ? minutesSaved.round() : 0),
     );
     if (minutes.isEmpty) {
       minutes = '0分钟';

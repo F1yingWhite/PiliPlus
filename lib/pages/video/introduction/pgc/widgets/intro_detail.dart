@@ -102,7 +102,7 @@ class _IntroDetailState extends State<PgcIntroPanel>
       children: [
         KeepAliveWrapper(child: _buildInfo()),
         PgcReviewPage(
-          name: widget.item.title!,
+          name: widget.item.title ?? '',
           mediaId: widget.item.mediaId,
         ),
       ],
@@ -117,6 +117,9 @@ class _IntroDetailState extends State<PgcIntroPanel>
     final TextStyle textStyle = TextStyle(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final areaName = widget.item.areas?.firstOrNull?.name;
+    final pubTimeShow = widget.item.publish?.pubTimeShow;
+    final newEpDesc = widget.item.newEp?.desc;
     return CustomScrollView(
       controller: _controller,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -128,7 +131,7 @@ class _IntroDetailState extends State<PgcIntroPanel>
           sliver: SliverList.list(
             children: [
               SelectionText(
-                widget.item.title!,
+                widget.item.title ?? '',
                 style: const TextStyle(fontSize: 16),
               ),
               const SizedBox(height: 4),
@@ -137,34 +140,42 @@ class _IntroDetailState extends State<PgcIntroPanel>
                 children: [
                   StatWidget(
                     type: StatType.play,
-                    value: widget.item.stat!.view,
+                    value: widget.item.stat?.view,
                   ),
                   StatWidget(
                     type: StatType.danmaku,
-                    value: widget.item.stat!.danmaku,
+                    value: widget.item.stat?.danmaku,
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Row(
-                spacing: 6,
-                children: [
-                  if (widget.item.areas?.isNotEmpty ?? false)
-                    Text(
-                      widget.item.areas!.first.name!,
-                      style: smallTitle,
-                    ),
-                  Text(
-                    widget.item.publish!.pubTimeShow!,
-                    style: smallTitle,
-                  ),
-                  Text(
-                    widget.item.newEp!.desc!,
-                    style: smallTitle,
-                  ),
-                ],
-              ),
-              if (widget.item.evaluate?.isNotEmpty == true) ...[
+              if ((areaName != null && areaName.isNotEmpty) ||
+                  (pubTimeShow != null && pubTimeShow.isNotEmpty) ||
+                  (newEpDesc != null && newEpDesc.isNotEmpty)) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 2,
+                  children: [
+                    if (areaName != null && areaName.isNotEmpty)
+                      Text(
+                        areaName,
+                        style: smallTitle,
+                      ),
+                    if (pubTimeShow != null && pubTimeShow.isNotEmpty)
+                      Text(
+                        pubTimeShow,
+                        style: smallTitle,
+                      ),
+                    if (newEpDesc != null && newEpDesc.isNotEmpty)
+                      Text(
+                        newEpDesc,
+                        style: smallTitle,
+                      ),
+                  ],
+                ),
+              ],
+              if (widget.item.evaluate case final evaluate?
+                  when evaluate.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 Text(
                   '简介：',
@@ -172,11 +183,12 @@ class _IntroDetailState extends State<PgcIntroPanel>
                 ),
                 const SizedBox(height: 4),
                 SelectionText(
-                  widget.item.evaluate!,
+                  evaluate,
                   style: textStyle,
                 ),
               ],
-              if (widget.item.actors?.isNotEmpty == true) ...[
+              if (widget.item.actors case final actors?
+                  when actors.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 Text(
                   '演职人员：',
@@ -184,28 +196,30 @@ class _IntroDetailState extends State<PgcIntroPanel>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  widget.item.actors!,
+                  actors,
                   style: textStyle,
                 ),
               ],
-              if (widget.videoTags?.isNotEmpty == true) ...[
+              if (widget.videoTags case final videoTags?
+                  when videoTags.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: widget.videoTags!
-                      .map(
-                        (item) => SearchText(
+                  children: [
+                    for (final item in videoTags)
+                      if (item.tagName case final tagName?
+                          when tagName.isNotEmpty)
+                        SearchText(
                           fontSize: 13,
-                          text: item.tagName!,
+                          text: tagName,
                           onTap: (tagName) => Get.toNamed(
                             '/searchResult',
                             parameters: {'keyword': tagName},
                           ),
                           onLongPress: Utils.copyText,
                         ),
-                      )
-                      .toList(),
+                  ],
                 ),
               ],
             ],

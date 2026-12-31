@@ -26,7 +26,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
   @override
   final MatchInfoController controller = Get.putOrFind(
     MatchInfoController.new,
-    tag: Get.parameters['cid']!,
+    tag: Get.parameters['cid'] ?? '',
   );
 
   @override
@@ -42,6 +42,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
             onRefresh: controller.onRefresh,
             child: CustomScrollView(
               physics: ReloadScrollPhysics(controller: controller),
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
               slivers: [
                 Obx(() => _buildInfo(controller.infoState.value)),
                 buildReplyHeader(),

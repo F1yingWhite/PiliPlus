@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class SingleUnreadData {
   int unfollowUnread;
   int followUnread;
@@ -21,13 +23,13 @@ class SingleUnreadData {
 
   factory SingleUnreadData.fromJson(Map<String, dynamic> json) =>
       SingleUnreadData(
-        unfollowUnread: json['unfollow_unread'] ?? 0,
-        followUnread: json['follow_unread'] ?? 0,
-        unfollowPushMsg: json['unfollow_push_msg'] ?? 0,
-        dustbinPushMsg: json['dustbin_push_msg'] ?? 0,
-        dustbinUnread: json['dustbin_unread'] ?? 0,
-        bizMsgUnfollowUnread: json['biz_msg_unfollow_unread'] ?? 0,
-        bizMsgFollowUnread: json['biz_msg_follow_unread'] ?? 0,
-        customUnread: json['custom_unread'] ?? 0,
+        unfollowUnread: safeToInt(json['unfollow_unread']) ?? 0,
+        followUnread: safeToInt(json['follow_unread']) ?? 0,
+        unfollowPushMsg: safeToInt(json['unfollow_push_msg']) ?? 0,
+        dustbinPushMsg: safeToInt(json['dustbin_push_msg']) ?? 0,
+        dustbinUnread: safeToInt(json['dustbin_unread']) ?? 0,
+        bizMsgUnfollowUnread: safeToInt(json['biz_msg_unfollow_unread']) ?? 0,
+        bizMsgFollowUnread: safeToInt(json['biz_msg_follow_unread']) ?? 0,
+        customUnread: safeToInt(json['custom_unread']) ?? 0,
       );
 }

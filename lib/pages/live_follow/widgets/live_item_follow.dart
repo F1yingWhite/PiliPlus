@@ -36,7 +36,7 @@ class LiveCardVFollow extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: Style.aspectRatio,
                   child: NetworkImgLayer.adaptive(
-                    src: liveItem.roomCover!,
+                    src: liveItem.roomCover,
                     borderRadius: const .vertical(top: .circular(12)),
                   ),
                 ),
@@ -65,7 +65,7 @@ class LiveCardVFollow extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              liveItem.title.toString(),
+              liveItem.title ?? '',
               textAlign: TextAlign.start,
               style: const TextStyle(
                 letterSpacing: 0.3,
@@ -74,7 +74,7 @@ class LiveCardVFollow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              liveItem.uname.toString(),
+              liveItem.uname ?? '',
               textAlign: TextAlign.start,
               style: TextStyle(
                 fontSize: theme.textTheme.labelMedium!.fontSize,
@@ -105,11 +105,16 @@ class LiveCardVFollow extends StatelessWidget {
         ),
       ),
       child: Row(
+        spacing: 4,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            liveItem.areaName.toString(),
-            style: const TextStyle(fontSize: 11, color: Colors.white),
+          Flexible(
+            child: Text(
+              liveItem.areaName ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
           ),
           if (liveItem.textSmall case final textSmall?)
             Text(

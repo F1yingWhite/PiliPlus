@@ -27,12 +27,13 @@ abstract final class DanmakuOptions {
     required bool notFullscreen,
     double speed = 1.0,
   }) {
+    final safeSpeed = speed.isFinite && speed > 0 ? speed : 1.0;
     return DanmakuOption(
       fontSize: 15 * (notFullscreen ? danmakuFontScale : danmakuFontScaleFS),
       fontWeight: danmakuFontWeight,
       area: danmakuShowArea,
-      duration: danmakuDuration / speed,
-      staticDuration: danmakuStaticDuration / speed,
+      duration: danmakuDuration / safeSpeed,
+      staticDuration: danmakuStaticDuration / safeSpeed,
       hideBottom: blockTypes.contains(4),
       hideScroll: blockTypes.contains(2),
       hideTop: blockTypes.contains(5),

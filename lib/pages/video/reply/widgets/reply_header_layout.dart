@@ -103,54 +103,66 @@ class _RenderReplyHeaderLayout extends RenderBox
   void performLayout() {
     final constraints = this.constraints;
     final looseC = constraints.loosen();
-    final maxWidth = constraints.maxWidth;
+    final maxWidth = math.max(0.0, constraints.maxWidth);
     var remainWidth = maxWidth;
 
     final avatar = this.avatar..layout(_kReplyAvatarC);
-    setOffset(avatar, .zero);
 
     final garb = this.garb;
     Size garbSize = .zero;
+    Size? fanNumSize;
+    final fanNum = this.fanNum;
     if (garb != null) {
       garbSize = (garb..layout(_kDynGarbC, parentUsesSize: true)).size;
-      setOffset(
-        garb,
-        Offset(
-          maxWidth - garbSize.width,
-          (kReplyAvatarSize - garbSize.height) / 2,
-        ),
-      );
-
-      final fanNum = this.fanNum;
       if (fanNum != null) {
-        final fanNumSize = (fanNum..layout(looseC, parentUsesSize: true)).size;
-        setOffset(
-          fanNum,
-          Offset(
-            maxWidth - fanNumSize.width,
-            (kReplyAvatarSize - fanNumSize.height) / 2,
-          ),
-        );
+        fanNumSize = (fanNum..layout(looseC, parentUsesSize: true)).size;
       }
-
-      remainWidth -= math.min(_kReplyGarbWidth, garbSize.width);
+      remainWidth = math.max(
+        0.0,
+        remainWidth - math.min(_kReplyGarbWidth, garbSize.width),
+      );
     }
 
     final uname = this.uname;
-    final unameC = BoxConstraints(maxWidth: remainWidth - _kReplyUnameDx);
+    final unameC = BoxConstraints(
+      maxWidth: math.max(0.0, remainWidth - _kReplyUnameDx),
+    );
     final unameSize = (uname..layout(unameC, parentUsesSize: true)).size;
     final ctime = this.ctime;
     final ctimeSize = (ctime..layout(unameC, parentUsesSize: true)).size;
 
     final unameTotalHeight = unameSize.height + ctimeSize.height;
-    final unameDy = (kReplyAvatarSize - unameTotalHeight) / 2;
+    final headerHeight = math.max(kReplyAvatarSize, unameTotalHeight);
+
+    setOffset(avatar, Offset(0, (headerHeight - kReplyAvatarSize) / 2));
+
+    if (garb != null) {
+      setOffset(
+        garb,
+        Offset(
+          maxWidth - garbSize.width,
+          (headerHeight - garbSize.height) / 2,
+        ),
+      );
+      if (fanNum != null && fanNumSize != null) {
+        setOffset(
+          fanNum,
+          Offset(
+            maxWidth - fanNumSize.width,
+            (headerHeight - fanNumSize.height) / 2,
+          ),
+        );
+      }
+    }
+
+    final unameDy = (headerHeight - unameTotalHeight) / 2;
     setOffset(uname, Offset(_kReplyUnameDx, unameDy));
 
     setOffset(ctime, Offset(_kReplyUnameDx, unameDy + unameSize.height));
     _userInfoWidth =
         _kReplyUnameDx + math.max(unameSize.width, ctimeSize.width);
 
-    size = constraints.constrainDimensions(maxWidth, kReplyAvatarSize);
+    size = constraints.constrainDimensions(maxWidth, headerHeight);
   }
 
   @override

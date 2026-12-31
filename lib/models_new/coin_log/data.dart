@@ -6,8 +6,11 @@ class CoinLogData {
   List<CoinLogItem>? list;
 
   factory CoinLogData.fromJson(Map<String, dynamic> json) => CoinLogData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => CoinLogItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(CoinLogItem.fromJson)
+              .toList()
+        : null,
   );
 }

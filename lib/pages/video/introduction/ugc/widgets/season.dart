@@ -22,7 +22,7 @@ class SeasonPanel extends StatefulWidget {
 }
 
 class _SeasonPanelState extends State<SeasonPanel> {
-  late UgcSeason _ugcSeason;
+  UgcSeason? _ugcSeason;
   int get _sectionIndex => _ugcController.sectionIndex;
   int get _seasonIndex => _ugcController.seasonIndex;
 
@@ -50,7 +50,10 @@ class _SeasonPanelState extends State<SeasonPanel> {
 
   bool _initIfNeeded() {
     final ugcSeason = _ugcController.videoDetail.rawValue.ugcSeason;
-    if (ugcSeason == null) return true;
+    if (ugcSeason == null) {
+      _ugcSeason = null;
+      return true;
+    }
     _ugcSeason = ugcSeason;
     return false;
   }
@@ -63,11 +66,31 @@ class _SeasonPanelState extends State<SeasonPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final ugcSeason = _ugcSeason;
+    if (ugcSeason == null) {
+      return const SizedBox.shrink();
+    }
+    final isPureBlack = colorScheme.surface == Colors.black;
+    final sections = ugcSeason.sections;
+    final episodesLength =
+        sections != null && _sectionIndex >= 0 && _sectionIndex < sections.length
+        ? sections[_sectionIndex].episodes?.length ?? 0
+        : 0;
     return Padding(
       padding: const .only(top: 8, left: 2, right: 2),
       child: Material(
-        color: colorScheme.onInverseSurface,
-        borderRadius: const .all(.circular(6)),
+        color: isPureBlack
+            ? colorScheme.surfaceContainerHigh
+            : colorScheme.onInverseSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: const .all(.circular(6)),
+          side: isPureBlack
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+                  width: 0.5,
+                )
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: const .all(.circular(6)),
           onTap: widget.canTap
@@ -79,7 +102,7 @@ class _SeasonPanelState extends State<SeasonPanel> {
               children: [
                 Expanded(
                   child: Text(
-                    '合集：${_ugcSeason.title}',
+                    '合集：${ugcSeason.title ?? ''}',
                     style: const TextStyle(fontSize: 12),
                     maxLines: 1,
                     overflow: .ellipsis,
@@ -95,7 +118,7 @@ class _SeasonPanelState extends State<SeasonPanel> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  '${_seasonIndex + 1}/${_ugcSeason.sections![_sectionIndex].episodes!.length}',
+                  '${_seasonIndex + 1}/$episodesLength',
                   style: const TextStyle(fontSize: 12),
                 ),
                 const SizedBox(width: 6),

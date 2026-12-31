@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
 import 'package:flutter/widgets.dart';
@@ -97,14 +99,17 @@ class _RenderSettingLayout extends RenderBox
       left.layout(BoxConstraints.tightFor(width: maxWidth, height: maxHeight));
       setOffset(left, .zero);
     } else {
-      var leftWidth = maxWidth * 0.4;
+      var leftWidth = math.min(
+        math.max(0.0, maxWidth - _kDividerWidth),
+        (maxWidth * 0.4).clamp(240.0, 360.0),
+      );
       left.layout(BoxConstraints.tightFor(width: leftWidth, height: maxHeight));
       setOffset(left, .zero);
 
       leftWidth += _kDividerWidth;
       right.layout(
         BoxConstraints.tightFor(
-          width: maxWidth - leftWidth,
+          width: math.max(0.0, maxWidth - leftWidth),
           height: maxHeight,
         ),
       );

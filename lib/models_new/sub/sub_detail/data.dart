@@ -10,15 +10,18 @@ class SubDetailData {
   factory SubDetailData.fromJson(
     Map<String, dynamic> json, {
     bool pageDesc = false,
-  }) => SubDetailData(
-    info: json['info'] == null
-        ? null
-        : SubItemModel.fromJson(json['info'] as Map<String, dynamic>),
-    medias:
-        (pageDesc
-                ? (json['medias'] as List<dynamic>?)?.reversed
-                : (json['medias'] as List<dynamic>?))
-            ?.map((e) => SubDetailItemModel.fromJson(e as Map<String, dynamic>))
-            .toList(),
-  );
+  }) {
+    final rawMedias = json['medias'];
+    return SubDetailData(
+      info: json['info'] is Map<String, dynamic>
+          ? SubItemModel.fromJson(json['info'] as Map<String, dynamic>)
+          : null,
+      medias: rawMedias is List
+          ? (pageDesc ? rawMedias.reversed : rawMedias)
+                .whereType<Map<String, dynamic>>()
+                .map(SubDetailItemModel.fromJson)
+                .toList()
+          : null,
+    );
+  }
 }

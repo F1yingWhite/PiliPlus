@@ -92,6 +92,8 @@ abstract final class FilePicker {
   static const MethodChannel _nativeChannel = MethodChannel(
     'com.piliplus.harmony/native',
   );
+  static final RegExp _suffixPattern = RegExp(r'^\.[a-z0-9]{1,12}$');
+  static final RegExp _pathSeparatorPattern = RegExp(r'[/\\]');
 
   static Future<T?> _invoke<T>(
     String method, [
@@ -116,7 +118,7 @@ abstract final class FilePicker {
     final dot = fileName.lastIndexOf('.');
     if (dot > 0 && dot < fileName.length - 1) {
       final raw = fileName.substring(dot).trim().toLowerCase();
-      if (RegExp(r'^\.[a-z0-9]{1,12}$').hasMatch(raw)) {
+      if (_suffixPattern.hasMatch(raw)) {
         return raw;
       }
     }
@@ -140,21 +142,45 @@ abstract final class FilePicker {
 
   static String _normalizeFilePath(String raw) {
     if (!raw.startsWith('file://')) return raw;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme != 'file') return raw;
     try {
-      final uri = Uri.tryParse(raw);
-      if (uri != null && uri.scheme == 'file' && uri.host.isEmpty) {
+      if (uri.authority.isEmpty) {
         return uri.toFilePath();
       }
-    } catch (_) {}
+      if (uri.path.isNotEmpty) {
+        final decodedPath = Uri.decodeComponent(uri.path);
+        return Uri(scheme: 'file', path: decodedPath).toFilePath();
+      }
+    } catch (_) {
+      if (uri.path.isNotEmpty) {
+        try {
+          return Uri.decodeComponent(uri.path);
+        } catch (_) {
+          return uri.path;
+        }
+      }
+    }
     return raw;
   }
 
-  static PlatformFile? _parsePlatformFile(Object? item) {
+  static Future<int> _safeFileLength(String path) async {
+    try {
+      // ignore: avoid_slow_async_io
+      final stat = await File(path).stat();
+      return stat.type == FileSystemEntityType.file && stat.size > 0
+          ? stat.size
+          : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<PlatformFile?> _parsePlatformFile(Object? item) async {
     if (item is String && item.isNotEmpty) {
       final normalized = _normalizeFilePath(item);
-      final file = File(normalized);
       final name = _basename(normalized);
-      final size = file.existsSync() ? file.lengthSync() : 0;
+      final size = await _safeFileLength(normalized);
       return PlatformFile(
         name: name,
         size: size,
@@ -177,10 +203,8 @@ abstract final class FilePicker {
       if (size == 0) {
         if (bytes != null) {
           size = bytes.length;
-        } else if (normalizedPath != null &&
-            normalizedPath.isNotEmpty &&
-            File(normalizedPath).existsSync()) {
-          size = File(normalizedPath).lengthSync();
+        } else if (normalizedPath != null && normalizedPath.isNotEmpty) {
+          size = await _safeFileLength(normalizedPath);
         }
       }
       return PlatformFile(
@@ -195,7 +219,7 @@ abstract final class FilePicker {
   }
 
   static String _basename(String filePath) {
-    final sep = filePath.lastIndexOf(RegExp(r'[/\\]'));
+    final sep = filePath.lastIndexOf(_pathSeparatorPattern);
     if (sep >= 0 && sep < filePath.length - 1) {
       return filePath.substring(sep + 1);
     }
@@ -261,18 +285,34 @@ abstract final class FilePicker {
       if (result is List<Object?>) {
         final parsed = <PlatformFile>[];
         for (final entry in result) {
-          final file = _parsePlatformFile(entry);
+          final file = await _parsePlatformFile(entry);
           if (file != null) {
             parsed.add(file);
           }
         }
         return parsed;
       }
-      final single = _parsePlatformFile(result);
+      final single = await _parsePlatformFile(result);
       return single == null ? const <PlatformFile>[] : <PlatformFile>[single];
     } finally {
       onFileLoading?.call(FilePickerStatus.done);
     }
+  }
+
+  static Uri? _normalizeFileUri(Uri? uri) {
+    if (uri == null) return null;
+    if (uri.scheme == 'file' &&
+        uri.authority.isNotEmpty &&
+        uri.path.isNotEmpty) {
+      String decodedPath;
+      try {
+        decodedPath = Uri.decodeComponent(uri.path);
+      } catch (_) {
+        decodedPath = uri.path;
+      }
+      return Uri.file(decodedPath);
+    }
+    return uri;
   }
 
   /// Picks a directory via the host picker. Returns `null` if cancelled or
@@ -286,7 +326,7 @@ abstract final class FilePicker {
       'dialogTitle': dialogTitle,
       'initialDirectory': initialDirectory,
     });
-    return _parseUri(result);
+    return _normalizeFileUri(_parseUri(result));
   }
 
   /// Opens HarmonyOS `DocumentViewPicker` via `BiliMediaExportPlugin`
@@ -314,7 +354,7 @@ abstract final class FilePicker {
         'suffix': suffix,
       },
     );
-    return _parseUri(result, fallbackFileName: safeName);
+    return _normalizeFileUri(_parseUri(result, fallbackFileName: safeName));
   }
 
   /// Clears any cached temporary picker files (no-op on OHOS).

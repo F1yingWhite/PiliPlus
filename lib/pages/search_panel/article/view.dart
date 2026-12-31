@@ -50,26 +50,32 @@ class _SearchArticlePanelState
       child: Padding(
         padding: const .fromLTRB(25, 0, 12, 4),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          spacing: 8,
           children: [
-            Obx(
-              () => Text(
-                '排序: ${controller.articleOrderType.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: Obx(
+                () => Text(
+                  '排序: ${controller.articleOrderType.value.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colorScheme.outline),
+                ),
               ),
             ),
-            const Spacer(),
-            Obx(
-              () => Text(
-                '分区: ${controller.articleZoneType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: Obx(
+                () => Text(
+                  '分区: ${controller.articleZoneType!.value.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colorScheme.outline),
+                ),
               ),
             ),
-            const Spacer(),
             SizedBox(
-              width: 32,
-              height: 32,
+              width: 40,
+              height: 40,
               child: IconButton(
                 tooltip: '筛选',
                 style: const ButtonStyle(
@@ -93,8 +99,9 @@ class _SearchArticlePanelState
   Widget buildList(List<SearchArticleItemModel> list) {
     return SliverGrid.builder(
       gridDelegate: gridDelegate,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) {
-        if (index == list.length - 1) {
+        if (index >= list.length - 4) {
           controller.onLoadMore();
         }
         return SearchArticleItem(item: list[index]);

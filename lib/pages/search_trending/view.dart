@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:get/get.dart';
@@ -38,7 +39,11 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
   void _callback(bool isCentered) {
     if (_isCentered == isCentered) return;
     _isCentered = isCentered;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollRatio.refresh());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _scrollRatio.refresh();
+      }
+    });
   }
 
   final RxDouble _scrollRatio = 0.0.obs;
@@ -52,6 +57,19 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
     theme = Theme.of(context);
   }
 
+  static const double _kOhosMaxImageDpr = 2.25;
+
+  static Widget _capOhosDpr(BuildContext context, Widget child) {
+    if (PlatformUtils.isOhos &&
+        MediaQuery.devicePixelRatioOf(context) > _kOhosMaxImageDpr) {
+      return MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: _kOhosMaxImageDpr),
+        child: child,
+      );
+    }
+    return child;
+  }
+
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
@@ -61,11 +79,12 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
           final scrollRatio = _scrollRatio.value;
           final flag = _isCentered || scrollRatio >= 0.5;
           return AppBar(
-            title: Opacity(
-              opacity: scrollRatio,
-              child: Text(
-                'bilibili热搜',
-                style: flag ? null : const TextStyle(color: Colors.white),
+            title: Text(
+              'bilibili热搜',
+              style: TextStyle(
+                color: (flag ? colorScheme.onSurface : Colors.white).withValues(
+                  alpha: scrollRatio,
+                ),
               ),
             ),
             backgroundColor: colorScheme.surface.withValues(alpha: scrollRatio),
@@ -89,6 +108,7 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             CenteredSliverConstrainedCrossAxis(
               callback: _callback,
@@ -104,10 +124,13 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
                         onScrollRatioChanged: _scrollRatio.call,
                         child: AspectRatio(
                           aspectRatio: _kHeaderRatio,
-                          child: ResizedImage.asset(
-                            filterQuality: .low,
-                            Assets.trendingBanner,
-                            gaplessPlayback: true,
+                          child: _capOhosDpr(
+                            context,
+                            ResizedImage.asset(
+                              filterQuality: .low,
+                              Assets.trendingBanner,
+                              gaplessPlayback: true,
+                            ),
                           ),
                         ),
                       ),
@@ -136,6 +159,7 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
           );
           return SliverList.separated(
             itemCount: response.length,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               final item = response[index];
               return ListTile(
@@ -175,11 +199,14 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
                     ),
                     if (item.icon?.isNotEmpty == true) ...[
                       const SizedBox(width: 4),
-                      CachedNetworkImage(
-                        height: 16,
-                        isCacheWidth: false,
-                        gaplessPlayback: true,
-                        imageUrl: ImageUtils.thumbnailUrl(item.icon!),
+                      _capOhosDpr(
+                        context,
+                        CachedNetworkImage(
+                          height: 16,
+                          isCacheWidth: false,
+                          gaplessPlayback: true,
+                          imageUrl: ImageUtils.thumbnailUrl(item.icon!),
+                        ),
                       ),
                     ] else if (item.showLiveIcon == true) ...[
                       const SizedBox(width: 4),

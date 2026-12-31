@@ -58,7 +58,7 @@ abstract final class DateFormatUtils {
     if (today == dateDay) {
       return '${isHistory ? '今天 ' : ''}${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
     }
-    final isYesterday = today.subtract(const Duration(days: 1)) == dateDay;
+    final isYesterday = DateTime(now.year, now.month, now.day - 1) == dateDay;
     if (isYesterday) {
       return '昨天 ${_twoDigits(date.hour)}:${_twoDigits(date.minute)}';
     }

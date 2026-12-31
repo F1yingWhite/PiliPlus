@@ -61,6 +61,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           _buildFollow(theme),
           if (controller.showPgcTimeline)
@@ -94,6 +95,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                   response.indexWhere((item) => item.isToday == 1),
                 );
                 return DefaultTabController(
+                  key: ValueKey(response.length),
                   initialIndex: initialIndex,
                   length: response.length,
                   child: Column(
@@ -137,17 +139,27 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                               dividerColor: Colors.transparent,
                               tabs: response.map(
                                 (item) {
+                                  const weekdays = [
+                                    '一',
+                                    '二',
+                                    '三',
+                                    '四',
+                                    '五',
+                                    '六',
+                                    '日',
+                                  ];
+                                  final dayOfWeek = item.dayOfWeek;
+                                  final dayLabel = item.isToday == 1
+                                      ? '今天'
+                                      : (dayOfWeek != null &&
+                                            dayOfWeek >= 1 &&
+                                            dayOfWeek <= 7)
+                                      ? '周${weekdays[dayOfWeek - 1]}'
+                                      : '';
                                   return Tab(
-                                    text:
-                                        '${item.date} ${item.isToday == 1 ? '今天' : '周${const [
-                                                '一',
-                                                '二',
-                                                '三',
-                                                '四',
-                                                '五',
-                                                '六',
-                                                '日',
-                                              ][item.dayOfWeek! - 1]}'}',
+                                    text: dayLabel.isEmpty
+                                        ? (item.date ?? '')
+                                        : '${item.date ?? ''} $dayLabel',
                                   );
                                 },
                               ).toList(),
@@ -166,6 +178,10 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                             return ListView.builder(
                               physics: const AlwaysScrollableScrollPhysics(),
                               scrollDirection: Axis.horizontal,
+                              addAutomaticKeepAlives: false,
+                              scrollCacheExtent: const ScrollCacheExtent.pixels(
+                                600,
+                              ),
                               itemCount: episodes.length,
                               padding: EdgeInsets.zero,
                               itemBuilder: (context, index) {
@@ -301,13 +317,24 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     ),
   );
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
-    childAspectRatio: 0.75,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(50),
-  );
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mainAxisExtent = MediaQuery.textScalerOf(context).scale(50);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
+        childAspectRatio: 0.75,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
+  }
 
   Widget _buildRcmdBody(LoadingState<List<PgcIndexItem>?> loadingState) {
     return switch (loadingState) {
@@ -316,8 +343,9 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     controller.onLoadMore();
                   }
                   return PgcCardVPgcIndex(item: response[index]);
@@ -374,23 +402,19 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
             size: 20,
           ),
         ),
-        Obx(
-          () => controller.accountService.isLogin.value
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: moreTextButton(
-                    text: '查看全部',
-                    onTap: () => Get.toNamed(
-                      '/fav',
-                      arguments: widget.tabType == HomeTabType.bangumi
-                          ? FavTabType.bangumi.index
-                          : FavTabType.cinema.index,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    color: theme.colorScheme.secondary,
-                  ),
-                )
-              : const SizedBox.shrink(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: moreTextButton(
+            text: '查看全部',
+            onTap: () => Get.toNamed(
+              '/fav',
+              arguments: widget.tabType == HomeTabType.bangumi
+                  ? FavTabType.bangumi.index
+                  : FavTabType.cinema.index,
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            color: theme.colorScheme.secondary,
+          ),
         ),
       ],
     ),
@@ -404,10 +428,12 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
             ? ListView.builder(
                 controller: controller.followController,
                 scrollDirection: Axis.horizontal,
+                addAutomaticKeepAlives: false,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 itemCount: response.length,
                 padding: EdgeInsets.zero,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     controller.queryPgcFollow(false);
                   }
                   return Container(

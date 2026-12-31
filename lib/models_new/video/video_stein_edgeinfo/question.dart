@@ -8,8 +8,11 @@ class Question {
   });
 
   factory Question.fromJson(Map<String, dynamic> json) => Question(
-    choices: (json['choices'] as List<dynamic>?)
-        ?.map((e) => Choice.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    choices: json['choices'] is List
+        ? (json['choices'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Choice.fromJson)
+              .toList()
+        : null,
   );
 }

@@ -59,13 +59,17 @@ mixin BlockMixin on GetxController {
   bool get isFileSource => false;
   late final isBlock = isUgc || !blockConfig.enablePgcSkip;
 
+  int _sbQueryToken = 0;
+
   Future<void> querySponsorBlock({
     required String bvid,
     required int cid,
   }) async {
     resetBlock();
+    final token = _sbQueryToken;
 
     final result = await SponsorBlock.getSkipSegments(bvid: bvid, cid: cid);
+    if (isClosed || token != _sbQueryToken) return;
     switch (result) {
       case Success<List<SegmentItemModel>>(:final response):
         handleSBData(response);
@@ -77,12 +81,21 @@ mixin BlockMixin on GetxController {
     }
   }
 
+  int _initSkipToken = 0;
+
   Future<void> initSkip() async {
     if (isClosed) return;
     if (_segmentList.isNotEmpty) {
+      final token = ++_initSkipToken;
       _blockListener?.cancel();
-      await player?.stream.buffer.first;
-      if (isClosed) return;
+      _blockListener = null;
+      try {
+        await player?.stream.buffer.first;
+      } catch (_) {
+        return;
+      }
+      if (isClosed || token != _initSkipToken) return;
+      _blockListener?.cancel();
       _blockListener = player?.stream.position.listen(_onPosChanged);
     }
   }
@@ -134,13 +147,15 @@ mixin BlockMixin on GetxController {
 
     if (list.isNotEmpty) {
       try {
-        final duration = list.first.videoDuration ?? timeLength!;
+        final duration = list.first.videoDuration ?? timeLength;
+        if (duration == null || duration <= 0) return;
         // segmentList
         _segmentList.addAll(
           list
               .where(
                 (item) =>
                     blockConfig.enableList.contains(item.category) &&
+                    item.segment.length >= 2 &&
                     item.segment[1] >= item.segment[0],
               )
               .map(
@@ -198,12 +213,14 @@ mixin BlockMixin on GetxController {
       const Duration(milliseconds: 500),
       () {
         try {
-          listData.removeAt(index);
+          final currentIndex = listData.indexOf(item);
+          if (currentIndex == -1) return;
+          listData.removeAt(currentIndex);
           if (listData.isEmpty) {
             _stopSkipTimer();
           }
           listKey.currentState?.removeItem(
-            index,
+            currentIndex,
             (context, animation) => buildItem(item, animation),
           );
         } catch (_) {}
@@ -235,12 +252,14 @@ mixin BlockMixin on GetxController {
   Future<void> onSkip(SegmentModel item, {bool isSkip = true}) async {
     try {
       await onSeek(Duration(milliseconds: item.segment.$2));
+      if (isClosed) return;
       if (isSkip) {
         _skipToast(item);
       } else {
         _showBlockToast('已跳至${item.segmentType.shortTitle}');
       }
     } catch (e) {
+      if (isClosed) return;
       if (kDebugMode) debugPrint('failed to skip: $e');
       if (isSkip) {
         _showBlockToast('${item.segmentType.shortTitle}片段跳过失败');
@@ -258,8 +277,10 @@ mixin BlockMixin on GetxController {
   }
 
   void _showVoteDialog(SegmentModel segment) {
+    final ctx = Get.context;
+    if (ctx == null) return;
     showDialog(
-      context: Get.context!,
+      context: ctx,
       builder: (context) => SimpleDialog(
         clipBehavior: .hardEdge,
         contentPadding: const .symmetric(vertical: 10),
@@ -296,8 +317,10 @@ mixin BlockMixin on GetxController {
   ).then((i) => SmartDialog.showToast(i.isSuccess ? '投票成功' : '投票失败: $i'));
 
   void _showCategoryDialog(SegmentModel segment) {
+    final ctx = Get.context;
+    if (ctx == null) return;
     showDialog(
-      context: Get.context!,
+      context: ctx,
       builder: (context) => SimpleDialog(
         clipBehavior: .hardEdge,
         contentPadding: const .symmetric(vertical: 10),
@@ -346,8 +369,10 @@ mixin BlockMixin on GetxController {
   }
 
   void showSBDetail() {
+    final ctx = Get.context;
+    if (ctx == null) return;
     showDialog(
-      context: Get.context!,
+      context: ctx,
       builder: (context) => SimpleDialog(
         clipBehavior: .hardEdge,
         contentPadding: const .symmetric(vertical: 10),
@@ -397,8 +422,8 @@ mixin BlockMixin on GetxController {
                     ),
                     if (item.segment.$2 != 0)
                       SizedBox(
-                        width: 36,
-                        height: 36,
+                        width: 40,
+                        height: 40,
                         child: IconButton(
                           tooltip: item.skipType == SkipType.showOnly
                               ? '跳至此片段'
@@ -437,6 +462,7 @@ mixin BlockMixin on GetxController {
   }
 
   void cancelBlockListener() {
+    ++_initSkipToken;
     if (_blockListener != null) {
       _blockListener!.cancel();
       _blockListener = null;
@@ -444,7 +470,24 @@ mixin BlockMixin on GetxController {
   }
 
   void resetBlock() {
+    _sbQueryToken++;
     cancelBlockListener();
+    _stopSkipTimer();
+    if (listData.isNotEmpty) {
+      final listState = listKey.currentState;
+      if (!isClosed && listState != null && listState.mounted) {
+        try {
+          for (int i = listData.length - 1; i >= 0; i--) {
+            listState.removeItem(
+              i,
+              (_, _) => const SizedBox.shrink(),
+              duration: Duration.zero,
+            );
+          }
+        } catch (_) {}
+      }
+      listData.clear();
+    }
     _lastBlockPos = null;
     videoLabel?.value = '';
     _segmentList.clear();

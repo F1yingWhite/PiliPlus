@@ -9,16 +9,18 @@ class TopicCardItem {
   TopicCardItem({this.dynamicCardItem, this.foldCardItem, this.topicType});
 
   factory TopicCardItem.fromJson(Map<String, dynamic> json) => TopicCardItem(
-    dynamicCardItem: json['dynamic_card_item'] == null
-        ? null
-        : DynamicItemModel.fromJson(
+    dynamicCardItem: json['dynamic_card_item'] is Map<String, dynamic>
+        ? DynamicItemModel.fromJson(
             json['dynamic_card_item'] as Map<String, dynamic>,
-          ),
-    foldCardItem: json['fold_card_item'] == null
-        ? null
-        : FoldCardItem.fromJson(
+          )
+        : null,
+    foldCardItem: json['fold_card_item'] is Map<String, dynamic>
+        ? FoldCardItem.fromJson(
             json['fold_card_item'] as Map<String, dynamic>,
-          ),
-    topicType: json['topic_type'] as String?,
+          )
+        : null,
+    topicType: json['topic_type'] is String
+        ? json['topic_type'] as String
+        : null,
   );
 }

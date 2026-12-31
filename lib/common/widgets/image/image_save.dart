@@ -17,6 +17,11 @@ import 'package:material_ui/material_ui.dart';
 part 'image_save_layout.dart';
 
 const _iconSize = 20.0;
+final _imageSaveFadeTween = CurveTween(curve: Curves.easeOutCubic);
+final _imageSaveScaleTween = Tween<double>(
+  begin: 0.92,
+  end: 1.0,
+).chain(_imageSaveFadeTween);
 
 enum _ImageCoverType {
   portrait(Style.aspectRatio3x4),
@@ -49,15 +54,18 @@ void imageSaveDialog({
   // ignore: library_private_types_in_public_api
   _ImageCoverType type = .landscape,
 }) {
-  Get.key.currentState!.push(
+  Get.key.currentState?.push(
     PublishRoute(
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (context, animation, secondaryAnimation) {
-        final colorScheme = ColorScheme.of(context);
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
         return _ImageCover(
           type: type,
           radius: Style.imgRadius,
-          color: colorScheme.surface,
+          color:
+              theme.dialogTheme.backgroundColor ??
+              colorScheme.surfaceContainerHigh,
           child: Column(
             mainAxisSize: .min,
             children: [
@@ -120,8 +128,8 @@ void imageSaveDialog({
                           bool saveStatus = await ImageUtils.downloadImg([
                             cover,
                           ]);
-                          if (saveStatus) {
-                            Get.back();
+                          if (saveStatus && context.mounted) {
+                            Navigator.of(context).pop();
                           }
                         },
                         icon: const Icon(Icons.download),
@@ -134,11 +142,15 @@ void imageSaveDialog({
           ),
         );
       },
-      transitionBuilder: (context, animation, secondaryAnimation, child) =>
-          ScaleTransition(
-            scale: animation,
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        return FadeTransition(
+          opacity: animation.drive(_imageSaveFadeTween),
+          child: ScaleTransition(
+            scale: animation.drive(_imageSaveScaleTween),
             child: child,
           ),
+        );
+      },
     ),
   );
 }

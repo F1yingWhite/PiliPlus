@@ -7,6 +7,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,7 +37,7 @@ class PlDanmaku extends StatefulWidget {
 class _PlDanmakuState extends State<PlDanmaku> {
   PlPlayerController get playerController => widget.playerController;
 
-  late final PlDanmakuController _plDanmakuController;
+  late PlDanmakuController _plDanmakuController;
   DanmakuController<DanmakuExtra>? _controller;
   int latestAddedPosition = -1;
 
@@ -65,6 +66,51 @@ class _PlDanmakuState extends State<PlDanmaku> {
   @override
   void didUpdateWidget(PlDanmaku oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final controllerChanged =
+        widget.playerController != oldWidget.playerController;
+    final sourceTypeChanged = widget.isFileSource != oldWidget.isFileSource;
+    if (controllerChanged) {
+      oldWidget.playerController
+        ..removePositionListener(videoPositionListen)
+        ..removeStatusLister(playerListener);
+      if (oldWidget.playerController.danmakuController == _controller) {
+        oldWidget.playerController.danmakuController = null;
+      }
+      widget.playerController
+        ..addStatusLister(playerListener)
+        ..addPositionListener(videoPositionListen);
+      if (_controller case final controller?) {
+        widget.playerController.danmakuController = controller;
+        if (widget.playerController.playerStatus.isPlaying) {
+          controller.resume();
+        } else {
+          controller.pause();
+        }
+      }
+    }
+    if (controllerChanged || sourceTypeChanged) {
+      latestAddedPosition = -1;
+      _controller?.clear();
+      _plDanmakuController.dispose();
+      _plDanmakuController = PlDanmakuController(
+        widget.cid,
+        playerController,
+        widget.isFileSource,
+      );
+      if (playerController.enableShowDanmaku.value) {
+        if (widget.isFileSource) {
+          _plDanmakuController.initFileDmIfNeeded();
+        } else {
+          _plDanmakuController.queryDanmaku(
+            DmUtils.calcSegment(playerController.positionInMilliseconds),
+          );
+        }
+      }
+    } else if (widget.cid != oldWidget.cid) {
+      latestAddedPosition = -1;
+      _controller?.clear();
+      _plDanmakuController.reset(widget.cid);
+    }
     if (oldWidget.notFullscreen != widget.notFullscreen &&
         !DanmakuOptions.sameFontScale) {
       _controller?.updateOption(
@@ -73,9 +119,6 @@ class _PlDanmakuState extends State<PlDanmaku> {
           speed: playerController.playbackSpeed,
         ),
       );
-    }
-    if (widget.cid != oldWidget.cid) {
-      _plDanmakuController.reset(widget.cid);
     }
   }
 
@@ -89,6 +132,9 @@ class _PlDanmakuState extends State<PlDanmaku> {
       }
     }
   }
+
+  static const int _maxAddedPerTick = 20;
+  static const int _maxAttemptedPerTick = 48;
 
   @pragma('vm:notify-debugger-on-exception')
   void videoPositionListen(Duration position) {
@@ -109,18 +155,48 @@ class _PlDanmakuState extends State<PlDanmaku> {
     if (currentPosition == latestAddedPosition) {
       return;
     }
+    final int startPosition;
+    if (latestAddedPosition < 0 ||
+        currentPosition < latestAddedPosition ||
+        currentPosition - latestAddedPosition > 1000) {
+      startPosition = currentPosition;
+    } else {
+      startPosition = latestAddedPosition + 100;
+    }
     latestAddedPosition = currentPosition;
 
-    List<DanmakuElem>? currentDanmakuList = _plDanmakuController
-        .getCurrentDanmaku(currentPosition);
-    if (currentDanmakuList != null) {
-      final blockColorful = DanmakuOptions.blockColorful;
-      final danmakuWeight = DanmakuOptions.danmakuWeight;
+    final blockTypes = DanmakuOptions.blockTypes;
+    final hideScroll = blockTypes.contains(2);
+    final hideBottom = blockTypes.contains(4);
+    final hideTop = blockTypes.contains(5);
+    final hideSpecial = blockTypes.contains(7);
+    final blockColorful = DanmakuOptions.blockColorful;
+    final danmakuWeight = DanmakuOptions.danmakuWeight;
+    int addedInTick = 0;
+    int attemptedInTick = 0;
+    for (int pos = startPosition; pos <= currentPosition; pos += 100) {
+      final List<DanmakuElem>? currentDanmakuList = _plDanmakuController
+          .getCurrentDanmaku(pos);
+      if (currentDanmakuList == null) continue;
       for (DanmakuElem e in currentDanmakuList) {
-        if (e.weight < danmakuWeight) continue;
+        if (!e.isSelf) {
+          if (e.weight < danmakuWeight) continue;
+          final isBlockedType = switch (e.mode) {
+            4 => hideBottom,
+            5 => hideTop,
+            7 => hideSpecial,
+            _ => hideScroll,
+          };
+          if (isBlockedType) continue;
+          if (addedInTick >= _maxAddedPerTick ||
+              attemptedInTick >= _maxAttemptedPerTick) {
+            continue;
+          }
+        }
+        attemptedInTick++;
         if (e.mode == 7) {
           try {
-            _controller!.addDanmaku(
+            if (_controller!.addDanmaku(
               SpecialDanmakuContentItem.fromList(
                 DmUtils.decimalToColor(e.color),
                 e.fontsize.toDouble(),
@@ -131,10 +207,12 @@ class _PlDanmakuState extends State<PlDanmaku> {
                   like: e.likeCount.toInt(),
                 ),
               ),
-            );
+            )) {
+              addedInTick++;
+            }
           } catch (_) {}
         } else {
-          _controller!.addDanmaku(
+          if (_controller!.addDanmaku(
             DanmakuContentItem(
               e.content,
               color: blockColorful
@@ -152,7 +230,9 @@ class _PlDanmakuState extends State<PlDanmaku> {
                 like: e.likeCount.toInt(),
               ),
             ),
-          );
+          )) {
+            addedInTick++;
+          }
         }
       }
     }
@@ -163,6 +243,9 @@ class _PlDanmakuState extends State<PlDanmaku> {
     playerController
       ..removePositionListener(videoPositionListen)
       ..removeStatusLister(playerListener);
+    if (playerController.danmakuController == _controller) {
+      playerController.danmakuController = null;
+    }
     _plDanmakuController.dispose();
     _controller = null;
     super.dispose();
@@ -174,11 +257,28 @@ class _PlDanmakuState extends State<PlDanmaku> {
       notFullscreen: widget.notFullscreen,
       speed: playerController.playbackSpeed,
     );
-    return DanmakuScreen<DanmakuExtra>(
+    final screen = DanmakuScreen<DanmakuExtra>(
       createdController: (e) {
         playerController.danmakuController = _controller = e;
+        if (!playerController.playerStatus.isPlaying) {
+          e.pause();
+        }
       },
       option: option,
     );
+    if (PlatformUtils.isOhos) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      if (dpr > 2.0) {
+        return MediaQuery(
+          data: MediaQueryData(
+            devicePixelRatio: 2.0,
+            textScaler: MediaQuery.textScalerOf(context),
+            boldText: MediaQuery.boldTextOf(context),
+          ),
+          child: screen,
+        );
+      }
+    }
+    return screen;
   }
 }

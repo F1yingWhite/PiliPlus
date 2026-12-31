@@ -27,6 +27,7 @@ import 'package:PiliPlus/models_new/dynamic/dyn_topic_top/top_details.dart';
 import 'package:PiliPlus/models_new/dynamic/dyn_topic_top/topic_item.dart';
 import 'package:PiliPlus/models_new/followee_votes/vote.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
@@ -38,6 +39,7 @@ abstract final class DynamicsHttp {
     String? offset,
     Set<int>? tempBannedList,
     DynamicsTabType type = .all,
+    int depth = 0,
   }) async {
     Map<String, dynamic> data = {
       if (type == .up) 'host_mid': hostMid else 'type': type.name,
@@ -45,15 +47,15 @@ abstract final class DynamicsHttp {
       'features': Constants.dynFeatures,
     };
     final res = await Request().get(Api.followDynamic, queryParameters: data);
-    final code = res.data['code'];
-    if (code == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
         DynamicsDataModel data = DynamicsDataModel.fromJson(
-          res.data['data'],
+          resData,
           type: type,
           tempBannedList: tempBannedList,
         );
-        if (data.loadNext == true &&
+        if (depth < 5 &&
+            data.loadNext == true &&
             data.offset?.isNotEmpty == true &&
             data.offset != offset) {
           return await followDynamic(
@@ -61,6 +63,7 @@ abstract final class DynamicsHttp {
             offset: data.offset,
             hostMid: hostMid,
             tempBannedList: tempBannedList,
+            depth: depth + 1,
           );
         }
         return Success(data);
@@ -68,7 +71,12 @@ abstract final class DynamicsHttp {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(code == 4101132 ? '没有数据' : res.data['message']);
+      final code = res.data is Map ? res.data['code'] : null;
+      return Error(
+        code == 4101132
+            ? '没有数据'
+            : (res.data is Map ? res.data['message']?.toString() : null),
+      );
     }
   }
 
@@ -79,11 +87,12 @@ abstract final class DynamicsHttp {
         'up_list_more': 1,
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowUpModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowUpModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -95,11 +104,12 @@ abstract final class DynamicsHttp {
         'platform': 'web',
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowUpModel.fromUpList(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowUpModel.fromUpList(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -119,10 +129,14 @@ abstract final class DynamicsHttp {
         'order_type': orderType,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowUpModel.fromFollowList(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowUpModel.fromFollowList(resData));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? (errorMsg[res.data['code']] ?? res.data['message']?.toString())
+            : null,
+      );
     }
   }
 
@@ -170,10 +184,10 @@ abstract final class DynamicsHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -256,10 +270,11 @@ abstract final class DynamicsHttp {
           },
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? data : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -287,14 +302,17 @@ abstract final class DynamicsHttp {
       },
       options: clearCookie ? ReplyHttp.options : null,
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {
+      'code': 0,
+      'data': {'item': final Map<String, dynamic> item},
+    }) {
       try {
-        return Success(DynamicItemModel.fromJson(res.data['data']['item']));
+        return Success(DynamicItemModel.fromJson(item));
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -310,10 +328,10 @@ abstract final class DynamicsHttp {
         'dyn_str': dynamicId,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -329,10 +347,10 @@ abstract final class DynamicsHttp {
         'dyn_str': dynamicId,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -348,10 +366,10 @@ abstract final class DynamicsHttp {
         'gaia_source': 'main_web',
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(ArticleInfoData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ArticleInfoData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -366,10 +384,10 @@ abstract final class DynamicsHttp {
         'web_location': '333.976',
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(ArticleViewData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ArticleViewData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -384,10 +402,10 @@ abstract final class DynamicsHttp {
         'id': opusId,
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(DynamicItemModel.fromOpusJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DynamicItemModel.fromOpusJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -396,13 +414,16 @@ abstract final class DynamicsHttp {
       Api.voteInfo,
       queryParameters: {'vote_id': voteId},
     );
-    if (res.data['code'] == 0) {
-      final voteInfo = VoteInfo.fromSeparatedJson(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      if (resData['vote_info'] is! Map<String, dynamic>) {
+        return const Error('无效的投票id');
+      }
+      final voteInfo = VoteInfo.fromSeparatedJson(resData);
       return voteInfo.voteId == null
           ? const Error('无效的投票id')
           : Success(voteInfo);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -431,10 +452,13 @@ abstract final class DynamicsHttp {
       data: data,
       options: Options(contentType: Headers.jsonContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(VoteInfo.fromJson(res.data['data']['vote_info']));
+    if (res.data case {
+      'code': 0,
+      'data': {'vote_info': final Map<String, dynamic> info},
+    }) {
+      return Success(VoteInfo.fromJson(info));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -448,13 +472,17 @@ abstract final class DynamicsHttp {
         'source': 'Web',
       },
     );
-    if (res.data['code'] == 0) {
-      TopDetails? data = res.data['data']?['top_details'] == null
-          ? null
-          : TopDetails.fromJson(res.data['data']['top_details']);
-      return Success(data);
+    if (res.data is Map && res.data['code'] == 0) {
+      final topDetails = res.data['data'] is Map
+          ? res.data['data']['top_details']
+          : null;
+      return Success(
+        topDetails is Map<String, dynamic>
+            ? TopDetails.fromJson(topDetails)
+            : null,
+      );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -474,15 +502,17 @@ abstract final class DynamicsHttp {
         'features': Constants.dynFeatures,
       },
     );
-    if (res.data['code'] == 0) {
-      final list = res.data['data']?['topic_card_list'];
-      if (list == null) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final list = res.data['data'] is Map
+          ? res.data['data']['topic_card_list']
+          : null;
+      if (list is! Map<String, dynamic>) {
         return const Success(null);
       } else {
         return Success(TopicCardList.fromJson(list));
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -497,15 +527,17 @@ abstract final class DynamicsHttp {
         'sort_by': sortBy,
       },
     );
-    if (res.data['code'] == 0) {
-      final list = res.data['data']?['topic_card_list'];
-      if (list == null) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final list = res.data['data'] is Map
+          ? res.data['data']['topic_card_list']
+          : null;
+      if (list is! Map<String, dynamic>) {
         return const Success(null);
       } else {
         return Success(TopicCardList.fromJson(list));
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -519,10 +551,10 @@ abstract final class DynamicsHttp {
         'web_location': 333.1400,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(ArticleListData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ArticleListData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -544,10 +576,10 @@ abstract final class DynamicsHttp {
         'reserve_total': ?reserveTotal,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(DynReserveData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DynReserveData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -561,15 +593,21 @@ abstract final class DynamicsHttp {
         'page_size': ps,
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final items = data is Map ? data['topic_items'] : null;
       return Success(
-        (res.data['data']?['topic_items'] as List?)
-            ?.map((e) => TopicItem.fromJson(e))
-            .toList(),
+        items is List
+            ? items
+                  .whereType<Map<String, dynamic>>()
+                  .map(TopicItem.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -581,14 +619,18 @@ abstract final class DynamicsHttp {
         'web_location': 333.1368,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)
-            ?.map((e) => OpusPicModel.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(OpusPicModel.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -601,13 +643,14 @@ abstract final class DynamicsHttp {
         if (keyword != null && keyword.isNotEmpty) 'keyword': keyword,
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       return Success(
-        DynMentionData.fromJson(res.data['data']).groups,
+        DynMentionData.fromJson(resData).groups,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -617,10 +660,11 @@ abstract final class DynamicsHttp {
       queryParameters: {'csrf': Accounts.main.csrf},
       data: {'vote_info': voteInfo.toJson()},
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']?['vote_id']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? safeToInt(data['vote_id']) : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -630,10 +674,11 @@ abstract final class DynamicsHttp {
       queryParameters: {'csrf': Accounts.main.csrf},
       data: {'vote_info': voteInfo.toJson()},
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']?['vote_id']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? safeToInt(data['vote_id']) : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -654,10 +699,11 @@ abstract final class DynamicsHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']?['sid']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? safeToInt(data['sid']) : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -680,10 +726,11 @@ abstract final class DynamicsHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']?['sid']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? safeToInt(data['sid']) : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -698,10 +745,10 @@ abstract final class DynamicsHttp {
         'web_location': 333.1365,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(ReserveInfoData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ReserveInfoData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -713,15 +760,21 @@ abstract final class DynamicsHttp {
       queryParameters: {
         'vote_id': voteId,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final votes = data is Map ? data['votes'] : null;
       return Success(
-        (res.data['data']?['votes'] as List?)
-            ?.map((e) => FolloweeVote.fromJson(e))
-            .toList(),
+        votes is List
+            ? votes
+                  .whereType<Map<String, dynamic>>()
+                  .map(FolloweeVote.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -745,10 +798,10 @@ abstract final class DynamicsHttp {
       },
       options: Options(contentType: Headers.jsonContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -824,10 +877,10 @@ abstract final class DynamicsHttp {
       },
       options: Options(contentType: Headers.jsonContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -850,10 +903,10 @@ abstract final class DynamicsHttp {
             '{"platform":"web","device":"pc","spmid":"333.40165"}',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(BubbleData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(BubbleData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -869,10 +922,10 @@ abstract final class DynamicsHttp {
         'web_location': 333.1369,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(DynReactionData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DynReactionData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

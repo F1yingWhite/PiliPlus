@@ -100,7 +100,7 @@ class _ViewPointsPageState extends State<ViewPointsPage>
             ),
             iconButton(
               context: context,
-              size: 30,
+              size: 40,
               icon: const Icon(Icons.clear),
               tooltip: '关闭',
               onPressed: Get.back,
@@ -124,6 +124,7 @@ class _ViewPointsPageState extends State<ViewPointsPage>
           sliver: SliverFixedExtentList.builder(
             itemExtent: 112,
             itemCount: videoDetailController.viewPointList.length,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               final segment = videoDetailController.viewPointList[index];
               return Padding(

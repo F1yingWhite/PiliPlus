@@ -44,6 +44,7 @@ class _ZonePageState extends State<ZonePage>
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.only(top: 7, bottom: 100),
@@ -61,14 +62,24 @@ class _ZonePageState extends State<ZonePage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
                   final item = response[index];
                   if (item is HotVideoItemModel) {
                     return VideoCardH(
                       videoItem: item,
-                      onRemove: () => controller.loadingState
-                        ..value.data!.removeAt(index)
-                        ..refresh(),
+                      onRemove: () {
+                        final list = controller.loadingState.value.dataOrNull;
+                        if (list == null) return;
+                        if (index >= 0 &&
+                            index < list.length &&
+                            list[index] == item) {
+                          list.removeAt(index);
+                          controller.loadingState.refresh();
+                        } else if (list.remove(item)) {
+                          controller.loadingState.refresh();
+                        }
+                      },
                     );
                   }
                   return PgcRankItem(item: item);

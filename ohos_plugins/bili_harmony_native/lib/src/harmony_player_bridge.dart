@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// Handle returned when creating a native `bilimpv` / AVPlayer texture session.
@@ -51,16 +53,27 @@ class HarmonyPlayerBridge {
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/player');
   static const EventChannel _events = EventChannel('com.piliplus.harmony/player/events');
 
-  static Stream<Map<String, Object?>> get events => _events.receiveBroadcastStream().map(
-        (dynamic event) {
-          if (event is Map) {
-            return event.map(
-              (dynamic k, dynamic v) => MapEntry<String, Object?>(k.toString(), v),
-            );
-          }
-          return const <String, Object?>{};
-        },
-      );
+  static Stream<Map<String, Object?>>? _broadcastEvents;
+
+  static Stream<Map<String, Object?>> get events =>
+      _broadcastEvents ??= _events
+          .receiveBroadcastStream()
+          .map<Map<String, Object?>>((dynamic event) {
+            if (event is Map) {
+              return event.map(
+                (dynamic k, dynamic v) =>
+                    MapEntry<String, Object?>(k.toString(), v),
+              );
+            }
+            return const <String, Object?>{};
+          })
+          .handleError((Object _) {})
+          .asBroadcastStream(
+            onCancel: (sub) {
+              unawaited(sub.cancel());
+              _broadcastEvents = null;
+            },
+          );
 
   static Future<HarmonyCodecCapabilities?> codecCapabilities({
     int width = 1920,
@@ -68,19 +81,23 @@ class HarmonyPlayerBridge {
     int frameRate = 60,
   }) async {
     try {
-      final raw = await _method.invokeMapMethod<Object?, Object?>(
-        'codecCapabilities',
-        <String, Object?>{
-          'width': width,
-          'height': height,
-          'frameRate': frameRate,
-        },
-      );
+      final raw = await _method
+          .invokeMapMethod<Object?, Object?>(
+            'codecCapabilities',
+            <String, Object?>{
+              'width': width,
+              'height': height,
+              'frameRate': frameRate,
+            },
+          )
+          .timeout(const Duration(seconds: 5));
       if (raw == null) return null;
       return HarmonyCodecCapabilities.fromMap(raw);
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    } on TimeoutException {
       return null;
     }
   }
@@ -89,10 +106,12 @@ class HarmonyPlayerBridge {
     bool diagnostics = false,
   }) async {
     try {
-      final raw = await _method.invokeMapMethod<Object?, Object?>(
-        'create',
-        <String, Object?>{'diagnostics': diagnostics},
-      );
+      final raw = await _method
+          .invokeMapMethod<Object?, Object?>(
+            'create',
+            <String, Object?>{'diagnostics': diagnostics},
+          )
+          .timeout(const Duration(seconds: 5));
       if (raw == null) return null;
       final sid = (raw['sessionId'] as num?)?.toInt() ?? 0;
       final tid = (raw['textureId'] as num?)?.toInt() ?? -1;
@@ -101,6 +120,8 @@ class HarmonyPlayerBridge {
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    } on TimeoutException {
       return null;
     }
   }
@@ -132,6 +153,8 @@ class HarmonyPlayerBridge {
       });
     } on MissingPluginException {
       return;
+    } on PlatformException {
+      return;
     }
   }
 
@@ -159,6 +182,8 @@ class HarmonyPlayerBridge {
         'sourceVersion': ?sourceVersion,
       });
     } on MissingPluginException {
+      return;
+    } on PlatformException {
       return;
     }
   }
@@ -203,12 +228,16 @@ class HarmonyPlayerBridge {
 
   static Future<Uint8List?> captureFrame(int sessionId) async {
     try {
-      return await _method.invokeMethod<Uint8List>('captureFrame', <String, Object?>{
-        'sessionId': sessionId,
-      });
+      return await _method
+          .invokeMethod<Uint8List>('captureFrame', <String, Object?>{
+            'sessionId': sessionId,
+          })
+          .timeout(const Duration(seconds: 5));
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    } on TimeoutException {
       return null;
     }
   }
@@ -233,14 +262,27 @@ class HarmonyAvSessionBridge {
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/avsession');
   static const EventChannel _events = EventChannel('com.piliplus.harmony/avsession/events');
 
-  static Stream<Map<String, Object?>> get commands => _events.receiveBroadcastStream().map(
-        (dynamic event) {
-          if (event is Map) {
-            return event.map((dynamic k, dynamic v) => MapEntry<String, Object?>(k.toString(), v));
-          }
-          return const <String, Object?>{};
-        },
-      );
+  static Stream<Map<String, Object?>>? _broadcastCommands;
+
+  static Stream<Map<String, Object?>> get commands =>
+      _broadcastCommands ??= _events
+          .receiveBroadcastStream()
+          .map<Map<String, Object?>>((dynamic event) {
+            if (event is Map) {
+              return event.map(
+                (dynamic k, dynamic v) =>
+                    MapEntry<String, Object?>(k.toString(), v),
+              );
+            }
+            return const <String, Object?>{};
+          })
+          .handleError((Object _) {})
+          .asBroadcastStream(
+            onCancel: (sub) {
+              unawaited(sub.cancel());
+              _broadcastCommands = null;
+            },
+          );
 
   static Future<bool> updateSession({
     required String assetId,
@@ -251,6 +293,7 @@ class HarmonyAvSessionBridge {
     int positionMs = 0,
     double speed = 1.0,
     required bool playing,
+    bool buffering = false,
     bool keepBackground = false,
   }) async {
     try {
@@ -263,6 +306,7 @@ class HarmonyAvSessionBridge {
         'positionMs': positionMs,
         'speed': speed,
         'playing': playing,
+        'buffering': buffering,
         'keepBackground': keepBackground,
       });
       return ok == true;
@@ -304,14 +348,27 @@ class HarmonyPipBridge {
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/pip');
   static const EventChannel _events = EventChannel('com.piliplus.harmony/pip/events');
 
-  static Stream<Map<String, Object?>> get events => _events.receiveBroadcastStream().map(
-        (dynamic event) {
-          if (event is Map) {
-            return event.map((dynamic k, dynamic v) => MapEntry<String, Object?>(k.toString(), v));
-          }
-          return const <String, Object?>{};
-        },
-      );
+  static Stream<Map<String, Object?>>? _broadcastEvents;
+
+  static Stream<Map<String, Object?>> get events =>
+      _broadcastEvents ??= _events
+          .receiveBroadcastStream()
+          .map<Map<String, Object?>>((dynamic event) {
+            if (event is Map) {
+              return event.map(
+                (dynamic k, dynamic v) =>
+                    MapEntry<String, Object?>(k.toString(), v),
+              );
+            }
+            return const <String, Object?>{};
+          })
+          .handleError((Object _) {})
+          .asBroadcastStream(
+            onCancel: (sub) {
+              unawaited(sub.cancel());
+              _broadcastEvents = null;
+            },
+          );
 
   static Future<bool> isSupported() async {
     try {
@@ -367,14 +424,27 @@ class HarmonyAvMuxBridge {
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/avmux');
   static const EventChannel _events = EventChannel('com.piliplus.harmony/avmux/events');
 
-  static Stream<Map<String, Object?>> get events => _events.receiveBroadcastStream().map(
-        (dynamic event) {
-          if (event is Map) {
-            return event.map((dynamic k, dynamic v) => MapEntry<String, Object?>(k.toString(), v));
-          }
-          return const <String, Object?>{};
-        },
-      );
+  static Stream<Map<String, Object?>>? _broadcastEvents;
+
+  static Stream<Map<String, Object?>> get events =>
+      _broadcastEvents ??= _events
+          .receiveBroadcastStream()
+          .map<Map<String, Object?>>((dynamic event) {
+            if (event is Map) {
+              return event.map(
+                (dynamic k, dynamic v) =>
+                    MapEntry<String, Object?>(k.toString(), v),
+              );
+            }
+            return const <String, Object?>{};
+          })
+          .handleError((Object _) {})
+          .asBroadcastStream(
+            onCancel: (sub) {
+              unawaited(sub.cancel());
+              _broadcastEvents = null;
+            },
+          );
 
   static Future<Map<String, Object?>?> startMux({
     required String jobId,

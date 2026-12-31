@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/rendering.dart'
     show
         Offset,
@@ -73,7 +74,6 @@ class RenderParagraphEllipsis extends RenderParagraph {
       final text = _getTextSpan(value.style);
       switch (_ellipsisPainter!.text!.compareTo(text)) {
         case .paint:
-          _ellipsisPainter!.text = text;
         case .layout:
           _ellipsisPainter!
             ..text = text
@@ -88,7 +88,7 @@ class RenderParagraphEllipsis extends RenderParagraph {
   void performLayout() {
     super.performLayout();
     if (textPainter.didExceedMaxLines &&
-        textPainter.layoutCache?.lineMetrics.last.width == 0.0) {
+        textPainter.layoutCache?.lineMetrics.lastOrNull?.width == 0.0) {
       _initEllipsisPainterIfNeeded();
     } else {
       _disposeEllipsis();

@@ -21,17 +21,17 @@ class FavArticleItemModel {
 
   factory FavArticleItemModel.fromJson(Map<String, dynamic> json) =>
       FavArticleItemModel(
-        opusId: json['opus_id'] as String?,
-        content: json['content'] as String?,
-        author: json['author'] == null
-            ? null
-            : Author.fromJson(json['author'] as Map<String, dynamic>),
-        cover: json['cover'] == null
-            ? null
-            : Cover.fromJson(json['cover'] as Map<String, dynamic>),
-        stat: json['stat'] == null
-            ? null
-            : Stat.fromJson(json['stat'] as Map<String, dynamic>),
-        pubTime: json['pub_time'] as String?,
+        opusId: json['opus_id'] is String ? json['opus_id'] as String : null,
+        content: json['content'] is String ? json['content'] as String : null,
+        author: json['author'] is Map<String, dynamic>
+            ? Author.fromJson(json['author'] as Map<String, dynamic>)
+            : null,
+        cover: json['cover'] is Map<String, dynamic>
+            ? Cover.fromJson(json['cover'] as Map<String, dynamic>)
+            : null,
+        stat: json['stat'] is Map<String, dynamic>
+            ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+            : null,
+        pubTime: json['pub_time'] is String ? json['pub_time'] as String : null,
       );
 }

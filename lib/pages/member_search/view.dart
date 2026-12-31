@@ -61,8 +61,8 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
           clipBehavior: Clip.none,
           children: [
             Obx(() {
-              return Opacity(
-                opacity: _controller.hasData.value ? 1 : 0,
+              return Offstage(
+                offstage: !_controller.hasData.value,
                 child: Column(
                   children: [
                     TabBar(
@@ -116,7 +116,7 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
                   : Align(
                       alignment: const Alignment(0, -0.5),
                       child: Text(
-                        '搜索「${_controller.uname}」的动态、视频',
+                        '搜索「${_controller.uname ?? ''}」的动态、视频',
                         textAlign: TextAlign.center,
                       ),
                     ),

@@ -38,6 +38,7 @@ class _ReplyMePageState extends State<ReplyMePage> {
         title: const Text('回复我的'),
         actions: [
           IconButton(
+            tooltip: '设置',
             onPressed: () => Get.to(
               const WhisperSettingsPage(
                 imSettingType: IMSettingType.SETTING_TYPE_OLD_REPLY_ME,
@@ -56,6 +57,7 @@ class _ReplyMePageState extends State<ReplyMePage> {
         onRefresh: _replyMeController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -90,9 +92,10 @@ class _ReplyMePageState extends State<ReplyMePage> {
             color: Colors.grey.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemCount: response.length,
             itemBuilder: (context, int index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _replyMeController.onLoadMore();
               }
 
@@ -122,7 +125,9 @@ class _ReplyMePageState extends State<ReplyMePage> {
                 onLongPress: onLongPress,
                 onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
                 leading: GestureDetector(
-                  onTap: () => Get.toNamed('/member?mid=${item.user?.mid}'),
+                  onTap: item.user?.mid != null
+                      ? () => Get.toNamed('/member?mid=${item.user!.mid}')
+                      : null,
                   child: NetworkImgLayer(
                     width: 45,
                     height: 45,

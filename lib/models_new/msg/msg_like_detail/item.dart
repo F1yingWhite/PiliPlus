@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/msg/msg_like_detail/user.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class MsgLikeDetailItem {
   MsgLikeDetailUser? user;
@@ -8,9 +9,9 @@ class MsgLikeDetailItem {
 
   factory MsgLikeDetailItem.fromJson(Map<String, dynamic> json) =>
       MsgLikeDetailItem(
-        user: json['user'] == null
-            ? null
-            : MsgLikeDetailUser.fromJson(json['user'] as Map<String, dynamic>),
-        likeTime: json['like_time'] as int?,
+        user: json['user'] is Map<String, dynamic>
+            ? MsgLikeDetailUser.fromJson(json['user'] as Map<String, dynamic>)
+            : null,
+        likeTime: safeToInt(json['like_time']),
       );
 }

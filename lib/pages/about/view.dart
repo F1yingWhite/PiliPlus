@@ -51,12 +51,6 @@ class _AboutPageState extends State<AboutPage> {
     getCacheSize();
   }
 
-  @override
-  void dispose() {
-    cacheSize.close();
-    super.dispose();
-  }
-
   void getCacheSize() {
     CacheManager.loadApplicationCache().then((res) {
       if (mounted) {
@@ -91,6 +85,7 @@ class _AboutPageState extends State<AboutPage> {
     return SimpleScaffold(
       appBar: showAppBar ? AppBar(title: const Text('关于')) : null,
       body: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             left: widget.showAppBar,
@@ -219,9 +214,9 @@ Commit Hash: ${BuildConfig.commitHash}''',
                           } catch (err) {
                             SmartDialog.showToast(err.toString());
                           } finally {
-                            SmartDialog.dismiss();
+                            SmartDialog.dismiss(status: SmartStatus.loading);
                           }
-                          getCacheSize();
+                          if (mounted) getCacheSize();
                         },
                       );
                     }
@@ -251,13 +246,17 @@ Commit Hash: ${BuildConfig.commitHash}''',
                   title: const Text('导入/导出设置'),
                   dense: false,
                   leading: const Icon(Icons.import_export_outlined),
-                  onTap: () => showImportExportDialog<Map<String, dynamic>>(
-                    context,
-                    title: '设置',
-                    localFileName: () => 'setting_${DeviceUtils.platformName}',
-                    onExport: GStorage.exportAllSettings,
-                    onImport: GStorage.importAllJsonSettings,
-                  ),
+                  onTap: () async {
+                    await GStorage.ensureVideoBox();
+                    if (!context.mounted) return;
+                    showImportExportDialog<Map<String, dynamic>>(
+                      context,
+                      title: '设置',
+                      localFileName: () => 'setting_${DeviceUtils.platformName}',
+                      onExport: GStorage.exportAllSettings,
+                      onImport: GStorage.importAllJsonSettings,
+                    );
+                  },
                 ),
                 ListTile(
                   title: const Text('导入/导出所有数据'),

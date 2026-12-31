@@ -1,10 +1,11 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/main.dart';
 import 'package:PiliPlus/plugin/linux_webview.dart';
+import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,8 +45,10 @@ class GeetestWebviewDialog extends StatefulWidget {
     String challenge, {
     bool isV4 = true,
   }) {
+    final context = Get.context;
+    if (context == null) return Future.value(null);
     return showDialog<Map<String, dynamic>>(
-      context: Get.context!,
+      context: context,
       builder: (context) => GeetestWebviewDialog(gt, challenge, isV4: isV4),
     );
   }
@@ -54,12 +57,29 @@ class GeetestWebviewDialog extends StatefulWidget {
 class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   bool _done = false;
   bool _loading = true;
+  bool _isProbing = false;
   String? _loadError;
   String _lastStep = '';
   String _lastHost = '';
   int _injectAttempts = 0;
   DateTime _lastInjectAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _pollTimer;
+  InAppWebViewController? _webViewController;
+  late bool _webViewReady = !LoginUtils.needsLazyWebViewInit;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_webViewReady) {
+      unawaited(
+        LoginUtils.ensureWebViewReady().whenComplete(() {
+          if (mounted) {
+            setState(() => _webViewReady = true);
+          }
+        }),
+      );
+    }
+  }
 
   static const _v4JsUri = 'https://static.geetest.com/v4/gt4.js';
   static const _v3JsUri =
@@ -245,12 +265,17 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   }
 
   Future<void> _probe(InAppWebViewController ctr) async {
-    if (_done || !mounted) return;
+    if (_done || !mounted || _isProbing) return;
+    _isProbing = true;
     String? raw;
     try {
       final dynamic r = await ctr.evaluateJavascript(source: _probeJs);
       if (r is String) raw = r;
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isProbing = false;
+    }
+    if (_done || !mounted) return;
     if (raw == null || raw.isEmpty || raw == 'null') return;
     dynamic state;
     try {
@@ -300,11 +325,27 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     }
   }
 
+  void _cleanupWebView() {
+    final ctr = _webViewController;
+    _webViewController = null;
+    if (ctr != null) {
+      try {
+        ctr
+          ..removeJavaScriptHandler(handlerName: 'success')
+          ..removeJavaScriptHandler(handlerName: 'close');
+        unawaited(ctr.stopLoading().catchError((_) {}));
+      } catch (_) {}
+    }
+  }
+
   void _finish(Map<String, dynamic>? result) {
     if (_done) return;
     _done = true;
     _pollTimer?.cancel();
+    _pollTimer = null;
     _fallbackTimer?.cancel();
+    _fallbackTimer = null;
+    _cleanupWebView();
     if (!mounted) return;
     Get.back(result: result);
   }
@@ -313,7 +354,10 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   void dispose() {
     _done = true;
     _pollTimer?.cancel();
+    _pollTimer = null;
     _fallbackTimer?.cancel();
+    _fallbackTimer = null;
+    _cleanupWebView();
     super.dispose();
   }
 
@@ -338,13 +382,15 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
                 final dataStr = msgStr.substring("success:".length);
                 try {
                   final data = jsonDecode(dataStr);
-                  Get.back(result: data);
+                  if (data is Map) {
+                    _finish(Map<String, dynamic>.from(data));
+                  }
                 } catch (_) {}
               } else if (msgStr.startsWith("error:")) {
               } else if (msgStr.startsWith("jserror:")) {
               } else if (msgStr.startsWith("log:")) {
               } else if (msgStr.startsWith('close:')) {
-                Get.back();
+                _finish(null);
               }
             },
           ),
@@ -352,12 +398,14 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
       );
     }
 
+    final colorScheme = ColorScheme.of(context);
     return Material(
-      color: Colors.white,
+      color: colorScheme.surface,
       child: SafeArea(
         child: Stack(
           children: [
-        InAppWebView(
+        if (_webViewReady)
+          InAppWebView(
           webViewEnvironment: webViewEnvironment,
           initialUrlRequest: URLRequest(url: WebUri(_carrierUri)),
           initialSettings: InAppWebViewSettings(
@@ -389,6 +437,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
             pageZoom: 1,
           ),
           onWebViewCreated: (ctr) {
+            _webViewController = ctr;
             _startPolling(ctr);
             ctr
               ..addJavaScriptHandler(
@@ -411,7 +460,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
         if (_loading || _loadError != null)
           Positioned.fill(
             child: Container(
-              color: Colors.white,
+              color: colorScheme.surface,
               padding: const EdgeInsets.all(24),
               alignment: Alignment.center,
               child: Column(
@@ -421,12 +470,14 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
                     const SizedBox(
                       width: 26,
                       height: 26,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                      child: RepaintBoundary(
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      ),
                     )
                   else
-                    const Icon(
+                    Icon(
                       Icons.error_outline,
-                      color: Color(0xFFE63946),
+                      color: colorScheme.error,
                       size: 28,
                     ),
                   const SizedBox(height: 14),
@@ -436,8 +487,8 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
                     style: TextStyle(
                       fontSize: 13,
                       color: _loadError == null
-                          ? const Color(0xFF888888)
-                          : const Color(0xFFE63946),
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.error,
                     ),
                   ),
                 ],
@@ -448,6 +499,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
           left: 8,
           top: 8,
           child: IconButton(
+            color: colorScheme.onSurface,
             icon: const Icon(Icons.close),
             onPressed: () => _finish(null),
             tooltip: '关闭',

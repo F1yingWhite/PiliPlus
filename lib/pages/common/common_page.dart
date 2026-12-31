@@ -86,7 +86,9 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
           if (pixel < 0.0 && scrollDelta < 0.0 && value > 0.0) {
             return false;
           }
-          Scrollable.of(notification.context!).position.correctBy(offset);
+          if (notification.context case final ctx?) {
+            Scrollable.maybeOf(ctx)?.position.correctBy(offset);
+          }
         }
       } else {
         _updateOffset(scrollDelta);

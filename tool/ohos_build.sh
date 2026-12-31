@@ -222,6 +222,12 @@ apply_pub_cache_patches() {
   if [[ -f "$REPO_ROOT/tool/ohos_patch_target_platform.dart" ]]; then
     "$DART_BIN" "$REPO_ROOT/tool/ohos_patch_target_platform.dart" "$material_dir/lib" "$cupertino_dir/lib"
   fi
+
+  local inappwebview_dir inappwebview_root
+  inappwebview_dir="$(find_pub_pkg_dir flutter_inappwebview_ohos)"
+  inappwebview_root="$(dirname "${inappwebview_dir%/}")"
+  echo "[ohos_build] Applying flutter_inappwebview_ohos patches to $inappwebview_root ..."
+  apply_patch_idempotent "$inappwebview_root" "$REPO_ROOT/tool/ohos_patches/inappwebview/lazy_controller.patch" "inappwebview/lazy_controller.patch"
 }
 
 mount_overlay_level() {

@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply_search_item/view.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/latex_to_unicode.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
@@ -90,20 +91,32 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
     Widget child = ViewSafeArea.horizontal(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 640),
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            color: theme.colorScheme.surface,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ...buildInputView(),
-              buildImagePreview(),
-              Flexible(child: buildPanelContainer(Colors.transparent)),
-            ],
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 640),
+            decoration: BoxDecoration(
+              color:
+                  theme.bottomSheetTheme.backgroundColor ??
+                  theme.colorScheme.surface,
+              border: Border(
+                top: BorderSide(
+                  width: 0.6,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.2,
+                  ),
+                ),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...buildInputView(),
+                buildImagePreview(),
+                Flexible(child: buildPanelContainer(Colors.transparent)),
+              ],
+            ),
           ),
         ),
       ),
@@ -175,7 +188,11 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                     ? const Icon(Icons.image, size: 22)
                     : const Icon(Icons.image_not_supported, size: 22),
                 onPressed: widget.canUploadPic
-                    ? onPickImageThrottle
+                    ? () => onPickImageThrottle(() {
+                        if (imageList.isNotEmpty && !enablePublish.value) {
+                          enablePublish.value = true;
+                        }
+                      })
                     : () => SmartDialog.showToast('当前评论区不支持发送图片'),
               ),
             ],
@@ -242,7 +259,9 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
               aspectRatio: 1,
               child: Container(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.onInverseSurface,
+                  color: theme.colorScheme.surface == Colors.black
+                      ? theme.colorScheme.surfaceContainerHigh
+                      : theme.colorScheme.onInverseSurface,
                   borderRadius: const BorderRadius.all(Radius.circular(6)),
                 ),
                 alignment: Alignment.center,
@@ -283,6 +302,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
               final ({String title, String url})? res = await Get.to(
                 ReplySearchPage(type: widget.replyType, oid: widget.oid),
               );
+              if (!mounted) return;
               if (res != null) {
                 onInsertText(
                   '${res.title} ',
@@ -342,14 +362,27 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                         .videoPlayerController
                         ?.screenshot();
                     if (res != null) {
-                      final png = await res.toByteData(format: .png);
-                      if (png != null) {
-                        final path =
-                            '$tmpDirPath/${Utils.generateRandomString(8)}.png';
-                        await File(path).writeAsBytes(png.buffer.asUint8List());
-                        imageList.add(FilePicModel(path: path));
+                      try {
+                        final png = await res.toByteData(format: .png);
+                        if (!mounted) return;
+                        if (png != null) {
+                          final path =
+                              '$tmpDirPath/${Utils.generateRandomString(8)}.png';
+                          await File(path).writeAsBytes(
+                            png.buffer.asUint8List(),
+                          );
+                          if (!mounted) {
+                            File(path).tryDel();
+                            return;
+                          }
+                          imageList.add(FilePicModel(path: path));
+                          if (!enablePublish.value) {
+                            enablePublish.value = true;
+                          }
+                        }
+                      } finally {
+                        res.dispose();
                       }
-                      res.dispose();
                     } else {
                       debugPrint('null screenshot');
                     }
@@ -374,8 +407,11 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
   Future<void> onCustomPublish({List? pictures}) async {
     Map<String, int> atNameToMid = {};
     for (final e in editController.items) {
-      if (e.type == RichTextType.at) {
-        atNameToMid[e.rawText] ??= int.parse(e.id!);
+      if (e.type == RichTextType.at && e.id != null) {
+        final mid = int.tryParse(e.id!);
+        if (mid != null) {
+          atNameToMid[e.rawText] ??= mid;
+        }
       }
     }
     final message = editController.rawText;
@@ -394,6 +430,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
     if (res case Success(:final response)) {
       hasPub = true;
       SmartDialog.showToast('发送成功');
+      if (!mounted) return;
       Get.back(result: response);
     } else {
       res.toast();

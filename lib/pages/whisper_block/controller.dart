@@ -30,27 +30,46 @@ class WhisperBlockController
   Future<LoadingState<KeywordBlockingListReply>> customGetData() =>
       ImGrpc.keywordBlockingList();
 
-  Future<void> onAdd(String keyword) async {
-    final res = await ImGrpc.keywordBlockingAdd(keyword);
-    if (res.isSuccess) {
-      Get.back();
-      loadingState
-        ..value.data!.add(KeywordBlockingItem(keyword: keyword))
-        ..refresh();
-      count.value += 1;
-      SmartDialog.showToast('添加成功');
-    } else {
-      res.toast();
+  bool _isAdding = false;
+
+  Future<bool> onAdd(String keyword) async {
+    if (_isAdding) return false;
+    _isAdding = true;
+    try {
+      final res = await ImGrpc.keywordBlockingAdd(keyword);
+      if (isClosed) return false;
+      if (res.isSuccess) {
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          list.add(KeywordBlockingItem(keyword: keyword));
+          loadingState.refresh();
+          count.value = list.length;
+        } else {
+          count.value += 1;
+        }
+        SmartDialog.showToast('添加成功');
+        return true;
+      } else {
+        res.toast();
+        return false;
+      }
+    } finally {
+      _isAdding = false;
     }
   }
 
   Future<void> onRemove(KeywordBlockingItem item) async {
     final res = await ImGrpc.keywordBlockingDelete(item.keyword);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.remove(item)
-        ..refresh();
-      count.value -= 1;
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        list.remove(item);
+        loadingState.refresh();
+        count.value = list.length;
+      } else if (count.value > 0) {
+        count.value -= 1;
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();

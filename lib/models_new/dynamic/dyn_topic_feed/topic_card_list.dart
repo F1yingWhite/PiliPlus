@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/dynamic/dyn_topic_feed/item.dart';
 import 'package:PiliPlus/models_new/dynamic/dyn_topic_feed/topic_sort_by_conf.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 
 class TopicCardList {
   bool? hasMore;
@@ -15,15 +16,18 @@ class TopicCardList {
   });
 
   factory TopicCardList.fromJson(Map<String, dynamic> json) => TopicCardList(
-    hasMore: json['has_more'] as bool?,
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => TopicCardItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    offset: json['offset'] as String?,
-    topicSortByConf: json['topic_sort_by_conf'] == null
-        ? null
-        : TopicSortByConf.fromJson(
+    hasMore: safeToBool(json['has_more']),
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(TopicCardItem.fromJson)
+              .toList()
+        : null,
+    offset: json['offset'] is String ? json['offset'] as String : null,
+    topicSortByConf: json['topic_sort_by_conf'] is Map<String, dynamic>
+        ? TopicSortByConf.fromJson(
             json['topic_sort_by_conf'] as Map<String, dynamic>,
-          ),
+          )
+        : null,
   );
 }

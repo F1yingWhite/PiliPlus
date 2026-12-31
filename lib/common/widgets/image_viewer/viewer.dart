@@ -178,6 +178,9 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _stopFling();
+    if (_doubleTapGestureRecognizer.onDoubleTap == _onDoubleTap) {
+      _doubleTapGestureRecognizer.onDoubleTap = null;
+    }
     _animationController
       ..removeListener(_listener)
       ..dispose();
@@ -227,6 +230,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   void _onDoubleTap() {
     if (!mounted) return;
     if (_animationController.isAnimating) return;
+    if (_scale <= 0) return;
     _scaleFrom = _scale;
     _positionFrom = _position;
 
@@ -239,8 +243,9 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
     } else {
       endScale = widget.minScale;
     }
+    final downPos = _downPos ?? widget.containerSize.center(Offset.zero);
     final position = _clampPosition(
-      Offset.lerp(_downPos!, _position, endScale / _scale)!,
+      Offset.lerp(downPos, _position, endScale / _scale)!,
       endScale,
     );
 

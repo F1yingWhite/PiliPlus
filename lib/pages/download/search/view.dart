@@ -69,6 +69,7 @@ class _DownloadSearchPageState
   Widget buildList(List<BiliDownloadEntryInfo> list) {
     if (list.isNotEmpty) {
       return SliverGrid.builder(
+        addAutomaticKeepAlives: false,
         gridDelegate: gridDelegate,
         itemBuilder: (context, index) {
           final entry = list[index];

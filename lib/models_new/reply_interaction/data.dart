@@ -13,8 +13,14 @@ class ReplyInteractData {
 
   factory ReplyInteractData.fromJson(Map<String, dynamic> json) =>
       ReplyInteractData(
-        upReplySelection: InteractStatus.fromJson(json["up_reply_selection"]),
-        upReply: InteractStatus.fromJson(json["up_reply"]),
+        upReplySelection: json['up_reply_selection'] is Map<String, dynamic>
+            ? InteractStatus.fromJson(
+                json['up_reply_selection'] as Map<String, dynamic>,
+              )
+            : InteractStatus(canModify: false, status: 0),
+        upReply: json['up_reply'] is Map<String, dynamic>
+            ? InteractStatus.fromJson(json['up_reply'] as Map<String, dynamic>)
+            : InteractStatus(canModify: false, status: 0),
         // upDm: InteractStatus.fromJson(json["up_dm"]),
       );
 }

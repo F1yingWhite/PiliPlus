@@ -158,7 +158,9 @@ class _CreateVotePageState extends State<CreateVotePage> {
                               foregroundColor:
                                   theme.colorScheme.onSurfaceVariant,
                               backgroundColor:
-                                  theme.colorScheme.onInverseSurface,
+                                  theme.colorScheme.surface == Colors.black
+                                  ? theme.colorScheme.surfaceContainerHigh
+                                  : theme.colorScheme.onInverseSurface,
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
@@ -240,6 +242,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
                               _controller.endtime.value,
                             ),
                           );
+                          if (!mounted) return;
                           if (newTime != null) {
                             final newEndtime = DateTime(
                               newDate.year,
@@ -439,6 +442,12 @@ class _CreateVotePageState extends State<CreateVotePage> {
       );
       if (pickedFile != null) {
         final path = pickedFile.path;
+        if (!mounted) {
+          if (PlatformUtils.isMobile) {
+            File(path).tryDel();
+          }
+          return;
+        }
         _controller.onUpload(index, path).whenComplete(() {
           if (PlatformUtils.isMobile) {
             File(path).tryDel();

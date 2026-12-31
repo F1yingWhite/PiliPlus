@@ -5,6 +5,7 @@ import 'package:PiliPlus/models_new/member/search_archive/vlist.dart';
 import 'package:PiliPlus/pages/member_video_web/archive/controller.dart';
 import 'package:PiliPlus/pages/member_video_web/base/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,7 +43,11 @@ class _MemberVideoWebState
   @override
   void initState() {
     super.initState();
-    controller = Get.put(MemberVideoWebCtr(), tag: name);
+    final args = Get.arguments;
+    controller = Get.put(
+      MemberVideoWebCtr(),
+      tag: Utils.makeHeroTag('${args['mid']}-$name'),
+    );
   }
 
   @override
@@ -64,6 +69,7 @@ class _MemberVideoWebState
         child: SizedBox(
           height: tagHeight,
           child: ListView.separated(
+            addAutomaticKeepAlives: false,
             itemCount: tags.length,
             scrollDirection: .horizontal,
             padding: const .fromLTRB(10, 0, 10, 8),

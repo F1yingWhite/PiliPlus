@@ -15,6 +15,8 @@
  * along with PiliPlus.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// ignore_for_file: library_private_types_in_public_api
+
 import 'dart:math' as math;
 
 import 'package:PiliPlus/utils/extension/size_ext.dart';
@@ -39,6 +41,16 @@ class VideoSheetLayout extends SingleChildRenderObjectWidget {
       padding: padding,
     );
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderVideoSheetLayout renderObject,
+  ) {
+    renderObject
+      ..maxWidth = maxWidth
+      ..padding = padding;
+  }
 }
 
 class _RenderVideoSheetLayout extends RenderProxyBox {
@@ -48,8 +60,19 @@ class _RenderVideoSheetLayout extends RenderProxyBox {
   });
 
   Offset _offset = .zero;
-  final double _maxWidth;
-  final double _padding;
+  double _maxWidth;
+  set maxWidth(double value) {
+    if (_maxWidth == value) return;
+    _maxWidth = value;
+    markNeedsLayout();
+  }
+
+  double _padding;
+  set padding(double value) {
+    if (_padding == value) return;
+    _padding = value;
+    markNeedsLayout();
+  }
 
   @override
   void performLayout() {
@@ -64,8 +87,8 @@ class _RenderVideoSheetLayout extends RenderProxyBox {
     final childHeight = (isPortrait ? maxHeight * 0.7 : maxHeight);
     child!.layout(
       BoxConstraints.tightFor(
-        width: childWidth,
-        height: childHeight - _padding,
+        width: math.max(0.0, childWidth),
+        height: math.max(0.0, childHeight - _padding),
       ),
     );
     _offset = Offset(maxWidth - childWidth, maxHeight - childHeight);

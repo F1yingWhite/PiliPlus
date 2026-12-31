@@ -115,14 +115,15 @@ class RenderProgressBar extends BaseRenderProgressBar<Segment> {
     required super.segments,
   });
 
+  final Paint _paint = Paint()..style = PaintingStyle.fill;
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final size = this.size;
     final canvas = context.canvas;
-    final paint = Paint()..style = PaintingStyle.fill;
 
     for (final segment in segments) {
-      paint.color = segment.color;
+      _paint.color = segment.color;
       final segmentStart = offset.dx + segment.start * size.width;
       final segmentEnd = offset.dx + segment.end * size.width;
 
@@ -135,7 +136,7 @@ class RenderProgressBar extends BaseRenderProgressBar<Segment> {
             segmentEnd == segmentStart ? segmentStart + 2 : segmentEnd,
             size.height + offset.dy,
           ),
-          paint,
+          _paint,
         );
       }
     }
@@ -180,20 +181,65 @@ class RenderViewPointProgressBar
     required super.height,
     required super.segments,
     ValueSetter<Duration>? onSeek,
-  }) : _onSeek = onSeek,
-       _hitTestSelf = onSeek != null {
+  }) : _onSeek = onSeek {
     if (onSeek != null) {
       _tapGestureRecognizer = TapGestureRecognizer()..onTapUp = _onTapUp;
     }
   }
 
-  @override
-  void performLayout() {
-    size = constraints.constrainDimensions(constraints.maxWidth, _barHeight);
-  }
+  final Paint _bgPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..color = Colors.grey[600]!.withValues(alpha: 0.45);
+  final Paint _dividerPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..color = Colors.black.withValues(alpha: 0.5);
+
+  List<ui.Paragraph?>? _cachedParagraphs;
 
   static const double _barHeight = 15.0;
   static const double _dividerWidth = 2.0;
+  static const double _fontSize = 10.0;
+
+  void _disposeParagraphCache() {
+    if (_cachedParagraphs case final list?) {
+      for (final p in list) {
+        p?.dispose();
+      }
+      _cachedParagraphs = null;
+    }
+  }
+
+  List<ui.Paragraph?> _ensureParagraphCache() {
+    if (_cachedParagraphs case final cached?) {
+      return cached;
+    }
+    final list = List<ui.Paragraph?>.generate(
+      segments.length,
+      (i) {
+        final title = segments[i].title;
+        if (title == null || title.isEmpty) return null;
+        return _getParagraph(title, _fontSize);
+      },
+      growable: false,
+    );
+    _cachedParagraphs = list;
+    return list;
+  }
+
+  @override
+  set segments(List<ViewPointSegment> value) {
+    if (listEquals(segments, value)) return;
+    _disposeParagraphCache();
+    super.segments = value;
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.constrainDimensions(
+      constraints.maxWidth,
+      _barHeight,
+    );
+  }
 
   static ui.Paragraph _getParagraph(String title, double size) {
     final builder =
@@ -217,7 +263,6 @@ class RenderViewPointProgressBar
   void paint(PaintingContext context, Offset offset) {
     final size = this.size;
     final canvas = context.canvas;
-    final paint = Paint()..style = PaintingStyle.fill;
 
     if (offset != .zero) {
       canvas
@@ -229,13 +274,14 @@ class RenderViewPointProgressBar
 
     canvas.drawRect(
       Rect.fromLTRB(0, 0, size.width, _barHeight),
-      paint..color = Colors.grey[600]!.withValues(alpha: 0.45),
+      _bgPaint,
     );
 
-    paint.color = Colors.black.withValues(alpha: 0.5);
+    final paragraphs = _ensureParagraphCache();
 
     double prevEnd = 0.0;
-    for (final segment in segments) {
+    for (int i = 0; i < segments.length; i++) {
+      final segment = segments[i];
       final segmentEnd = segment.end * size.width;
       canvas.drawRect(
         Rect.fromLTRB(
@@ -244,34 +290,34 @@ class RenderViewPointProgressBar
           segmentEnd + _dividerWidth,
           _barHeight + height,
         ),
-        paint,
+        _dividerPaint,
       );
-      final title = segment.title;
-      if (title != null && title.isNotEmpty) {
+      final paragraph = paragraphs[i];
+      if (paragraph != null) {
         final segmentWidth = segmentEnd - prevEnd;
-        final paragraph = _getParagraph(title, 10);
-        final textWidth = paragraph.maxIntrinsicWidth;
-        final textHeight = paragraph.height;
+        if (segmentWidth > 0) {
+          final textWidth = paragraph.maxIntrinsicWidth;
+          final textHeight = paragraph.height;
 
-        final isOverflow = textWidth > segmentWidth;
-        final Offset offset;
-        if (isOverflow) {
-          final scale = segmentWidth / textWidth;
-          canvas
-            ..save()
-            ..translate(prevEnd, (_barHeight - textHeight * scale) / 2)
-            ..scale(scale);
-          offset = Offset.zero;
-        } else {
-          offset = Offset(
-            (segmentWidth - textWidth) / 2 + prevEnd,
-            (_barHeight - textHeight) / 2,
-          );
-        }
-        canvas.drawParagraph(paragraph, offset);
-        paragraph.dispose();
-        if (isOverflow) {
-          canvas.restore();
+          final isOverflow = textWidth > segmentWidth;
+          final Offset textOffset;
+          if (isOverflow) {
+            final scale = segmentWidth / textWidth;
+            canvas
+              ..save()
+              ..translate(prevEnd, (_barHeight - textHeight * scale) / 2)
+              ..scale(scale);
+            textOffset = Offset.zero;
+          } else {
+            textOffset = Offset(
+              (segmentWidth - textWidth) / 2 + prevEnd,
+              (_barHeight - textHeight) / 2,
+            );
+          }
+          canvas.drawParagraph(paragraph, textOffset);
+          if (isOverflow) {
+            canvas.restore();
+          }
         }
       }
       prevEnd = segmentEnd + _dividerWidth;
@@ -285,12 +331,21 @@ class RenderViewPointProgressBar
       return;
     }
     _onSeek = value;
+    if (value != null) {
+      _tapGestureRecognizer ??= TapGestureRecognizer()..onTapUp = _onTapUp;
+    } else {
+      _tapGestureRecognizer
+        ?..onTapUp = null
+        ..dispose();
+      _tapGestureRecognizer = null;
+    }
   }
 
   TapGestureRecognizer? _tapGestureRecognizer;
 
   @override
   void dispose() {
+    _disposeParagraphCache();
     _onSeek = null;
     _tapGestureRecognizer
       ?..onTapUp = null
@@ -299,9 +354,8 @@ class RenderViewPointProgressBar
     super.dispose();
   }
 
-  final bool _hitTestSelf;
   @override
-  bool hitTestSelf(Offset position) => _hitTestSelf;
+  bool hitTestSelf(Offset position) => _onSeek != null;
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -312,9 +366,12 @@ class RenderViewPointProgressBar
 
   @pragma('vm:notify-debugger-on-exception')
   void _onTapUp(TapUpDetails details) {
+    if (size.width <= 0 || _segments.isEmpty) return;
     try {
       final seg = details.localPosition.dx / size.width;
-      final item = _segments[_segments.lowerBoundByKey((i) => i.end, seg)];
+      final idx = _segments.lowerBoundByKey((i) => i.end, seg);
+      if (idx >= _segments.length) return;
+      final item = _segments[idx];
       if (item.from case final from?) {
         _onSeek?.call(Duration(seconds: from));
       }

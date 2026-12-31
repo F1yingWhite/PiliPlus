@@ -13,15 +13,15 @@ abstract final class Screenshot {
     double pixelRatio = 1,
     Future<void> Function()? future,
   }) async {
+    final view = View.of(context);
+
     widget = InheritedTheme.captureAll(
       context,
       MediaQuery(
-        data: context.getInheritedWidgetOfExactType<MediaQuery>()!.data,
+        data: MediaQuery.maybeOf(context) ?? MediaQueryData.fromView(view),
         child: TickerMode(enabled: false, child: widget),
       ),
     );
-
-    final view = View.of(context);
 
     final renderView = RenderView(
       view: view,
@@ -41,7 +41,7 @@ abstract final class Screenshot {
     pipelineOwner.rootNode = renderView;
     renderView.prepareInitialFrame();
 
-    final rootElement = RenderObjectToWidgetAdapter(
+    final rootElement = RenderObjectToWidgetAdapter<RenderBox>(
       container: renderView,
       debugShortDescription: kDebugMode ? 'screenshot' : null,
       child: Directionality(
@@ -56,11 +56,7 @@ abstract final class Screenshot {
         ..finalizeTree();
       isDirty = false;
 
-      if (kDebugMode) {
-        await future?.call().timeout(const Duration(seconds: 10));
-      } else {
-        await future?.call();
-      }
+      await future?.call().timeout(const Duration(seconds: 10));
 
       if (isDirty) {
         buildOwner
@@ -74,16 +70,27 @@ abstract final class Screenshot {
         ..flushPaint();
 
       // ignore: invalid_use_of_protected_member
-      final image = await (renderView.layer as OffsetLayer).toImage(
+      final layer = renderView.layer;
+      if (layer is! OffsetLayer) {
+        throw StateError('RenderView layer is not an OffsetLayer: $layer');
+      }
+      final image = await layer.toImage(
         renderView.paintBounds,
       );
 
       return image;
     } finally {
+      buildOwner
+        ..buildScope(rootElement, () {
+          rootElement.update(
+            RenderObjectToWidgetAdapter<RenderBox>(container: renderView),
+          );
+        })
+        ..finalizeTree();
+      buildOwner.focusManager.dispose();
       pipelineOwner
         ..rootNode = null
         ..dispose();
-      buildOwner.finalizeTree();
       renderView.dispose();
     }
   }

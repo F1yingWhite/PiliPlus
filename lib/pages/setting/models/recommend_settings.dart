@@ -139,9 +139,11 @@ Future<void> _showRcmdSourceDialog(
 void _switchRcmdSource(RcmdSource value, VoidCallback setState) {
   // 同步旧键（旧版本只有 app / web 二选一），保证降级后语义一致
   GStorage.setting
-      .put(SettingBoxKey.appRcmd, value == RcmdSource.app)
+      .putAll({
+        SettingBoxKey.appRcmd: value == RcmdSource.app,
+        SettingBoxKey.rcmdSource: value.index,
+      })
       .whenComplete(setState);
-  GStorage.setting.put(SettingBoxKey.rcmdSource, value.index);
   try {
     Get.find<RcmdController>()
       ..rcmdSource = value

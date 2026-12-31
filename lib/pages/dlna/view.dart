@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/permission_handler.dart';
 import 'package:dlna_dart/dlna.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +26,8 @@ class _DLNAPageState extends State<DLNAPage> {
   late final _title = Get.parameters['title'];
 
   Timer? _timer;
+  StreamSubscription<Map<String, DLNADevice>>? _deviceSub;
+  Completer<void>? _searchDone;
   bool _isSearching = false;
   PermissionStatus? _permissionStatus;
   String? _searchError;
@@ -35,6 +38,18 @@ class _DLNAPageState extends State<DLNAPage> {
   void initState() {
     super.initState();
     _onSearch(isInit: true);
+  }
+
+  void _stopSearch() {
+    _timer?.cancel();
+    _timer = null;
+    _deviceSub?.cancel();
+    _deviceSub = null;
+    if (_searchDone case final done? when !done.isCompleted) {
+      done.complete();
+    }
+    _searchDone = null;
+    _searcher.stop();
   }
 
   Future<void> _onSearch({bool isInit = false}) async {
@@ -55,34 +70,56 @@ class _DLNAPageState extends State<DLNAPage> {
         _permissionStatus = status;
         if (!status.isGranted) return;
       }
-      final deviceManager = await _searcher.start();
-      if (!mounted) return;
-      _timer = Timer(const Duration(seconds: 20), _searcher.stop);
-      await for (final deviceList in deviceManager.devices.stream) {
-        if (mounted) {
-          _deviceList.addAll(deviceList);
-          setState(() {});
+      DeviceManager deviceManager;
+      if (!Platform.isWindows) {
+        try {
+          deviceManager = await _searcher.start(reusePort: true);
+        } catch (_) {
+          if (!mounted) return;
+          deviceManager = await _searcher.start();
         }
+      } else {
+        deviceManager = await _searcher.start();
       }
+      if (!mounted) return;
+      final done = _searchDone = Completer<void>();
+      void finish() {
+        if (!done.isCompleted) done.complete();
+      }
+
+      _timer = Timer(const Duration(seconds: 20), () {
+        _searcher.stop();
+        finish();
+      });
+      _deviceSub = deviceManager.devices.stream.listen(
+        (deviceList) {
+          if (mounted) {
+            _deviceList.addAll(deviceList);
+            setState(() {});
+          }
+        },
+        onError: (_) => finish(),
+        onDone: finish,
+        cancelOnError: true,
+      );
+      await done.future;
     } catch (_) {
       _searchError = '搜索设备失败，请检查网络后重试';
     } finally {
-      _timer?.cancel();
-      _timer = null;
-      _searcher.stop();
+      _stopSearch();
       if (mounted) {
         setState(() {
           _isSearching = false;
         });
+      } else {
+        _isSearching = false;
       }
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _timer = null;
-    _searcher.stop();
+    _stopSearch();
     _lastDevice = null;
     _lastDeviceKey = null;
     super.dispose();
@@ -104,6 +141,7 @@ class _DLNAPageState extends State<DLNAPage> {
         ],
       ),
       body: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           if (_isSearching) linearLoading,
           ViewSliverSafeArea.all(sliver: _buildBody(colorScheme)),
@@ -145,12 +183,28 @@ class _DLNAPageState extends State<DLNAPage> {
             subtitle: Text(key),
             onTap: () async {
               if (isCurr) return;
-              _lastDevice?.pause();
+              final prevDevice = _lastDevice;
+              final prevKey = _lastDeviceKey;
+              if (prevDevice != null) {
+                unawaited(prevDevice.pause().catchError((_) => ''));
+              }
               _lastDevice = device;
               _lastDeviceKey = key;
               setState(() {});
-              await device.setUrl(_url, title: _title ?? '');
-              await device.play();
+              try {
+                await device
+                    .setUrl(_url, title: _title ?? '')
+                    .timeout(const Duration(seconds: 10));
+                if (!mounted || _lastDeviceKey != key) return;
+                await device.play().timeout(const Duration(seconds: 10));
+              } catch (_) {
+                if (mounted && _lastDeviceKey == key) {
+                  _lastDevice = prevDevice;
+                  _lastDeviceKey = prevKey;
+                  setState(() {});
+                  SmartDialog.showToast('投屏失败，请检查设备连接');
+                }
+              }
             },
           );
         },

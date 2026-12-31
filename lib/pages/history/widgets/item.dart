@@ -73,12 +73,13 @@ class HistoryItem extends StatelessWidget {
                       ?item.label,
                       if (hasDuration)
                         ...item.progressIndicator(theme.colorScheme),
-                      Positioned.fill(
-                        child: selectMask(
-                          theme.colorScheme,
-                          item.checked,
+                      if (enableMultiSelect || item.checked)
+                        Positioned.fill(
+                          child: selectMask(
+                            theme.colorScheme,
+                            item.checked,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(width: 10),
@@ -87,10 +88,10 @@ class HistoryItem extends StatelessWidget {
               ),
             ),
             Positioned(
-              right: 12,
+              right: 6,
               bottom: 0,
-              width: 29,
-              height: 29,
+              width: 40,
+              height: 40,
               child: PopupMenuButton(
                 padding: EdgeInsets.zero,
                 tooltip: '功能菜单',
@@ -137,17 +138,18 @@ class HistoryItem extends StatelessWidget {
                         ],
                       ),
                     ),
-                  PopupMenuItem(
-                    onTap: () => onDelete(item.kid!, business!),
-                    height: 38,
-                    child: const Row(
-                      children: [
-                        Icon(Icons.close_outlined, size: 16),
-                        SizedBox(width: 6),
-                        Text('删除记录', style: TextStyle(fontSize: 13)),
-                      ],
+                  if (item.kid != null && business != null)
+                    PopupMenuItem(
+                      onTap: () => onDelete(item.kid!, business),
+                      height: 38,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.close_outlined, size: 16),
+                          SizedBox(width: 6),
+                          Text('删除记录', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -163,28 +165,37 @@ class HistoryItem extends StatelessWidget {
         spacing: 2,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            item.title!,
-            style: TextStyle(
-              fontSize: theme.textTheme.bodyMedium!.fontSize,
-              height: 1.42,
-              letterSpacing: 0.3,
+          Expanded(
+            child: Column(
+              spacing: 2,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    item.title ?? '',
+                    style: TextStyle(
+                      fontSize: theme.textTheme.bodyMedium!.fontSize,
+                      height: 1.42,
+                      letterSpacing: 0.3,
+                    ),
+                    maxLines: (item.videos ?? 0) > 1 ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (item.history.business == 'pgc' &&
+                    item.showTitle?.isNotEmpty == true)
+                  Text(
+                    item.showTitle!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.colorScheme.outline,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
             ),
-            maxLines: item.videos! > 1 ? 1 : 2,
-            overflow: TextOverflow.ellipsis,
           ),
-          if (item.history.business == 'pgc' &&
-              item.showTitle?.isNotEmpty == true)
-            Text(
-              item.showTitle!,
-              style: TextStyle(
-                fontSize: 13,
-                color: theme.colorScheme.outline,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          const Spacer(),
           if (item.authorName?.isNotEmpty == true)
             Text(
               item.authorName!,
@@ -195,13 +206,16 @@ class HistoryItem extends StatelessWidget {
                 color: theme.colorScheme.outline,
               ),
             ),
-          Text(
-            DateFormatUtils.chatFormat(item.viewAt!, isHistory: true),
-            style: TextStyle(
-              fontSize: theme.textTheme.labelMedium!.fontSize,
-              color: theme.colorScheme.outline,
+          if (item.viewAt != null)
+            Text(
+              DateFormatUtils.chatFormat(item.viewAt!, isHistory: true),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: theme.textTheme.labelMedium!.fontSize,
+                color: theme.colorScheme.outline,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -237,7 +251,8 @@ Future<void> onPushHistory(HistoryItemModel item) async {
       );
     }
   } else {
-    final aid = item.history.oid!;
+    final aid = item.history.oid;
+    if (aid == null) return;
     final bvid = item.history.bvid ?? IdUtils.av2bv(aid);
     int? cid = item.history.cid;
     Dimension? dimension;

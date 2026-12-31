@@ -21,9 +21,11 @@ class UpowerRankPage extends StatefulWidget {
   const UpowerRankPage({
     super.key,
     this.privilegeType,
+    this.upMid,
   });
 
   final int? privilegeType;
+  final String? upMid;
 
   @override
   State<UpowerRankPage> createState() => _UpowerRankPageState();
@@ -49,24 +51,35 @@ class _UpowerRankPageState extends State<UpowerRankPage>
   String? _name;
   Object? _count;
   late final String _upMid;
+  late final String _tag;
   late final UpowerRankController _controller;
 
   @override
   void initState() {
     super.initState();
     final params = Get.arguments;
-    _upMid = params['mid']!.toString();
-    if (widget.privilegeType == null) {
-      _name = params['name'];
+    _upMid =
+        widget.upMid ??
+        (params is Map ? params['mid']?.toString() : null) ??
+        '';
+    if (widget.privilegeType == null && params is Map) {
+      _name = params['name']?.toString();
       _count = params['count'];
     }
+    _tag = '$_upMid${widget.privilegeType}';
     _controller = Get.put(
       UpowerRankController(
         privilegeType: widget.privilegeType,
         upMid: _upMid,
       ),
-      tag: '$_upMid${widget.privilegeType}',
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    Get.delete<UpowerRankController>(tag: _tag);
+    super.dispose();
   }
 
   @override
@@ -76,6 +89,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
     final child = refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -90,7 +104,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
     if (widget.privilegeType == null) {
       return SimpleScaffold(
         appBar: AppBar(
-          title: Text('$_name的充电排行榜${_count == null ? '' : '($_count)'}'),
+          title: Text('${_name ?? ''}的充电排行榜${_count == null ? '' : '($_count)'}'),
           actions: [
             TextButton(
               onPressed: () => Get.toNamed(
@@ -124,7 +138,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                     .map(
                                       (e) => Tab(
                                         text:
-                                            '${e.name!}(${e.memberTotal ?? 0})',
+                                            '${e.name ?? ''}(${e.memberTotal ?? 0})',
                                       ),
                                     )
                                     .toList(),
@@ -154,6 +168,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                         .map(
                                           (e) => UpowerRankPage(
                                             privilegeType: e.privilegeType,
+                                            upMid: _upMid,
                                           ),
                                         ),
                                   ],
@@ -184,9 +199,10 @@ class _UpowerRankPageState extends State<UpowerRankPage>
       Success<List<UpowerRankInfo>?>(:final response) =>
         response != null && response.isNotEmpty
             ? SliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: response.length,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   final item = response[index];
@@ -222,9 +238,13 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                             src: item.avatar,
                             type: ImageType.avatar,
                           ),
-                          Text(
-                            item.nickname!,
-                            style: const TextStyle(fontSize: 14),
+                          Expanded(
+                            child: Text(
+                              item.nickname ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14),
+                            ),
                           ),
                         ],
                       ),
@@ -232,7 +252,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                         TextSpan(
                           children: [
                             TextSpan(
-                              text: item.day!.toString(),
+                              text: (item.day ?? 0).toString(),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: theme.bold,

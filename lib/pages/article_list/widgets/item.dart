@@ -69,25 +69,29 @@ class ArticleListItem extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     const Spacer(),
-                    Row(
-                      spacing: 16,
-                      children: [
-                        StatWidget(
-                          value: item.stats?.view,
-                          color: theme.colorScheme.outline,
-                          type: StatType.view,
-                        ),
-                        StatWidget(
-                          type: StatType.like,
-                          value: item.stats?.like,
-                          color: theme.colorScheme.outline,
-                        ),
-                        StatWidget(
-                          type: StatType.reply,
-                          value: item.stats?.reply,
-                          color: theme.colorScheme.outline,
-                        ),
-                      ],
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        spacing: 16,
+                        children: [
+                          StatWidget(
+                            value: item.stats?.view,
+                            color: theme.colorScheme.outline,
+                            type: StatType.view,
+                          ),
+                          StatWidget(
+                            type: StatType.like,
+                            value: item.stats?.like,
+                            color: theme.colorScheme.outline,
+                          ),
+                          StatWidget(
+                            type: StatType.reply,
+                            value: item.stats?.reply,
+                            color: theme.colorScheme.outline,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

@@ -15,16 +15,17 @@ class ArticleListData {
 
   factory ArticleListData.fromJson(Map<String, dynamic> json) =>
       ArticleListData(
-        list: json['list'] == null
-            ? null
-            : ArticleListInfo.fromJson(json['list'] as Map<String, dynamic>),
-        articles: (json['articles'] as List<dynamic>?)
-            ?.map(
-              (e) => ArticleListItemModel.fromJson(e as Map<String, dynamic>),
-            )
-            .toList(),
-        author: json['author'] == null
-            ? null
-            : Owner.fromJson(json['author'] as Map<String, dynamic>),
+        list: json['list'] is Map<String, dynamic>
+            ? ArticleListInfo.fromJson(json['list'] as Map<String, dynamic>)
+            : null,
+        articles: json['articles'] is List
+            ? (json['articles'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(ArticleListItemModel.fromJson)
+                  .toList()
+            : null,
+        author: json['author'] is Map<String, dynamic>
+            ? Owner.fromJson(json['author'] as Map<String, dynamic>)
+            : null,
       );
 }

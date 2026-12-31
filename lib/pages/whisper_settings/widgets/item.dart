@@ -10,11 +10,13 @@ class ImSettingsItem extends StatelessWidget {
     required this.item,
     required this.onSet,
     required this.onRedirect,
+    this.isPending,
   });
 
   final Setting item;
   final Future<bool> Function() onSet;
   final VoidCallback onRedirect;
+  final bool Function()? isPending;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,7 @@ class ImSettingsItem extends StatelessWidget {
 
     if (item.hasSwitch_1()) {
       Future<void> onChanged() async {
+        if (isPending?.call() == true) return;
         item.switch_1.switchOn = !item.switch_1.switchOn;
         rebuild();
         if (!await onSet()) {
@@ -138,6 +141,7 @@ class ImSettingsItem extends StatelessWidget {
               dense: true,
               onTap: () async {
                 if (!e.selected) {
+                  if (isPending?.call() == true) return;
                   for (final i in item.select.item) {
                     i.selected = false;
                   }

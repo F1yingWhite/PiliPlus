@@ -51,6 +51,7 @@ class _MemberFavoriteState extends State<MemberFavorite>
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         physics: _FavScrollPhysics(controller: _controller),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             sliver: Obx(
@@ -87,12 +88,13 @@ class _MemberFavoriteState extends State<MemberFavorite>
                     isEnd: _controller.favEnd,
                     isFav: true,
                   ),
-                  _buildItem(
-                    theme,
-                    data: _controller.subState,
-                    isEnd: _controller.subEnd,
-                    isFav: false,
-                  ),
+                  if (_controller.hasSub)
+                    _buildItem(
+                      theme,
+                      data: _controller.subState,
+                      isEnd: _controller.subEnd,
+                      isFav: false,
+                    ),
                 ],
               )
             : HttpError(onReload: _controller.onReload),
@@ -140,11 +142,11 @@ class _MemberFavoriteState extends State<MemberFavorite>
                             ),
                           ),
                           TextSpan(
-                            text: ' ${data.value.name}',
+                            text: ' ${data.value.name ?? ''}',
                             style: const TextStyle(fontSize: 14),
                           ),
                           TextSpan(
-                            text: ' ${data.value.mediaListResponse?.count}',
+                            text: ' ${data.value.mediaListResponse?.count ?? 0}',
                             style: TextStyle(
                               fontSize: 13,
                               color: theme.colorScheme.outline,
@@ -168,6 +170,7 @@ class _MemberFavoriteState extends State<MemberFavorite>
             return SliverGrid.builder(
               gridDelegate: gridDelegate,
               itemCount: list.length,
+              addAutomaticKeepAlives: false,
               itemBuilder: (context, index) {
                 final item = list[index];
                 return SizedBox(
@@ -175,10 +178,9 @@ class _MemberFavoriteState extends State<MemberFavorite>
                   child: MemberFavItem(
                     item: item,
                     onDelete: (isDeleted) {
-                      if (isDeleted ?? false) {
-                        _controller.favState
-                          ..value.mediaListResponse?.list?.remove(item)
-                          ..refresh();
+                      if (mounted && (isDeleted ?? false)) {
+                        data.value.mediaListResponse?.list?.remove(item);
+                        data.refresh();
                       }
                     },
                   ),

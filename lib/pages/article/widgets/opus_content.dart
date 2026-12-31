@@ -1,3 +1,6 @@
+import 'dart:collection';
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/style.dart';
@@ -8,6 +11,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image/opus_image_layout.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_reverse.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
@@ -22,6 +26,7 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -200,7 +205,10 @@ class OpusContent extends StatelessWidget {
                           Get.toNamed('/member?mid=${rich.rid}');
                         case 'RICH_TEXT_NODE_TYPE_VOTE':
                           final rid = parseIntOrNull(rich.rid);
-                          if (rid != null) showVoteDialog(Get.context!, rid);
+                          final ctx = Get.context;
+                          if (rid != null && ctx != null) {
+                            showVoteDialog(ctx, rid);
+                          }
                         case 'RICH_TEXT_NODE_TYPE_LOTTERY':
                           Get.toNamed(
                             '/webview',
@@ -237,6 +245,7 @@ class OpusContent extends StatelessWidget {
         );
       default:
         if (item.link case final link?) {
+          final linkUrl = link.link;
           return TextSpan(
             text: link.showText,
             style: _getStyle(
@@ -245,8 +254,10 @@ class OpusContent extends StatelessWidget {
               fontSize: link.effectiveFontSize,
               theme: theme,
             ),
-            recognizer: NoDeadlineTapGestureRecognizer()
-              ..onTap = () => PiliScheme.routePushFromUrl(link.link!),
+            recognizer: linkUrl != null && linkUrl.isNotEmpty
+                ? (NoDeadlineTapGestureRecognizer()
+                    ..onTap = () => PiliScheme.routePushFromUrl(linkUrl))
+                : null,
           );
         }
         return _getSpan(
@@ -309,6 +320,46 @@ class OpusContent extends StatelessWidget {
     );
   }
 
+  static final Highlight _sharedHighlight = Highlight()
+    ..registerLanguages(builtinAllLanguages);
+
+  static const int _maxHighlightCacheSize = 64;
+  static final LinkedHashMap<(String, String, bool), InlineSpan>
+  _highlightCache = LinkedHashMap();
+
+  static InlineSpan _getHighlightedCodeSpan(
+    String content,
+    String lang,
+    String normalizedLang,
+    bool isDarkMode,
+  ) {
+    final key = (content, lang, isDarkMode);
+    final cached = _highlightCache.remove(key);
+    if (cached != null) {
+      _highlightCache[key] = cached;
+      return cached;
+    }
+    final renderer = TextSpanRenderer(
+      null,
+      isDarkMode ? githubDarkTheme : githubTheme,
+    );
+    _sharedHighlight
+        .highlightAuto(
+          content,
+          lang == 'language-clike' ? const ['c', 'java'] : [normalizedLang],
+        )
+        .render(renderer);
+    final span = renderer.span ?? TextSpan(text: content);
+    if (_highlightCache.length >= _maxHighlightCacheSize) {
+      _highlightCache.remove(_highlightCache.keys.first);
+    }
+    _highlightCache[key] = span;
+    return span;
+  }
+
+  static const int _kMaxLongPicPixels = 1048576; // Hard 4.0 MB RGBA ceiling
+  static const double _kOhosMaxImageDpr = 2.25;
+
   @override
   Widget build(BuildContext context) {
     // if (kDebugMode) debugPrint('opusContent');
@@ -318,12 +369,34 @@ class OpusContent extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final cardColor = colorScheme.surface == Colors.black
+        ? colorScheme.surfaceContainerHigh
+        : colorScheme.onInverseSurface;
     late final isDarkMode = colorScheme.isDark;
+    final cardHeight = math.max(
+      65.0,
+      MediaQuery.textScalerOf(context).scale(65.0),
+    );
+    final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    final capOhosDpr = PlatformUtils.isOhos && rawDpr > _kOhosMaxImageDpr;
+    final effectiveDpr = capOhosDpr ? _kOhosMaxImageDpr : rawDpr;
     double? surfaceLuminance;
     double getSurfaceLuminance() =>
         surfaceLuminance ??= colorScheme.surface.computeLuminance();
-
-    late final highlight = Highlight()..registerLanguages(builtinAllLanguages);
+    final firstHeroIndexByUrl = <String, int>{};
+    for (var i = 0; i < opus.length; i++) {
+      final element = opus[i];
+      if (element.paraType == 2 && element.pic != null) {
+        final pics = element.pic!.pics;
+        if (pics != null && pics.length == 1) {
+          final pic = pics.first;
+          final url = pic.url;
+          if (url != null && !(pic.isLongPic ?? false)) {
+            firstHeroIndexByUrl.putIfAbsent(url, () => i);
+          }
+        }
+      }
+    }
 
     return SliverListReverse.separated(
       reverse: reverse,
@@ -359,13 +432,13 @@ class OpusContent extends StatelessWidget {
                     ),
                 ];
               }
-              Widget widget = Text.rich(
+              Widget widget = ManagedRichText(
+                TextSpan(children: spans),
                 textAlign: switch (element.align) {
                   1 => .center,
                   2 => .end,
                   _ => null,
                 },
-                TextSpan(children: spans),
               );
               if (isQuote) {
                 widget = Container(
@@ -378,7 +451,7 @@ class OpusContent extends StatelessWidget {
                       ),
                     ),
                     borderRadius: const .all(Radius.circular(6)),
-                    color: colorScheme.onInverseSurface,
+                    color: cardColor,
                   ),
                   child: widget,
                 );
@@ -388,14 +461,78 @@ class OpusContent extends StatelessWidget {
               final pics = element.pic!.pics!;
               if (pics.length == 1) {
                 final pic = pics.first;
-                Widget child = CachedNetworkImage(
-                  gaplessPlayback: true,
-                  imageUrl: ImageUtils.thumbnailUrl(pic.url!, quality: 60),
-                  fadeInDuration: const Duration(milliseconds: 120),
-                  fadeOutDuration: const Duration(milliseconds: 120),
-                  placeholder: (_, _) => Image.asset(Assets.loading),
-                );
-                if (!(pic.isLongPic ?? false)) {
+                final isLongPic = pic.isLongPic ?? false;
+                final picW = pic.width;
+                final picH = pic.height;
+                Widget child;
+                if (isLongPic &&
+                    picW != null &&
+                    picW > 0 &&
+                    picH != null &&
+                    picH > 0) {
+                  final displayW = math.min(
+                    MediaQuery.sizeOf(context).width,
+                    picW,
+                  );
+                  final reqW = math
+                      .min((displayW * effectiveDpr).ceil(), picW.ceil())
+                      .clamp(64, 720);
+                  final minW = math.min(120, reqW);
+                  final cappedW = math.min(
+                    reqW,
+                    math
+                        .sqrt(_kMaxLongPicPixels * picW / picH)
+                        .floor()
+                        .clamp(minW, reqW),
+                  );
+                  child = Image(
+                    image: ResizeImage(
+                      CachedNetworkImageProvider(
+                        ImageUtils.thumbnailUrl(pic.url!, quality: 60),
+                      ),
+                      width: cappedW,
+                    ),
+                    fit: .cover,
+                    gaplessPlayback: true,
+                    filterQuality: .low,
+                    frameBuilder: (_, imageChild, frame, wasSynchronouslyLoaded) {
+                      if (wasSynchronouslyLoaded || frame != null) {
+                        return imageChild;
+                      }
+                      return Image.asset(
+                        Assets.loading,
+                        gaplessPlayback: true,
+                        cacheWidth: 160,
+                      );
+                    },
+                    errorBuilder: (_, _, _) => Image.asset(
+                      Assets.loading,
+                      gaplessPlayback: true,
+                      cacheWidth: 160,
+                    ),
+                  );
+                } else {
+                  child = CachedNetworkImage(
+                    gaplessPlayback: true,
+                    imageUrl: ImageUtils.thumbnailUrl(pic.url!, quality: 60),
+                    fadeInDuration: const Duration(milliseconds: 120),
+                    fadeOutDuration: const Duration(milliseconds: 120),
+                    placeholder: (_, _) => Image.asset(
+                      Assets.loading,
+                      gaplessPlayback: true,
+                      cacheWidth: 160,
+                    ),
+                  );
+                }
+                if (capOhosDpr) {
+                  child = MediaQuery(
+                    data: const MediaQueryData(
+                      devicePixelRatio: _kOhosMaxImageDpr,
+                    ),
+                    child: child,
+                  );
+                }
+                if (!isLongPic && firstHeroIndexByUrl[pic.url!] == index) {
                   child = fromHero(
                     tag: '${pic.url!}$hashCode',
                     child: child,
@@ -413,7 +550,10 @@ class OpusContent extends StatelessWidget {
                   behavior: .translucent,
                   onTap: () => PageUtils.imageView(
                     imgList: images,
-                    initialPage: images.indexWhere((e) => e.url == pic.url),
+                    initialPage: math.max(
+                      0,
+                      images.indexWhere((e) => e.url == pic.url),
+                    ),
                     quality: 60,
                     tag: hashCode.toString(),
                   ),
@@ -451,18 +591,25 @@ class OpusContent extends StatelessWidget {
             case 3:
               if (element.line?.pic case final pic?) {
                 final height = pic.height?.toDouble();
-                return CachedNetworkImage(
+                Widget lineImg = CachedNetworkImage(
                   fit: .contain,
                   height: height,
-                  isCacheWidth: height != null,
+                  isCacheWidth: height == null,
                   gaplessPlayback: true,
                   imageUrl: ImageUtils.thumbnailUrl(pic.url!),
                 );
+                if (capOhosDpr) {
+                  lineImg = MediaQuery(
+                    data: const MediaQueryData(devicePixelRatio: 2.25),
+                    child: lineImg,
+                  );
+                }
+                return lineImg;
               } else {
                 return const Divider();
               }
             case 5 when (element.list?.children?.isNotEmpty == true):
-              return Text.rich(
+              return ManagedRichText(
                 TextSpan(
                   children: element.list!.children!.mapIndexed((i, e) {
                     return TextSpan(
@@ -485,7 +632,7 @@ class OpusContent extends StatelessWidget {
                                 .toList(),
                           );
                         }),
-                        if (i < element.list!.items!.length - 1)
+                        if (i < element.list!.children!.length - 1)
                           const TextSpan(text: '\n'),
                       ],
                     );
@@ -493,7 +640,7 @@ class OpusContent extends StatelessWidget {
                 ),
               );
             case 5 when (element.list?.items?.isNotEmpty == true):
-              return Text.rich(
+              return ManagedRichText(
                 TextSpan(
                   children: element.list!.items!.mapIndexed((i, e) {
                     return TextSpan(
@@ -539,7 +686,7 @@ class OpusContent extends StatelessWidget {
                 ),
               );
             case 6 when element.linkCard?.card?.type != null:
-              double? height = 65;
+              double? height = cardHeight;
               final card = element.linkCard!.card!;
               final type = card.type;
               Widget child;
@@ -828,7 +975,7 @@ class OpusContent extends StatelessWidget {
                   child = Column(
                     children: goods.items!.map((e) {
                       Widget child = SizedBox(
-                        height: 65,
+                        height: cardHeight,
                         child: Row(
                           spacing: 10,
                           children: [
@@ -1209,38 +1356,42 @@ class OpusContent extends StatelessWidget {
                 );
               }
               return Material(
-                color: colorScheme.onInverseSurface,
+                color: cardColor,
                 borderRadius: const .all(.circular(8)),
                 child: child,
               );
             case 7 when (element.code != null):
-              final renderer = TextSpanRenderer(
-                null,
-                isDarkMode ? githubDarkTheme : githubTheme,
-              );
-              highlight
-                  .highlightAuto(
-                    element.code!.content!,
-                    element.code!.lang == 'language-clike'
-                        ? const ['c', 'java']
-                        : [
-                            element.code!.lang!
-                                .replaceAll('language-', '')
-                                .replaceAll('like', ''),
-                          ],
-                  )
-                  .render(renderer);
+              final code = element.code!;
+              final content = code.content ?? '';
+              final lang = code.lang;
+              final normalizedLang = lang
+                  ?.replaceAll('language-', '')
+                  .replaceAll('like', '');
+              final InlineSpan codeSpan;
+              if (lang != null &&
+                  lang.isNotEmpty &&
+                  normalizedLang != null &&
+                  normalizedLang.isNotEmpty) {
+                codeSpan = _getHighlightedCodeSpan(
+                  content,
+                  lang,
+                  normalizedLang,
+                  isDarkMode,
+                );
+              } else {
+                codeSpan = TextSpan(text: content);
+              }
               return Container(
                 padding: const .all(12),
                 decoration: BoxDecoration(
                   borderRadius: const .all(.circular(8)),
-                  color: colorScheme.onInverseSurface,
+                  color: cardColor,
                 ),
                 width: .infinity,
-                child: Text.rich(renderer.span!),
+                child: Text.rich(codeSpan),
               );
             case 8 when (element.heading?.nodes?.isNotEmpty == true):
-              return Text.rich(
+              return ManagedRichText(
                 TextSpan(
                   children: element.heading!.nodes!
                       .map(
@@ -1305,31 +1456,66 @@ Widget moduleBlockedItem(
   late final isDarkMode = colorScheme.isDark;
 
   final isType1 = moduleBlocked.blockedType == 1;
+  final capOhosDpr =
+      PlatformUtils.isOhos && MediaQuery.devicePixelRatioOf(context) > 2.25;
   final bgImg = moduleBlocked.bgImg;
   final icon = moduleBlocked.icon;
   final button = moduleBlocked.button;
   final title = moduleBlocked.title;
   final hintMessage = moduleBlocked.hintMessage;
+  Widget? backgroundWidget;
+  if (bgImg != null) {
+    backgroundWidget = CachedNetworkImage(
+      fit: .fill,
+      gaplessPlayback: true,
+      imageUrl: ImageUtils.thumbnailUrl(bgImg.imgDay),
+    );
+    if (capOhosDpr) {
+      backgroundWidget = MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: 2.25),
+        child: backgroundWidget,
+      );
+    }
+  }
+  Widget? iconWidget;
+  if (icon != null) {
+    iconWidget = CachedNetworkImage(
+      fit: .contain,
+      gaplessPlayback: true,
+      imageUrl: ImageUtils.thumbnailUrl(
+        isDarkMode ? icon.imgDark : icon.imgDay,
+      ),
+    );
+    if (capOhosDpr) {
+      iconWidget = MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: 2.25),
+        child: iconWidget,
+      );
+    }
+  }
+  Widget? buttonIconWidget;
+  if (button?.icon?.isNotEmpty == true) {
+    buttonIconWidget = CachedNetworkImage(
+      height: 16,
+      isCacheWidth: false,
+      gaplessPlayback: true,
+      color: Colors.white,
+      imageUrl: ImageUtils.safeThumbnailUrl(button!.icon),
+    );
+    if (capOhosDpr) {
+      buttonIconWidget = MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: 2.25),
+        child: buttonIconWidget,
+      );
+    }
+  }
   return DynBlockedLayout(
     blockedType: moduleBlocked.blockedType,
     backgroundColor: isDarkMode
         ? colorScheme.surfaceContainerHighest
         : colorScheme.surfaceContainerHigh,
-    background: bgImg == null
-        ? null
-        : CachedNetworkImage(
-            fit: .fill,
-            imageUrl: ImageUtils.thumbnailUrl(bgImg.imgDay),
-          ),
-    icon: icon == null
-        ? null
-        : CachedNetworkImage(
-            fit: .contain,
-            gaplessPlayback: true,
-            imageUrl: ImageUtils.thumbnailUrl(
-              isDarkMode ? icon.imgDark : icon.imgDay,
-            ),
-          ),
+    background: backgroundWidget,
+    icon: iconWidget,
     title: !isType1 && title != null ? Text(title) : null,
     subtitle: hintMessage == null
         ? null
@@ -1372,14 +1558,7 @@ Widget moduleBlockedItem(
             child: Row(
               mainAxisSize: .min,
               children: [
-                if (button.icon?.isNotEmpty == true)
-                  CachedNetworkImage(
-                    height: 16,
-                    isCacheWidth: false,
-                    gaplessPlayback: true,
-                    color: Colors.white,
-                    imageUrl: ImageUtils.safeThumbnailUrl(button.icon),
-                  ),
+                ?buttonIconWidget,
                 Text(button.text ?? ''),
               ],
             ),
@@ -1392,13 +1571,17 @@ Widget opusCollection(ColorScheme colorScheme, ModuleCollection item) {
     padding: const .only(bottom: 10),
     child: Material(
       borderRadius: const .all(.circular(8)),
-      color: colorScheme.onInverseSurface,
+      color: colorScheme.surface == Colors.black
+          ? colorScheme.surfaceContainerHigh
+          : colorScheme.onInverseSurface,
       child: InkWell(
         borderRadius: const .all(.circular(8)),
-        onTap: () => Get.toNamed(
-          '/articleList',
-          parameters: {'id': '${item.id}'},
-        ),
+        onTap: item.id == null
+            ? null
+            : () => Get.toNamed(
+                '/articleList',
+                parameters: {'id': '${item.id}'},
+              ),
         child: Padding(
           padding: const .all(10),
           child: Row(
@@ -1408,7 +1591,7 @@ Widget opusCollection(ColorScheme colorScheme, ModuleCollection item) {
                   mainAxisSize: .min,
                   crossAxisAlignment: .start,
                   children: [
-                    Text(item.title!),
+                    Text(item.title ?? ''),
                     Text.rich(
                       TextSpan(
                         children: [

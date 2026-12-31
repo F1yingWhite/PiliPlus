@@ -35,6 +35,21 @@ enum HomeTabType implements EnumWithLabel {
     HomeTabType.cinema => () => Get.find<PgcController>(tag: name),
   };
 
+  ScrollOrRefreshMixin? get ctrOrNull => switch (this) {
+    HomeTabType.live =>
+      Get.isRegistered<LiveController>() ? Get.find<LiveController>() : null,
+    HomeTabType.rcmd =>
+      Get.isRegistered<RcmdController>() ? Get.find<RcmdController>() : null,
+    HomeTabType.hot =>
+      Get.isRegistered<HotController>() ? Get.find<HotController>() : null,
+    HomeTabType.rank =>
+      Get.isRegistered<RankController>() ? Get.find<RankController>() : null,
+    HomeTabType.bangumi || HomeTabType.cinema =>
+      Get.isRegistered<PgcController>(tag: name)
+          ? Get.find<PgcController>(tag: name)
+          : null,
+  };
+
   Widget get page => switch (this) {
     HomeTabType.live => const LivePage(),
     HomeTabType.rcmd => const RcmdPage(),

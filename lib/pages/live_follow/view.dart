@@ -38,6 +38,7 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               minLeft: Style.safeSpace,
@@ -71,8 +72,9 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   return LiveCardVFollow(

@@ -37,6 +37,7 @@ class _MemberSearchChildPageState extends State<MemberSearchChildPage>
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -71,8 +72,9 @@ class _MemberSearchChildPageState extends State<MemberSearchChildPage>
             ? switch (widget.searchType) {
                 MemberSearchType.archive => SliverGrid.builder(
                   gridDelegate: gridDelegate,
+                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
-                    if (index == response.length - 1) {
+                    if (index >= response.length - 4) {
                       _controller.onLoadMore();
                     }
                     return SearchArchiveGrpc(item: response[index]);
@@ -87,12 +89,14 @@ class _MemberSearchChildPageState extends State<MemberSearchChildPage>
                           delegate: SliverChildBuilderDelegate(
                             (context, index) => _itemBuilder(response, index),
                             childCount: response.length,
+                            addAutomaticKeepAlives: false,
                           ),
                         )
                       : SliverList.builder(
                           itemBuilder: (context, index) =>
                               _itemBuilder(response, index),
                           itemCount: response.length,
+                          addAutomaticKeepAlives: false,
                         ),
               }
             : HttpError(onReload: _controller.onReload),
@@ -104,7 +108,7 @@ class _MemberSearchChildPageState extends State<MemberSearchChildPage>
   }
 
   Widget _itemBuilder(List list, int index) {
-    if (index == list.length - 1) {
+    if (index >= list.length - 4) {
       _controller.onLoadMore();
     }
     return DynamicPanel(item: list[index]);

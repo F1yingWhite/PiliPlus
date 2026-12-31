@@ -11,7 +11,9 @@ mixin ReorderMixin<T extends StatefulWidget> on State<T> {
 
   Widget proxyDecorator(Widget child, _, _) {
     return ColoredBox(
-      color: scheme.onInverseSurface,
+      color: scheme.surface == Colors.black
+          ? scheme.surfaceContainerHigh
+          : scheme.onInverseSurface,
       child: child,
     );
   }

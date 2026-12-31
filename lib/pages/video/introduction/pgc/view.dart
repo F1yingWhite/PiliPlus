@@ -88,7 +88,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           ),
           const SizedBox(height: 6),
           // 点赞收藏转发 布局样式2
-          if (introController.isPgc) actionGrid(item.stat!, introController),
+          if (introController.isPgc) actionGrid(item.stat, introController),
           if (isPortrait ||
               !videoDetailCtr.plPlayerController.horizontalSeasonPanel) ...[
             // seasons
@@ -145,15 +145,19 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           maxExtent: 400,
           sliver: SliverList.builder(
             itemCount: img.length,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               final item = img[index];
+              final ratio = item.aspectRatio;
               return GestureDetector(
                 onTap: () => PageUtils.imageView(
                   initialPage: index,
-                  imgList: img.map((e) => SourceModel(url: e.url!)).toList(),
+                  imgList: img
+                      .map((e) => SourceModel(url: e.url ?? ''))
+                      .toList(),
                 ),
                 child: AspectRatio(
-                  aspectRatio: 1 / item.aspectRatio,
+                  aspectRatio: ratio > 0 && ratio.isFinite ? 1 / ratio : 1.0,
                   child: NetworkImgLayer.adaptive(
                     type: .emote,
                     src: item.url,
@@ -169,25 +173,28 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
   }
 
   Widget _buildCover(PgcInfoModel item) {
+    final cover = item.cover ?? '';
     return Stack(
       clipBehavior: Clip.none,
       children: [
         GestureDetector(
-          onTap: () => PageUtils.imageView(
-            imgList: [SourceModel(url: item.cover!)],
-          ),
+          onTap: cover.isEmpty
+              ? null
+              : () => PageUtils.imageView(
+                  imgList: [SourceModel(url: cover)],
+                ),
           child: fromHero(
-            tag: item.cover!,
+            tag: cover,
             child: NetworkImgLayer(
               width: 115,
               height: 153,
-              src: item.cover!,
+              src: item.cover,
             ),
           ),
         ),
-        if (item.rating != null)
+        if (item.rating?.score case final score?)
           PBadge(
-            text: '评分 ${item.rating!.score!}',
+            text: '评分 $score',
             top: null,
             right: 6,
             bottom: 6,
@@ -200,8 +207,8 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
             child: Obx(() {
               final isFav = introController.isFav.value;
               return iconButton(
-                size: 28,
-                iconSize: 26,
+                size: 40,
+                iconSize: 24,
                 tooltip: '${isFav ? '取消' : ''}收藏',
                 onPressed: () => introController.onFavPugv(isFav),
                 icon: isFav
@@ -209,6 +216,8 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
                     : const Icon(Icons.star_border_rounded),
                 bgColor: isFav
                     ? colorScheme.secondaryContainer
+                    : colorScheme.surface == Colors.black
+                    ? colorScheme.surfaceContainerHigh
                     : colorScheme.onInverseSurface,
                 iconColor: isFav
                     ? colorScheme.onSecondaryContainer
@@ -235,7 +244,17 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               ),
               visualDensity: VisualDensity.compact,
               foregroundColor: isFollowed ? colorScheme.outline : null,
-              backgroundColor: isFollowed ? colorScheme.onInverseSurface : null,
+              backgroundColor: isFollowed
+                  ? (colorScheme.surface == Colors.black
+                        ? colorScheme.surfaceContainerHigh
+                        : colorScheme.onInverseSurface)
+                  : null,
+              side: isFollowed && colorScheme.surface == Colors.black
+                  ? BorderSide(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+                      width: 0.5,
+                    )
+                  : null,
             ),
             onPressed: followStatus == -1
                 ? null
@@ -269,11 +288,11 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
       );
       Widget title() => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 20,
+        spacing: 10,
         children: [
           Expanded(
             child: Text(
-              item.title!,
+              item.title ?? '',
               style: const TextStyle(fontSize: 16),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -283,29 +302,34 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
         ],
       );
       List<Widget> desc() => [
-        Text(
-          item.newEp!.desc!,
-          style: TextStyle(fontSize: 12, color: colorScheme.outline),
-        ),
-        Text.rich(
-          TextSpan(
-            children: [
-              if (item.areas?.isNotEmpty == true)
-                TextSpan(text: '${item.areas!.first.name!}  '),
-              TextSpan(
-                text: item.publish!.pubTimeShow!,
-              ),
-            ],
+        if (item.newEp?.desc case final epDesc? when epDesc.isNotEmpty)
+          Text(
+            epDesc,
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
           ),
-          style: TextStyle(fontSize: 12, color: colorScheme.outline),
-        ),
+        if (item.areas?.isNotEmpty == true ||
+            item.publish?.pubTimeShow?.isNotEmpty == true)
+          Text.rich(
+            TextSpan(
+              children: [
+                if (item.areas?.firstOrNull?.name case final areaName?
+                    when areaName.isNotEmpty)
+                  TextSpan(text: '$areaName  '),
+                if (item.publish?.pubTimeShow case final pubTimeShow?)
+                  TextSpan(
+                    text: pubTimeShow,
+                  ),
+              ],
+            ),
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
+          ),
       ];
       Widget stat() => Wrap(
         spacing: 6,
         runSpacing: 2,
         children: [
-          StatWidget(type: .play, value: item.stat!.view),
-          StatWidget(type: .danmaku, value: item.stat!.danmaku),
+          StatWidget(type: .play, value: item.stat?.view),
+          StatWidget(type: .danmaku, value: item.stat?.danmaku),
           if (!isPortrait) ...desc(),
         ],
       );
@@ -315,9 +339,10 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           introController.videoTags.value,
         ),
         behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          height: 153,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 153),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               title(),
@@ -325,11 +350,11 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               const SizedBox(height: 5),
               if (isPortrait) ...desc(),
               const SizedBox(height: 5),
-              Expanded(
-                child: Text(
-                  '简介：${item.evaluate}',
-                  style: TextStyle(fontSize: 13, color: colorScheme.outline),
-                ),
+              Text(
+                '简介：${item.evaluate ?? ''}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: colorScheme.outline),
               ),
             ],
           ),
@@ -338,38 +363,55 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     }
 
     // pugv
-    Widget upInfo(int mid, String avatar, String name, {String? role}) =>
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => Get.toNamed('/member?mid=$mid'),
-          child: Row(
-            spacing: 8,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              NetworkImgLayer(
-                src: avatar,
-                width: 35,
-                height: 35,
-                type: ImageType.avatar,
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name),
-                  if (role != null && role.isNotEmpty)
-                    Text(
-                      role,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.outline,
-                      ),
-                    ),
-                ],
-              ),
-            ],
+    Widget upInfo(
+      int mid,
+      String avatar,
+      String name, {
+      String? role,
+      bool flexible = false,
+    }) {
+      Widget infoColumn = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        );
+          if (role != null && role.isNotEmpty)
+            Text(
+              role,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.outline,
+              ),
+            ),
+        ],
+      );
+      if (flexible) {
+        infoColumn = Flexible(child: infoColumn);
+      }
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Get.toNamed('/member?mid=$mid'),
+        child: Row(
+          spacing: 8,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NetworkImgLayer(
+              src: avatar,
+              width: 35,
+              height: 35,
+              type: ImageType.avatar,
+            ),
+            infoColumn,
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -378,22 +420,31 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
             scrollDirection: Axis.horizontal,
             child: Row(
               spacing: 25,
-              children: item.cooperators!.map((e) {
-                return upInfo(e.mid!, e.avatar!, e.nickName!, role: e.role);
-              }).toList(),
+              children: item.cooperators!
+                  .where((e) => e.mid != null)
+                  .map((e) {
+                    return upInfo(
+                      e.mid!,
+                      e.avatar ?? '',
+                      e.nickName ?? '',
+                      role: e.role,
+                    );
+                  })
+                  .toList(),
             ),
           ),
           const SizedBox(height: 6),
         ] else if (item.upInfo?.mid != null) ...[
           upInfo(
             item.upInfo!.mid!,
-            item.upInfo!.avatar!,
-            item.upInfo!.uname!,
+            item.upInfo!.avatar ?? '',
+            item.upInfo!.uname ?? '',
+            flexible: true,
           ),
           const SizedBox(height: 6),
         ],
         Text(
-          item.title!,
+          item.title ?? '',
           style: const TextStyle(fontSize: 16),
         ),
         if (item.subtitle?.isNotEmpty == true) ...[
@@ -410,11 +461,11 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     );
   }
 
-  Widget actionGrid(PgcStat stat, PgcIntroController introController) {
-    return SizedBox(
-      height: 48,
+  Widget actionGrid(PgcStat? stat, PgcIntroController introController) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Obx(
             () => ActionItem(
@@ -423,7 +474,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
-              text: NumUtils.numFormat(stat.like),
+              text: NumUtils.numFormat(stat?.like),
               onStartTriple: introController.onStartTriple,
               onCancelTriple: introController.onCancelTriple,
             ),
@@ -436,7 +487,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               onTap: introController.actionCoinVideo,
               selectStatus: introController.hasCoin,
               semanticsLabel: '投币',
-              text: NumUtils.numFormat(stat.coin),
+              text: NumUtils.numFormat(stat?.coin),
             ),
           ),
           Obx(
@@ -451,7 +502,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               ),
               selectStatus: introController.hasFav.value,
               semanticsLabel: '收藏',
-              text: NumUtils.numFormat(stat.favorite),
+              text: NumUtils.numFormat(stat?.favorite),
             ),
           ),
           ActionItem(
@@ -476,7 +527,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
             onTap: () => introController.actionShareVideo(context),
             selectStatus: false,
             semanticsLabel: '转发',
-            text: NumUtils.numFormat(stat.share),
+            text: NumUtils.numFormat(stat?.share),
           ),
         ],
       ),

@@ -15,30 +15,56 @@ import {
   EventSink,
   StreamHandler,
 } from '@ohos/flutter_ohos/src/main/ets/plugin/common/EventChannel';
-import { common } from '@kit.AbilityKit';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
-import { audio } from '@kit.AudioKit';
+import lazy { audio } from '@kit.AudioKit';
 import { batteryInfo, deviceInfo, settings } from '@kit.BasicServicesKit';
-import { connection } from '@kit.NetworkKit';
-import { sensor, vibrator } from '@kit.SensorServiceKit';
+import lazy { connection } from '@kit.NetworkKit';
+import lazy { sensor, vibrator } from '@kit.SensorServiceKit';
 
 class OrientationStreamHandler implements StreamHandler {
   private sink: EventSink | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
   private gravityCallback: ((data: sensor.GravityResponse) => void) | null = null;
+  private accelCallback: ((data: sensor.AccelerometerResponse) => void) | null = null;
+  private activeSensorId: sensor.SensorId | null = null;
+  private accelFilteredX: number = 0;
+  private accelFilteredY: number = 0;
+  private accelFilteredZ: number = 0;
+  private accelHasSample: boolean = false;
   private checkIsAutoRotate: boolean = false;
   private angleDegrees: number = 30;
   private lastEmitted: string | null = null;
   private pendingOrientation: string | null = null;
   private pendingCount: number = 0;
+  private foreground: boolean = true;
+  private onEnsureWindowListener: (() => void) | null = null;
+
+  constructor(onEnsureWindowListener?: () => void) {
+    this.onEnsureWindowListener = onEnsureWindowListener ?? null;
+  }
 
   setAbilityContext(ctx: common.UIAbilityContext | null): void {
     this.abilityContext = ctx;
     if (ctx === null) {
       this.stopSensor();
-    } else if (this.sink !== null && this.gravityCallback === null) {
+    } else if (this.foreground && this.sink !== null && this.activeSensorId === null) {
       this.startSensor();
     }
+  }
+
+  setForeground(isForeground: boolean): void {
+    if (this.foreground === isForeground) return;
+    this.foreground = isForeground;
+    if (!isForeground) {
+      this.stopSensor();
+    } else if (this.sink !== null && this.abilityContext !== null && this.activeSensorId === null) {
+      this.startSensor();
+    }
+  }
+
+  getCurrentOrientation(): string {
+    return this.readInitialDisplayOrientation();
   }
 
   onListen(args: Object, events: EventSink): void {
@@ -48,23 +74,60 @@ class OrientationStreamHandler implements StreamHandler {
     this.lastEmitted = this.readInitialDisplayOrientation();
     this.pendingOrientation = null;
     this.pendingCount = 0;
-    if (this.abilityContext !== null) {
+    if (this.abilityContext !== null && this.foreground) {
+      if (this.onEnsureWindowListener !== null) {
+        this.onEnsureWindowListener();
+      }
       this.startSensor();
     }
   }
 
   private startSensor(): void {
-    if (this.gravityCallback !== null) return;
+    if (this.activeSensorId !== null || !this.foreground) return;
     this.lastEmitted = this.readInitialDisplayOrientation();
     this.pendingOrientation = null;
     this.pendingCount = 0;
+    this.accelHasSample = false;
+    this.accelFilteredX = 0;
+    this.accelFilteredY = 0;
+    this.accelFilteredZ = 0;
     try {
-      this.gravityCallback = (data: sensor.GravityResponse): void => {
-        this.handleGravity(data);
+      const cb = (data: sensor.GravityResponse): void => {
+        this.handleGravityVector(data.x, data.y, data.z);
       };
-      sensor.on(sensor.SensorId.GRAVITY, this.gravityCallback, { interval: 200000000 });
+      sensor.on(sensor.SensorId.GRAVITY, cb, { interval: 200000000 });
+      this.gravityCallback = cb;
+      this.activeSensorId = sensor.SensorId.GRAVITY;
+      return;
     } catch (_) {
       this.gravityCallback = null;
+      this.activeSensorId = null;
+    }
+    try {
+      const alpha: number = 0.2;
+      const accelCb = (data: sensor.AccelerometerResponse): void => {
+        if (!this.accelHasSample) {
+          this.accelFilteredX = data.x;
+          this.accelFilteredY = data.y;
+          this.accelFilteredZ = data.z;
+          this.accelHasSample = true;
+        } else {
+          this.accelFilteredX = alpha * data.x + (1 - alpha) * this.accelFilteredX;
+          this.accelFilteredY = alpha * data.y + (1 - alpha) * this.accelFilteredY;
+          this.accelFilteredZ = alpha * data.z + (1 - alpha) * this.accelFilteredZ;
+        }
+        this.handleGravityVector(
+          this.accelFilteredX,
+          this.accelFilteredY,
+          this.accelFilteredZ,
+        );
+      };
+      sensor.on(sensor.SensorId.ACCELEROMETER, accelCb, { interval: 200000000 });
+      this.accelCallback = accelCb;
+      this.activeSensorId = sensor.SensorId.ACCELEROMETER;
+    } catch (_) {
+      this.accelCallback = null;
+      this.activeSensorId = null;
     }
   }
 
@@ -83,12 +146,24 @@ class OrientationStreamHandler implements StreamHandler {
   }
 
   private stopSensor(): void {
-    if (this.gravityCallback !== null) {
-      try {
-        sensor.off(sensor.SensorId.GRAVITY, this.gravityCallback);
-      } catch (_) {}
-      this.gravityCallback = null;
+    if (this.activeSensorId !== null) {
+      if (this.activeSensorId === sensor.SensorId.GRAVITY && this.gravityCallback !== null) {
+        try {
+          sensor.off(sensor.SensorId.GRAVITY, this.gravityCallback);
+        } catch (_) {}
+      } else if (this.activeSensorId === sensor.SensorId.ACCELEROMETER && this.accelCallback !== null) {
+        try {
+          sensor.off(sensor.SensorId.ACCELEROMETER, this.accelCallback);
+        } catch (_) {}
+      }
     }
+    this.gravityCallback = null;
+    this.accelCallback = null;
+    this.activeSensorId = null;
+    this.accelHasSample = false;
+    this.accelFilteredX = 0;
+    this.accelFilteredY = 0;
+    this.accelFilteredZ = 0;
   }
 
   private parseArgs(args: Object): void {
@@ -148,12 +223,9 @@ class OrientationStreamHandler implements StreamHandler {
     }
   }
 
-  private handleGravity(data: sensor.GravityResponse): void {
+  private handleGravityVector(x: number, y: number, z: number): void {
     const sink: EventSink | null = this.sink;
     if (sink === null) return;
-    const x: number = data.x;
-    const y: number = data.y;
-    const z: number = data.z;
     // Ignore when device is nearly flat (gravity dominated by Z axis).
     if ((x * x + y * y) * 3 < z * z) {
       this.pendingOrientation = null;
@@ -196,17 +268,18 @@ class OrientationStreamHandler implements StreamHandler {
     const autoRotateEnabled: boolean = this.isSystemAutoRotateEnabled();
     this.pendingOrientation = null;
     this.pendingCount = 0;
-    if (this.checkIsAutoRotate && !autoRotateEnabled) {
-      return;
-    }
 
     this.lastEmitted = candidate;
 
+    // Always emit orientation with isAutoRotate so Dart callers (e.g., horizontal
+    // fullscreen flip when system rotation lock is on) can decide how to react.
     const payload: Record<string, Object> = {
       'orientation': candidate,
       'isAutoRotate': autoRotateEnabled,
     };
-    sink.success(payload);
+    try {
+      sink.success(payload);
+    } catch (_) {}
   }
 }
 
@@ -259,22 +332,45 @@ function readCutoutInsetsPx(
 class CutoutStreamHandler implements StreamHandler {
   private sink: EventSink | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
+  private mainWindow: window.Window | null = null;
   private attachedWin: window.Window | null = null;
   private avoidAreaCb: ((data: window.AvoidAreaOptions) => void) | null = null;
   private windowSizeCb: ((_size: window.Size) => void) | null = null;
+  private windowStatusCb: ((_status: window.WindowStatusType) => void) | null = null;
   private lastKey: string = '';
   private attachGen: number = 0;
 
+  setMainWindow(win: window.Window | null): void {
+    if (this.mainWindow === win) {
+      if (win !== null && this.sink !== null && this.attachedWin !== win) {
+        this.attachListeners();
+      }
+      return;
+    }
+    this.mainWindow = win;
+    if (win !== null) {
+      if (this.sink !== null) {
+        this.attachListeners();
+      }
+    } else {
+      this.attachGen++;
+      this.detachListeners();
+    }
+  }
+
   setAbilityContext(ctx: common.UIAbilityContext | null): void {
     if (this.abilityContext === ctx) {
-      if (ctx !== null && this.sink !== null && this.attachedWin === null) {
+      if ((ctx !== null || this.mainWindow !== null) && this.sink !== null && this.attachedWin === null) {
         this.attachListeners();
       }
       return;
     }
     this.detachListeners();
     this.abilityContext = ctx;
-    if (this.sink !== null && ctx !== null) {
+    if (ctx === null) {
+      this.attachGen++;
+    }
+    if (this.sink !== null && (ctx !== null || this.mainWindow !== null)) {
       this.attachListeners();
     }
   }
@@ -282,26 +378,29 @@ class CutoutStreamHandler implements StreamHandler {
   onListen(_args: Object, events: EventSink): void {
     this.sink = events;
     this.lastKey = '';
-    if (this.abilityContext !== null) {
+    if (this.mainWindow !== null || this.abilityContext !== null) {
       this.attachListeners();
     }
   }
 
   onCancel(_args: Object): void {
+    this.attachGen++;
     this.detachListeners();
     this.sink = null;
     this.lastKey = '';
   }
 
   stop(): void {
+    this.attachGen++;
     this.detachListeners();
     this.sink = null;
     this.abilityContext = null;
+    this.mainWindow = null;
     this.lastKey = '';
   }
 
   ensureAttached(): void {
-    if (this.sink !== null && this.abilityContext !== null && this.attachedWin === null) {
+    if (this.sink !== null && (this.mainWindow !== null || this.abilityContext !== null) && this.attachedWin === null) {
       this.attachListeners();
     }
   }
@@ -313,36 +412,64 @@ class CutoutStreamHandler implements StreamHandler {
     const key: string = `${payload['left']}_${payload['top']}_${payload['right']}_${payload['bottom']}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
-    sink.success(payload);
+    try {
+      sink.success(payload);
+    } catch (_) {}
+  }
+
+  private attachToWindow(win: window.Window): void {
+    this.detachListeners();
+    this.attachedWin = win;
+    this.emitFromWindow(win);
+
+    this.avoidAreaCb = (data: window.AvoidAreaOptions): void => {
+      if (data.type === window.AvoidAreaType.TYPE_CUTOUT) {
+        this.emitFromWindow(win, data.area);
+      } else if (
+        data.type === window.AvoidAreaType.TYPE_SYSTEM ||
+        data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR
+      ) {
+        this.emitFromWindow(win);
+      }
+    };
+    this.windowSizeCb = (_size: window.Size): void => {
+      this.emitFromWindow(win);
+    };
+    this.windowStatusCb = (_status: window.WindowStatusType): void => {
+      this.emitFromWindow(win);
+    };
+
+    try {
+      win.on('avoidAreaChange', this.avoidAreaCb);
+    } catch (_) {}
+    try {
+      win.on('windowSizeChange', this.windowSizeCb);
+    } catch (_) {}
+    try {
+      win.on('windowStatusChange', this.windowStatusCb);
+    } catch (_) {}
   }
 
   private attachListeners(): void {
-    const ctx: common.UIAbilityContext | null = this.abilityContext;
-    if (ctx === null || this.sink === null) return;
+    if (this.sink === null) return;
     const gen: number = ++this.attachGen;
+    const preferredWin: window.Window | null = this.mainWindow;
+    if (preferredWin !== null) {
+      this.attachToWindow(preferredWin);
+      return;
+    }
+    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    if (ctx === null) return;
     window.getLastWindow(ctx).then((win: window.Window): void => {
-      if (gen !== this.attachGen || this.sink === null || this.abilityContext !== ctx) return;
-      this.detachListeners();
-      this.attachedWin = win;
-      this.emitFromWindow(win);
-
-      this.avoidAreaCb = (data: window.AvoidAreaOptions): void => {
-        if (data.type === window.AvoidAreaType.TYPE_CUTOUT) {
-          this.emitFromWindow(win, data.area);
-        } else if (data.type === window.AvoidAreaType.TYPE_SYSTEM) {
-          this.emitFromWindow(win);
-        }
-      };
-      this.windowSizeCb = (_size: window.Size): void => {
-        this.emitFromWindow(win);
-      };
-
-      try {
-        win.on('avoidAreaChange', this.avoidAreaCb);
-      } catch (_) {}
-      try {
-        win.on('windowSizeChange', this.windowSizeCb);
-      } catch (_) {}
+      if (
+        gen !== this.attachGen ||
+        this.sink === null ||
+        this.abilityContext !== ctx ||
+        this.mainWindow !== null
+      ) {
+        return;
+      }
+      this.attachToWindow(win);
     }).catch((): void => {});
   }
 
@@ -355,10 +482,14 @@ class CutoutStreamHandler implements StreamHandler {
       if (this.windowSizeCb !== null) {
         try { win.off('windowSizeChange', this.windowSizeCb); } catch (_) {}
       }
+      if (this.windowStatusCb !== null) {
+        try { win.off('windowStatusChange', this.windowStatusCb); } catch (_) {}
+      }
     }
     this.attachedWin = null;
     this.avoidAreaCb = null;
     this.windowSizeCb = null;
+    this.windowStatusCb = null;
   }
 }
 
@@ -409,11 +540,14 @@ class VolumeStreamHandler implements StreamHandler {
   private legacyVolumeCb: ((event: audio.VolumeEvent) => void) | null = null;
   private minVolume: number = 0;
   private maxVolume: number = 15;
+  private listenGen: number = 0;
 
   onListen(_args: Object, events: EventSink): void {
     this.stop();
     this.sink = events;
+    const gen: number = ++this.listenGen;
     readSystemVolumeInfo().then((info: SystemVolumeInfo): void => {
+      if (gen !== this.listenGen || this.sink === null) return;
       this.minVolume = info.min;
       this.maxVolume = info.max;
     }).catch((): void => {});
@@ -436,7 +570,9 @@ class VolumeStreamHandler implements StreamHandler {
         const norm: number = span > 0
           ? Math.max(0, Math.min(1, (volumeLevel - this.minVolume) / span))
           : 0.5;
-        sink.success(norm);
+        try {
+          sink.success(norm);
+        } catch (_) {}
       };
       try {
         this.streamVolumeCb = (event: audio.StreamVolumeEvent): void => {
@@ -463,6 +599,7 @@ class VolumeStreamHandler implements StreamHandler {
   }
 
   stop(): void {
+    this.listenGen++;
     if (this.volumeManager !== null) {
       if (this.streamVolumeCb !== null) {
         try {
@@ -487,22 +624,82 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   private orientationChannel: EventChannel | null = null;
   private cutoutChannel: EventChannel | null = null;
   private volumeChannel: EventChannel | null = null;
-  private orientationHandler: OrientationStreamHandler = new OrientationStreamHandler();
+  private orientationHandler: OrientationStreamHandler = new OrientationStreamHandler((): void => {
+    this.ensureWindowEventListener();
+  });
   private cutoutHandler: CutoutStreamHandler = new CutoutStreamHandler();
   private volumeHandler: VolumeStreamHandler = new VolumeStreamHandler();
   private abilityContext: common.UIAbilityContext | null = null;
+  private mainWindow: window.Window | null = null;
+  private windowEventWin: window.Window | null = null;
+  private windowEventCb: ((event: window.WindowEventType) => void) | null = null;
   private brightness: number = -1;
+  private keepScreenOn: boolean = false;
   private minVolume: number = 0;
   private maxVolume: number = 15;
   private volumeRangeLoaded: boolean = false;
   private desiredVolumeLevel: number = -1;
   private volumeReapplyTimer: number = -1;
+  private volumeWriteGen: number = 0;
+  private brightnessGen: number = 0;
+  private keepScreenOnGen: number = 0;
+  private orientationGen: number = 0;
+  private barsVisibleGen: number = 0;
+  private immersiveStyleGen: number = 0;
+  private colorModeOverride: string = 'system';
+  private supportedHapticEffects: Map<string, boolean> = new Map<string, boolean>();
+  private detached: boolean = false;
+
+  setMainWindow(win: window.Window | null): void {
+    if (this.mainWindow === win) {
+      this.cutoutHandler.setMainWindow(win);
+      if (win !== null && this.windowEventWin !== win) {
+        this.attachWindowEventListener(win);
+      }
+      return;
+    }
+    this.mainWindow = win;
+    this.cutoutHandler.setMainWindow(win);
+    if (win !== null) {
+      this.attachWindowEventListener(win);
+    } else {
+      this.detachWindowEventListener();
+    }
+  }
+
+  isFollowingSystemColorMode(): boolean {
+    return this.colorModeOverride === 'system';
+  }
+
+  applySystemBarForCurrentMode(colorMode?: ConfigurationConstant.ColorMode): void {
+    let isDark: boolean = false;
+    if (this.colorModeOverride === 'dark') {
+      isDark = true;
+    } else if (this.colorModeOverride === 'light') {
+      isDark = false;
+    } else {
+      const effectiveMode: ConfigurationConstant.ColorMode | undefined =
+        colorMode !== undefined ? colorMode : this.abilityContext?.config.colorMode;
+      isDark = effectiveMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    }
+    const contentColor: string = isDark ? '#FFFFFF' : '#000000';
+    const gen: number = ++this.immersiveStyleGen;
+    this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+      if (win !== null && gen === this.immersiveStyleGen) {
+        await win.setWindowSystemBarProperties({
+          statusBarContentColor: contentColor,
+          navigationBarContentColor: contentColor,
+        });
+      }
+    }).catch((): void => {});
+  }
 
   getUniqueClassName(): string {
     return 'BiliDevicePlugin';
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.detached = false;
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/device');
     this.methodChannel.setMethodCallHandler(this);
     this.orientationChannel = new EventChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/orientation');
@@ -514,6 +711,7 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
+    this.detached = true;
     this.methodChannel?.setMethodCallHandler(null);
     this.methodChannel = null;
     this.orientationChannel?.setStreamHandler(null);
@@ -525,134 +723,293 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     this.volumeChannel?.setStreamHandler(null);
     this.volumeChannel = null;
     this.volumeHandler.stop();
+    this.detachWindowEventListener();
+    this.volumeWriteGen++;
     if (this.volumeReapplyTimer !== -1) {
       clearTimeout(this.volumeReapplyTimer);
       this.volumeReapplyTimer = -1;
     }
+    AppStorage.setOrCreate(AV_VOLUME_PANEL_READY_KEY, false);
+  }
+
+  private replySuccess(result: MethodResult, value: Object | null): void {
+    if (this.detached) return;
+    try {
+      result.success(value);
+    } catch (_) {}
+  }
+
+  private replyError(result: MethodResult, code: string, message: string): void {
+    if (this.detached) return;
+    try {
+      result.error(code, message, null);
+    } catch (_) {}
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {
+    this.detachWindowEventListener();
     this.abilityContext = binding.getAbility().context;
+    this.orientationHandler.setForeground(true);
+    const ctx: common.UIAbilityContext = this.abilityContext;
+    if (this.mainWindow !== null) {
+      this.attachWindowEventListener(this.mainWindow);
+      this.cutoutHandler.setMainWindow(this.mainWindow);
+    } else {
+      window.getLastWindow(ctx).then((win: window.Window): void => {
+        if (this.abilityContext === ctx && this.mainWindow === null) {
+          this.mainWindow = win;
+          this.attachWindowEventListener(win);
+          this.cutoutHandler.setMainWindow(win);
+        }
+      }).catch((): void => {});
+    }
     this.orientationHandler.setAbilityContext(this.abilityContext);
     this.cutoutHandler.setAbilityContext(this.abilityContext);
   }
 
   onDetachedFromAbility(): void {
+    const win: window.Window | null = this.mainWindow;
+    if (win !== null) {
+      if (this.brightness >= 0) {
+        win.setWindowBrightness(-1).catch((): void => {});
+      }
+      if (this.keepScreenOn) {
+        win.setWindowKeepScreenOn(false).catch((): void => {});
+      }
+    }
+    this.brightness = -1;
+    this.keepScreenOn = false;
+    this.brightnessGen++;
+    this.keepScreenOnGen++;
+    this.orientationGen++;
+    this.barsVisibleGen++;
+    this.immersiveStyleGen++;
+    this.volumeWriteGen++;
+    if (this.volumeReapplyTimer !== -1) {
+      clearTimeout(this.volumeReapplyTimer);
+      this.volumeReapplyTimer = -1;
+    }
+    AppStorage.setOrCreate(AV_VOLUME_PANEL_READY_KEY, false);
+    this.detachWindowEventListener();
     this.abilityContext = null;
+    this.mainWindow = null;
     this.orientationHandler.setAbilityContext(null);
+    this.cutoutHandler.setMainWindow(null);
     this.cutoutHandler.setAbilityContext(null);
+  }
+
+  private ensureWindowEventListener(): void {
+    if (this.windowEventWin !== null) return;
+    if (this.mainWindow !== null) {
+      this.attachWindowEventListener(this.mainWindow);
+      return;
+    }
+    this.getMainWindow().catch((): void => {});
+  }
+
+  private attachWindowEventListener(win: window.Window): void {
+    this.detachWindowEventListener();
+    const cb = (event: window.WindowEventType): void => {
+      if (event === window.WindowEventType.WINDOW_HIDDEN) {
+        this.orientationHandler.setForeground(false);
+      } else if (
+        event === window.WindowEventType.WINDOW_SHOWN ||
+        event === window.WindowEventType.WINDOW_ACTIVE
+      ) {
+        this.orientationHandler.setForeground(true);
+      }
+    };
+    try {
+      win.on('windowEvent', cb);
+      this.windowEventWin = win;
+      this.windowEventCb = cb;
+    } catch (_) {}
+  }
+
+  private detachWindowEventListener(): void {
+    if (this.windowEventWin !== null && this.windowEventCb !== null) {
+      try {
+        this.windowEventWin.off('windowEvent', this.windowEventCb);
+      } catch (_) {}
+    }
+    this.windowEventWin = null;
+    this.windowEventCb = null;
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
     const method: string = call.method;
     if (method === 'getBrightness') {
-      this.readBrightness().then((v: number): void => result.success(v)).catch((): void => result.success(0.5));
+      this.readBrightness()
+        .then((v: number): void => this.replySuccess(result, v))
+        .catch((): void => this.replySuccess(result, 0.5));
       return;
     }
     if (method === 'setBrightness') {
-      const value: number = typeof call.argument('brightness') === 'number'
-        ? call.argument('brightness') as number
+      const rawBrightness: Object | undefined = call.argument('brightness');
+      const value: number = typeof rawBrightness === 'number' && Number.isFinite(rawBrightness)
+        ? rawBrightness
         : -1;
       const target: number = value < 0 ? -1 : Math.max(0.01, Math.min(1.0, value));
       this.brightness = target;
-      this.withWindow((win: window.Window): void => {
-        win.setWindowBrightness(target).catch((): void => {});
+      const gen: number = ++this.brightnessGen;
+      this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+        if (win !== null && gen === this.brightnessGen) {
+          await win.setWindowBrightness(target);
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.replySuccess(result, null);
       });
-      result.success(null);
       return;
     }
     if (method === 'getVolume') {
-      this.readVolume().then((v: number): void => result.success(v)).catch((): void => result.success(0.5));
+      this.readVolume()
+        .then((v: number): void => this.replySuccess(result, v))
+        .catch((): void => this.replySuccess(result, 0.5));
       return;
     }
     if (method === 'setVolume') {
-      const value: number = typeof call.argument('volume') === 'number'
-        ? Math.max(0, Math.min(1, call.argument('volume') as number))
+      const rawVolume: Object | undefined = call.argument('volume');
+      const value: number = typeof rawVolume === 'number' && Number.isFinite(rawVolume)
+        ? Math.max(0, Math.min(1, rawVolume))
         : 0.5;
-      this.writeVolume(value).then((): void => result.success(null)).catch((): void => result.success(null));
+      this.writeVolume(value)
+        .then((): void => this.replySuccess(result, null))
+        .catch((): void => this.replySuccess(result, null));
+      return;
+    }
+    if (method === 'getOrientation') {
+      result.success(this.orientationHandler.getCurrentOrientation());
       return;
     }
     if (method === 'setOrientation') {
       const mode: string = typeof call.argument('orientation') === 'string'
         ? call.argument('orientation') as string
         : 'auto';
+      // Align with readInitialDisplayOrientation():
+      // LANDSCAPE (90° CW) = landscapeRight, LANDSCAPE_INVERTED (270° CCW) = landscapeLeft.
       const orientation: window.Orientation = mode === 'portrait'
         ? window.Orientation.PORTRAIT
-        : mode === 'landscapeLeft'
+        : mode === 'landscapeRight'
           ? window.Orientation.LANDSCAPE
-          : mode === 'landscapeRight'
+          : mode === 'landscapeLeft'
             ? window.Orientation.LANDSCAPE_INVERTED
             : mode === 'sensorLandscape'
               ? window.Orientation.AUTO_ROTATION_LANDSCAPE
               : window.Orientation.AUTO_ROTATION;
-      this.withWindow((win: window.Window): void => {
-        win.setPreferredOrientation(orientation).catch((): void => {});
+      const gen: number = ++this.orientationGen;
+      this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+        if (win !== null && gen === this.orientationGen) {
+          await win.setPreferredOrientation(orientation);
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.replySuccess(result, null);
       });
-      result.success(null);
       return;
     }
     if (method === 'setSystemBarsVisible') {
       const visible: boolean = call.argument('visible') !== false;
-      this.withWindow((win: window.Window): void => {
-        win.setWindowSystemBarEnable(visible ? ['status', 'navigation'] : []).catch((): void => {});
+      const gen: number = ++this.barsVisibleGen;
+      this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+        if (win !== null && gen === this.barsVisibleGen) {
+          await win.setWindowSystemBarEnable(visible ? ['status', 'navigation'] : []);
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.replySuccess(result, null);
       });
-      result.success(null);
       return;
     }
     if (method === 'setImmersiveStyle') {
       const statusLight: boolean = call.argument('statusLight') === true;
       const navLight: boolean = call.argument('navLight') === true;
-      this.withWindow((win: window.Window): void => {
-        win.setWindowSystemBarProperties({
-          statusBarContentColor: statusLight ? '#FFFFFF' : '#000000',
-          navigationBarContentColor: navLight ? '#FFFFFF' : '#000000',
-        }).catch((): void => {});
+      const gen: number = ++this.immersiveStyleGen;
+      this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+        if (win !== null && gen === this.immersiveStyleGen) {
+          await win.setWindowSystemBarProperties({
+            statusBarContentColor: statusLight ? '#FFFFFF' : '#000000',
+            navigationBarContentColor: navLight ? '#FFFFFF' : '#000000',
+          });
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.replySuccess(result, null);
       });
-      result.success(null);
       return;
     }
     if (method === 'setKeepScreenOn') {
       const on: boolean = call.argument('on') === true;
-      this.withWindow((win: window.Window): void => {
-        win.setWindowKeepScreenOn(on).catch((): void => {});
+      this.keepScreenOn = on;
+      const gen: number = ++this.keepScreenOnGen;
+      this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
+        if (win !== null && gen === this.keepScreenOnGen) {
+          await win.setWindowKeepScreenOn(on);
+        }
+      }).catch((): void => {}).finally((): void => {
+        this.replySuccess(result, null);
       });
+      return;
+    }
+    if (method === 'setColorMode') {
+      const mode: string = typeof call.argument('mode') === 'string'
+        ? call.argument('mode') as string
+        : 'system';
+      const normalizedMode: string = mode === 'dark'
+        ? 'dark'
+        : mode === 'light'
+          ? 'light'
+          : 'system';
+      this.colorModeOverride = normalizedMode;
+      const ctx: common.UIAbilityContext | null = this.abilityContext;
+      if (ctx !== null) {
+        const colorMode: ConfigurationConstant.ColorMode = normalizedMode === 'dark'
+          ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+          : normalizedMode === 'light'
+            ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+            : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+        try {
+          ctx.getApplicationContext().setColorMode(colorMode);
+        } catch (_) {}
+      }
+      this.applySystemBarForCurrentMode(ctx !== null ? ctx.config.colorMode : undefined);
       result.success(null);
       return;
     }
+    if (method === 'moveToBackground') {
+      const ctx: common.UIAbilityContext | null = this.abilityContext;
+      if (ctx === null) {
+        result.success(false);
+        return;
+      }
+      ctx.moveAbilityToBackground().then((): void => {
+        this.replySuccess(result, true);
+      }).catch((): void => {
+        this.replySuccess(result, false);
+      });
+      return;
+    }
     if (method === 'getDeviceStatus') {
-      let netType: string = 'none';
-      try {
-        const netHandle: connection.NetHandle = connection.getDefaultNetSync();
-        if (netHandle.netId > 0) {
-          const caps: connection.NetCapabilities = connection.getNetCapabilitiesSync(netHandle);
-          const types: Array<connection.NetBearType> = caps.bearerTypes;
-          if (types.includes(connection.NetBearType.BEARER_WIFI)) netType = 'wifi';
-          else if (types.includes(connection.NetBearType.BEARER_CELLULAR)) netType = 'mobile';
-          else netType = 'other';
-        }
-      } catch (_) {}
-      const status: Record<string, Object> = {
-        'batteryLevel': batteryInfo.batterySOC,
-        'charging': batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.ENABLE ||
-          batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.FULL,
-        'network': netType,
-      };
-      result.success(status);
+      this.readDeviceStatus().then((status: Record<string, Object>): void => {
+        this.replySuccess(result, status);
+      }).catch((): void => {
+        const fallback: Record<string, Object> = {
+          'batteryLevel': 100,
+          'charging': false,
+          'network': 'none',
+        };
+        this.replySuccess(result, fallback);
+      });
       return;
     }
     if (method === 'getCutoutInsets') {
       this.cutoutHandler.ensureAttached();
-      const ctx: common.UIAbilityContext | null = this.abilityContext;
-      if (ctx === null) {
-        const empty: Record<string, Object> = { 'left': 0, 'top': 0, 'right': 0, 'bottom': 0 };
-        result.success(empty);
-        return;
-      }
-      window.getLastWindow(ctx).then((win: window.Window): void => {
-        result.success(readCutoutInsetsPx(win));
+      this.getMainWindow().then((win: window.Window | null): void => {
+        if (win !== null) {
+          this.replySuccess(result, readCutoutInsetsPx(win));
+        } else {
+          const empty: Record<string, Object> = { 'left': 0, 'top': 0, 'right': 0, 'bottom': 0 };
+          this.replySuccess(result, empty);
+        }
       }).catch((): void => {
         const empty: Record<string, Object> = { 'left': 0, 'top': 0, 'right': 0, 'bottom': 0 };
-        result.success(empty);
+        this.replySuccess(result, empty);
       });
       return;
     }
@@ -667,11 +1024,23 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
     if (method === 'haptic') {
+      const rawDuration: Object | undefined = call.argument('durationMs');
+      const durationMs: number = typeof rawDuration === 'number' && Number.isFinite(rawDuration)
+        ? Math.max(5, Math.min(200, Math.round(rawDuration)))
+        : 12;
+      const effectId: string = durationMs <= 15 ? 'haptic.effect.soft' : 'haptic.effect.sharp';
+      const cachedSupport: boolean | undefined = this.supportedHapticEffects.get(effectId);
       try {
-        vibrator.startVibration(
-          { type: 'time', duration: 12 },
-          { id: 0, usage: 'touch' },
-        ).catch((): void => {});
+        if (cachedSupport !== undefined) {
+          this.triggerVibration(effectId, durationMs, cachedSupport);
+        } else {
+          vibrator.isSupportEffect(effectId).then((supported: boolean): void => {
+            this.supportedHapticEffects.set(effectId, supported);
+            this.triggerVibration(effectId, durationMs, supported);
+          }).catch((): void => {
+            this.triggerVibration(effectId, durationMs, false);
+          });
+        }
       } catch (_) {}
       result.success(null);
       return;
@@ -679,12 +1048,75 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     result.notImplemented();
   }
 
-  private withWindow(action: (win: window.Window) => void): void {
+  private triggerVibration(effectId: string, durationMs: number, usePreset: boolean): void {
+    if (usePreset) {
+      vibrator.startVibration(
+        { type: 'preset', effectId: effectId, count: 1 },
+        { id: 0, usage: 'touch' },
+      ).catch((): void => {});
+    } else {
+      vibrator.startVibration(
+        { type: 'time', duration: durationMs },
+        { id: 0, usage: 'touch' },
+      ).catch((): void => {});
+    }
+  }
+
+  private async readDeviceStatus(): Promise<Record<string, Object>> {
+    let netType: string = 'none';
+    try {
+      const netHandle: connection.NetHandle = await connection.getDefaultNet();
+      if (netHandle.netId > 0) {
+        const caps: connection.NetCapabilities = await connection.getNetCapabilities(netHandle);
+        const types: Array<connection.NetBearType> = caps.bearerTypes;
+        if (types.includes(connection.NetBearType.BEARER_WIFI)) netType = 'wifi';
+        else if (types.includes(connection.NetBearType.BEARER_CELLULAR)) netType = 'mobile';
+        else netType = 'other';
+      }
+    } catch (_) {}
+    let batteryLevel: number = 100;
+    let charging: boolean = false;
+    try {
+      const soc: number = batteryInfo.batterySOC;
+      if (Number.isFinite(soc)) {
+        batteryLevel = soc;
+      }
+      const chargeState: batteryInfo.BatteryChargeState = batteryInfo.chargingStatus;
+      charging = chargeState === batteryInfo.BatteryChargeState.ENABLE ||
+        chargeState === batteryInfo.BatteryChargeState.FULL;
+    } catch (_) {}
+    const status: Record<string, Object> = {
+      'batteryLevel': batteryLevel,
+      'charging': charging,
+      'network': netType,
+    };
+    return status;
+  }
+
+  private async getMainWindow(): Promise<window.Window | null> {
+    if (this.mainWindow !== null) {
+      if (this.windowEventWin !== this.mainWindow) {
+        this.attachWindowEventListener(this.mainWindow);
+      }
+      return this.mainWindow;
+    }
     const ctx: common.UIAbilityContext | null = this.abilityContext;
-    if (ctx === null) return;
-    window.getLastWindow(ctx).then((win: window.Window): void => {
-      action(win);
-    }).catch((): void => {});
+    if (ctx === null) return null;
+    try {
+      const win: window.Window = await window.getLastWindow(ctx);
+      if (this.abilityContext !== ctx) {
+        return null;
+      }
+      if (this.mainWindow === null) {
+        this.mainWindow = win;
+        if (this.windowEventWin !== win) {
+          this.attachWindowEventListener(win);
+        }
+      }
+      return this.mainWindow;
+    } catch (_) {
+      return null;
+    }
   }
 
   private async readBrightness(): Promise<number> {
@@ -694,24 +1126,40 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx !== null) {
       try {
-        const win: window.Window = await window.getLastWindow(ctx);
-        const winBrightness: number = win.getWindowProperties().brightness;
-        if (Number.isFinite(winBrightness) && winBrightness >= 0 && winBrightness <= 1) {
-          return winBrightness;
+        const win: window.Window | null = await this.getMainWindow();
+        if (win !== null) {
+          const winBrightness: number = win.getWindowProperties().brightness;
+          if (Number.isFinite(winBrightness) && winBrightness >= 0 && winBrightness <= 1) {
+            return winBrightness;
+          }
         }
       } catch (_) {}
       try {
-        const raw: string = settings.getValueSync(
+        const raw: string = await settings.getValue(
           ctx,
           settings.display.SCREEN_BRIGHTNESS_STATUS,
-          '128',
           settings.domainName.DEVICE_SHARED,
         );
-        const parsed: number = Number(raw);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          return Math.max(0.01, Math.min(1.0, parsed / 255));
+        if (typeof raw === 'string' && raw.length > 0) {
+          const parsed: number = Number(raw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return Math.max(0.01, Math.min(1.0, parsed / 255));
+          }
         }
-      } catch (_) {}
+      } catch (_) {
+        try {
+          const raw: string = settings.getValueSync(
+            ctx,
+            settings.display.SCREEN_BRIGHTNESS_STATUS,
+            '128',
+            settings.domainName.DEVICE_SHARED,
+          );
+          const parsed: number = Number(raw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return Math.max(0.01, Math.min(1.0, parsed / 255));
+          }
+        } catch (_) {}
+      }
     }
     return 0.5;
   }
@@ -726,6 +1174,7 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   }
 
   private async writeVolume(volume: number): Promise<void> {
+    const gen: number = ++this.volumeWriteGen;
     let curLevel: number = -1;
     const syncInfo: SystemVolumeInfo | null = readSystemVolumeSync();
     if (syncInfo !== null) {
@@ -735,11 +1184,13 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       curLevel = syncInfo.current;
     } else if (!this.volumeRangeLoaded) {
       const info: SystemVolumeInfo = await readSystemVolumeInfo();
+      if (gen !== this.volumeWriteGen) return;
       this.minVolume = info.min;
       this.maxVolume = info.max;
       this.volumeRangeLoaded = true;
       curLevel = info.current;
     }
+    if (gen !== this.volumeWriteGen) return;
     const clamped: number = Math.max(0, Math.min(1, volume));
     const span: number = this.maxVolume - this.minVolume;
     const targetLevel: number = Math.max(
@@ -761,16 +1212,28 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
       return;
     }
+    if (syncInfo === null && curLevel < 0) {
+      const info: SystemVolumeInfo = await readSystemVolumeInfo();
+      if (gen !== this.volumeWriteGen) return;
+      this.minVolume = info.min;
+      this.maxVolume = info.max;
+      this.volumeRangeLoaded = true;
+      curLevel = info.current;
+      if (AppStorage.get<number>(AV_VOLUME_PANEL_LEVEL_KEY) !== targetLevel) {
+        AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
+        return;
+      }
+    }
     // If physical volume keys moved system volume while the panel prop still holds
     // targetLevel, bounce through the current real volume so ArkUI re-emits the change.
     if (curLevel >= this.minVolume && curLevel <= this.maxVolume && curLevel !== targetLevel) {
       AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, curLevel);
       this.volumeReapplyTimer = setTimeout((): void => {
         this.volumeReapplyTimer = -1;
-        if (this.desiredVolumeLevel === targetLevel) {
+        if (gen === this.volumeWriteGen && this.desiredVolumeLevel === targetLevel) {
           AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, targetLevel);
         }
-      }, 0);
+      }, 32);
     }
   }
 }

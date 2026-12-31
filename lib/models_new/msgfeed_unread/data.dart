@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class MsgFeedUnreadData {
   int at;
   int like;
@@ -13,9 +15,9 @@ class MsgFeedUnreadData {
 
   factory MsgFeedUnreadData.fromJson(Map<String, dynamic> json) =>
       MsgFeedUnreadData(
-        at: json['at'] ?? 0,
-        like: json['like'] ?? 0,
-        reply: json['reply'] ?? 0,
-        sysMsg: json['sys_msg'] ?? 0,
+        at: safeToInt(json['at']) ?? 0,
+        like: safeToInt(json['like']) ?? 0,
+        reply: safeToInt(json['reply']) ?? 0,
+        sysMsg: safeToInt(json['sys_msg']) ?? 0,
       );
 }

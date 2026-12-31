@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlay, DeviceOrientation;
 
@@ -26,7 +27,7 @@ List<DeviceOrientation>? _lastOrientation;
 Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
   if (DeviceUtils.isChromeOS) return null;
 
-  if (_lastOrientation == orientations) {
+  if (!PlatformUtils.isOhos && _lastOrientation == orientations) {
     return null;
   }
   _lastOrientation = orientations;
@@ -57,8 +58,8 @@ Future<void>? fullMode() {
 
 bool _showSystemBar = true;
 bool get showSystemBar_ => _showSystemBar;
-Future<void>? hideSystemBar() {
-  if (!_showSystemBar) {
+Future<void>? hideSystemBar({bool force = false}) {
+  if (!force && !PlatformUtils.isOhos && !_showSystemBar) {
     return null;
   }
   _showSystemBar = false;
@@ -66,8 +67,8 @@ Future<void>? hideSystemBar() {
 }
 
 //退出全屏显示
-Future<void>? showSystemBar() {
-  if (_showSystemBar) {
+Future<void>? showSystemBar({bool force = false}) {
+  if (!force && !PlatformUtils.isOhos && _showSystemBar) {
     return null;
   }
   _showSystemBar = true;

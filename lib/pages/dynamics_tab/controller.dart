@@ -31,6 +31,7 @@ class DynamicsTabController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     if (dynamicsType == .all) {
       mainController.setDynCount();
     }
@@ -55,10 +56,12 @@ class DynamicsTabController
 
   Future<void> onRemove(int index, dynamic dynamicId) async {
     final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      if (loadingState.value.dataOrNull case final data?) {
+        data.removeWhere((e) => e.idStr == dynamicId.toString());
+        loadingState.refresh();
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();
@@ -68,14 +71,17 @@ class DynamicsTabController
   @override
   Future<void> onReload() {
     scrollController.jumpToTop();
+    offset = null;
     return super.onReload();
   }
 
   void onBlock(int index) {
     if (dynamicsType != .up) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      if (loadingState.value.dataOrNull case final data?
+          when index >= 0 && index < data.length) {
+        data.removeAt(index);
+        loadingState.refresh();
+      }
     }
   }
 

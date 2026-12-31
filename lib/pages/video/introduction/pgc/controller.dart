@@ -89,8 +89,10 @@ class PgcIntroController extends CommonIntroController {
 
     super.onInit();
 
-    seasonIndex =
-        pgcItem.seasons?.indexWhere((e) => e.seasonId == seasonId) ?? 0;
+    seasonIndex = math.max(
+      0,
+      pgcItem.seasons?.indexWhere((e) => e.seasonId == seasonId) ?? 0,
+    );
     _updateEpisodeIndex(cid.value);
 
     _onGetPgcInfo();
@@ -108,7 +110,9 @@ class PgcIntroController extends CommonIntroController {
 
   // 获取点赞/投币/收藏状态
   Future<void> queryPgcLikeCoinFav() async {
-    final result = await VideoHttp.pgcLikeCoinFav(epId: epId);
+    final reqEpId = epId;
+    final result = await VideoHttp.pgcLikeCoinFav(epId: reqEpId);
+    if (isClosed || reqEpId != epId) return;
     if (result case Success(:final response)) {
       final hasLike = response.like == 1;
       final hasFav = response.favorite == 1;
@@ -120,10 +124,8 @@ class PgcIntroController extends CommonIntroController {
         stat?.favorite = math.max(1, stat.favorite);
       }
       this.hasLike.value = hasLike;
-      coinNum.value = response.coinNumber!;
+      coinNum.value = response.coinNumber ?? 0;
       this.hasFav.value = hasFav;
-    } else {
-      result.toast();
     }
   }
 
@@ -134,8 +136,11 @@ class PgcIntroController extends CommonIntroController {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    final reqEpId = epId;
+    final reqSeasonId = seasonId;
     final newVal = !hasLike.value;
     final result = await VideoHttp.likeVideo(bvid: bvid, type: newVal);
+    if (isClosed || reqEpId != epId || reqSeasonId != seasonId) return;
     if (result case Success(:final response)) {
       SmartDialog.showToast(newVal ? response : '取消赞');
       pgcItem.stat?.like += newVal ? 1 : -1;
@@ -172,10 +177,11 @@ class PgcIntroController extends CommonIntroController {
             DialogOption(
               child: const Text('分享视频', style: TextStyle(fontSize: 14)),
               onPressed: () {
-                final item = findEpisode(cid.value);
+                final item = findEpisodeOrNull(cid.value);
                 Get.back();
+                final epTitle = item?.showTitle ?? '';
                 ShareUtils.shareText(
-                  '${pgcItem.title} ${item.showTitle}'
+                  '${pgcItem.title ?? ''}${epTitle.isNotEmpty ? ' $epTitle' : ''}'
                   ' - $urlWithTime',
                 );
               },
@@ -185,7 +191,8 @@ class PgcIntroController extends CommonIntroController {
               child: const Text('分享至动态', style: TextStyle(fontSize: 14)),
               onPressed: () {
                 Get.back();
-                final item = findEpisode(cid.value);
+                final item = findEpisodeOrNull(cid.value);
+                final epTitle = item?.showTitle ?? '';
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
@@ -210,7 +217,9 @@ class PgcIntroController extends CommonIntroController {
                       _ => -1,
                     },
                     pic: pgcItem.cover,
-                    title: '${pgcItem.title}\n${item.showTitle}',
+                    title: epTitle.isNotEmpty
+                        ? '${pgcItem.title ?? ''}\n$epTitle'
+                        : (pgcItem.title ?? ''),
                     uname: '',
                     replyInfo: (
                       oid: videoDetailCtr.aid,
@@ -229,19 +238,20 @@ class PgcIntroController extends CommonIntroController {
               onPressed: () {
                 Get.back();
                 try {
-                  final item = findEpisode(cid.value);
+                  final item = findEpisodeOrNull(cid.value);
+                  final epTitle = item?.showTitle ?? item?.longTitle ?? '';
                   final title =
-                      item.shareCopy ??
-                      '${pgcItem.title} ${item.showTitle ?? item.longTitle}';
+                      item?.shareCopy ??
+                      '${pgcItem.title ?? ''}${epTitle.isNotEmpty ? ' $epTitle' : ''}';
                   PageUtils.pmShare(
                     context,
                     content: {
                       "id": epId.toString(),
                       "title": title,
-                      "url": item.shareUrl,
+                      "url": item?.shareUrl ?? videoUrl,
                       "headline": title,
                       "source": 16,
-                      "thumb": item.cover,
+                      "thumb": item?.cover ?? pgcItem.cover,
                       "source_desc": BiliUtils.pgcType2Label(pgcItem.type),
                     },
                   );
@@ -266,23 +276,29 @@ class PgcIntroController extends CommonIntroController {
     }
   }
 
+  int _episodeChangeSeq = 0;
+
   // 修改分P或番剧分集
   @override
   Future<bool> onChangeEpisode(
     BaseEpisodeItem episode, {
     PgcEpisodeType? episodeType,
   }) async {
+    final reqSeq = ++_episodeChangeSeq;
     try {
-      if (episodeType != null) {
-        this.episodeType = episodeType;
+      final int? epId = episode.epId ?? episode.id;
+      if (epId == null) {
+        return false;
       }
-      final int epId = episode.epId ?? episode.id!;
       final String bvid = episode.bvid ?? this.bvid;
       final int aid = episode.aid ?? IdUtils.bv2av(bvid);
       final int? cid =
           episode.cid ?? await SearchHttp.ab2c(aid: aid, bvid: bvid);
-      if (cid == null) {
+      if (isClosed || reqSeq != _episodeChangeSeq || cid == null) {
         return false;
+      }
+      if (episodeType != null) {
+        this.episodeType = episodeType;
       }
       final String? cover = episode.cover;
 
@@ -319,17 +335,23 @@ class PgcIntroController extends CommonIntroController {
 
       hasLater.value = videoDetailCtr.sourceType == SourceType.watchLater;
       queryOnlineTotal();
-      queryVideoIntro(episode as EpisodeItem);
+      if (episode is EpisodeItem) {
+        queryVideoIntro(episode);
+      } else {
+        queryVideoIntro();
+      }
       return true;
     } catch (e) {
-      if (kDebugMode) rethrow;
+      if (kDebugMode) debugPrint('pgc onChangeEpisode: $e');
       return false;
     }
   }
 
   // 追番
   Future<void> pgcAdd() async {
+    final reqSeasonId = seasonId;
     final result = await VideoHttp.pgcAdd(seasonId: pgcItem.seasonId);
+    if (isClosed || reqSeasonId != seasonId) return;
     if (result case Success(:final response)) {
       isFollowed.value = true;
       followStatus.value = 2;
@@ -341,7 +363,9 @@ class PgcIntroController extends CommonIntroController {
 
   // 取消追番
   Future<void> pgcDel() async {
+    final reqSeasonId = seasonId;
     final result = await VideoHttp.pgcDel(seasonId: pgcItem.seasonId);
+    if (isClosed || reqSeasonId != seasonId) return;
     if (result case Success(:final response)) {
       isFollowed.value = false;
       SmartDialog.showToast(response);
@@ -351,10 +375,12 @@ class PgcIntroController extends CommonIntroController {
   }
 
   Future<void> pgcUpdate(int status) async {
+    final reqSeasonId = seasonId;
     final result = await VideoHttp.pgcUpdate(
       seasonId: pgcItem.seasonId.toString(),
       status: status,
     );
+    if (isClosed || reqSeasonId != seasonId) return;
     if (result case Success(:final response)) {
       followStatus.value = status;
       SmartDialog.showToast(response);
@@ -366,6 +392,7 @@ class PgcIntroController extends CommonIntroController {
   @override
   bool prevPlay() {
     final episodes = this.episodes;
+    if (episodes.isEmpty) return false;
     int currentIndex = episodes.indexWhere(
       (e) => e.cid == videoDetailCtr.cid.value,
     );
@@ -387,6 +414,7 @@ class PgcIntroController extends CommonIntroController {
   bool nextPlay() {
     try {
       final episodes = this.episodes;
+      if (episodes.isEmpty) return false;
 
       PlayRepeat playRepeat = videoDetailCtr.plPlayerController.playRepeat;
 
@@ -422,8 +450,18 @@ class PgcIntroController extends CommonIntroController {
       SmartDialog.showToast('已三连');
       return;
     }
-    final result = await VideoHttp.pgcTriple(epId: epId, seasonId: seasonId);
+    final reqEpId = epId;
+    final reqSeasonId = seasonId;
+    final hadCoin = hasCoin;
+    final result = await VideoHttp.pgcTriple(
+      epId: reqEpId,
+      seasonId: reqSeasonId,
+    );
     if (result case Success(:final response)) {
+      if (response.coin == 1 && !hadCoin) {
+        GlobalData().afterCoin(2);
+      }
+      if (isClosed || reqEpId != epId || reqSeasonId != seasonId) return;
       late final stat = pgcItem.stat;
       if (response.like == 1 && !hasLike.value) {
         stat?.like++;
@@ -432,7 +470,6 @@ class PgcIntroController extends CommonIntroController {
       if (response.coin == 1 && !hasCoin) {
         stat?.coin += 2;
         coinNum.value = 2;
-        GlobalData().afterCoin(2);
       }
       if (response.favorite == 1 && !hasFav.value) {
         stat?.favorite++;
@@ -443,7 +480,7 @@ class PgcIntroController extends CommonIntroController {
       } else {
         SmartDialog.showToast('三连成功');
       }
-    } else {
+    } else if (!isClosed && reqEpId == epId && reqSeasonId == seasonId) {
       result.toast();
     }
   }
@@ -474,27 +511,48 @@ class PgcIntroController extends CommonIntroController {
     //   }
     // });
 
-    final res = await PgcHttp.seasonStatus(seasonId);
+    final reqSeasonId = seasonId;
+    final res = await PgcHttp.seasonStatus(reqSeasonId);
+    if (isClosed || reqSeasonId != seasonId) return;
     if (res case Success(:final response)) {
       isFollowed.value = response['follow'] == 1;
-      followStatus.value = response['follow_status'];
+      followStatus.value = (response['follow_status'] as num?)?.toInt() ?? -1;
     }
   }
 
   List<EpisodeItem> get episodes {
     if (episodeType == .section) {
-      return pgcItem.sections![sectionIndex].episodes!;
+      final sections = pgcItem.sections;
+      if (sections != null &&
+          sectionIndex >= 0 &&
+          sectionIndex < sections.length) {
+        return sections[sectionIndex].episodes ?? const [];
+      }
+      return const [];
     }
-    return pgcItem.episodes!;
+    return pgcItem.episodes ?? const [];
+  }
+
+  EpisodeItem? findEpisodeOrNull(int cid) {
+    final list = episodes;
+    for (final e in list) {
+      if (e.cid == cid) return e;
+    }
+    return list.firstOrNull;
   }
 
   EpisodeItem findEpisode(int cid) {
-    return episodes.firstWhere((e) => e.cid == cid);
+    final episode = findEpisodeOrNull(cid);
+    if (episode == null) {
+      throw StateError('No episode found for cid $cid');
+    }
+    return episode;
   }
 
   @override
   void queryVideoIntro([EpisodeItem? episode]) {
-    episode ??= findEpisode(cid.value);
+    episode ??= findEpisodeOrNull(cid.value);
+    if (episode == null) return;
     videoDetail
       ..value.title = episode.showTitle
       ..refresh();
@@ -507,9 +565,11 @@ class PgcIntroController extends CommonIntroController {
   }
 
   Future<void> onFavPugv(bool isFav) async {
+    final reqSeasonId = seasonId;
     final res = isFav
-        ? await FavHttp.delFavPugv(seasonId)
-        : await FavHttp.addFavPugv(seasonId);
+        ? await FavHttp.delFavPugv(reqSeasonId)
+        : await FavHttp.addFavPugv(reqSeasonId);
+    if (isClosed || reqSeasonId != seasonId) return;
     if (res.isSuccess) {
       this.isFav.toggle();
       SmartDialog.showToast('${isFav ? '取消' : ''}收藏成功');
@@ -526,7 +586,8 @@ class PgcIntroController extends CommonIntroController {
     _changingSeason = true;
     SmartDialog.showLoading();
     try {
-      final res = await SearchHttp.pgcInfo(seasonId: seasonId, epId: epId);
+      final res = await SearchHttp.pgcInfo(seasonId: seasonId);
+      if (isClosed) return false;
       if (res case Success(:final response)) {
         final (EpisodeItem? episode, int? sectionIndex) = response
             .findEpisode();
@@ -549,7 +610,7 @@ class PgcIntroController extends CommonIntroController {
       }
     } catch (_) {
     } finally {
-      SmartDialog.dismiss();
+      SmartDialog.dismiss(status: SmartStatus.loading);
       _changingSeason = false;
     }
     return false;

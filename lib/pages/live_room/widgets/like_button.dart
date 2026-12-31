@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/triple_widget.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:get/get_rx/src/rx_types/rx_types.dart';
 import 'package:get/get_state_manager/src/rx_flutter/rx_obx_widget.dart';
 import 'package:material_ui/material_ui.dart';
 
-const kLiveBtnSize = 34.0;
+const kLiveBtnSize = 40.0;
 const kLiveBtnIconSize = 22.0;
 const _kLikeRingStrokeWidth = 1.6;
 const kLiveIconColor = Color(0xFFEEEEEE);
@@ -68,12 +68,13 @@ class LiveLikeButtonState extends State<LiveLikeButton>
 
   void _onLongPress() {
     if (!mounted) return;
-    HapticFeedback.lightImpact();
+    feedBack();
     animController.forward().whenComplete(_onLongPressLike);
   }
 
   void _onLongPressLike() {
-    if (!mounted) return;
+    if (!mounted || animController.status != AnimationStatus.completed) return;
+    feedBackMedium();
     animController.reset();
     _liveController.onLike(_longPressLikeCount);
   }
@@ -88,32 +89,48 @@ class LiveLikeButtonState extends State<LiveLikeButton>
 
   void _onTapEnd([TapUpDetails? details]) {
     if (_longPressTimer == null) {
-      _onClick();
-    } else if (animController.status == .forward) {
-      animController.reverse();
-    } else if (_longPressTimer != null && _longPressTimer!.tick == 0) {
+      if (details != null) {
+        _onClick();
+      } else if (_likeClickTime.rawValue > 0) {
+        _clickTimer ??= Timer(_likeBatchDelay, _onClickLike);
+      }
+    } else if (_animController?.status == .forward) {
+      _animController!.reverse();
+      _stopLongPressTimer();
+    } else if (_longPressTimer!.tick == 0) {
       _stopLongPressTimer();
       if (details != null) {
         _onClick();
       }
+    } else {
+      _stopLongPressTimer();
     }
   }
 
   void _onClick() {
+    feedBackSelection();
     _likeClickTime.value++;
     _clickTimer ??= Timer(_likeBatchDelay, _onClickLike);
   }
 
   void _onClickLike() {
+    _stopClickTimer();
     if (!mounted) return;
-    _liveController.onLike(_likeClickTime.rawValue);
-    _likeClickTime.value = 0;
+    final count = _likeClickTime.rawValue;
+    if (count > 0) {
+      _liveController.onLike(count);
+      _likeClickTime.value = 0;
+    }
   }
 
   @override
   void dispose() {
     _stopClickTimer();
     _stopLongPressTimer();
+    final pendingLikes = _likeClickTime.rawValue;
+    if (pendingLikes > 0) {
+      _liveController.onLike(pendingLikes);
+    }
     _animController?.dispose();
     super.dispose();
   }
@@ -121,24 +138,28 @@ class LiveLikeButtonState extends State<LiveLikeButton>
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    final child = Material(
-      type: .transparency,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        overlayColor: _overlayColor(colorScheme),
-        onTap: _isLogin ? null : _liveController.toastNotLogin,
-        onTapDown: _isLogin ? _onTapDown : null,
-        onTapUp: _isLogin ? _onTapEnd : null,
-        onTapCancel: _isLogin ? _onTapEnd : null,
-        child: TripleWidget(
-          size: kLiveBtnSize,
-          animation: animation,
-          color: colorScheme.primary,
-          strokeWidth: _kLikeRingStrokeWidth,
-          child: const Icon(
-            size: kLiveBtnIconSize,
-            color: kLiveIconColor,
-            Icons.thumb_up_off_alt,
+    final child = Semantics(
+      label: '点赞',
+      button: true,
+      child: Material(
+        type: .transparency,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          overlayColor: _overlayColor(colorScheme),
+          onTap: _isLogin ? null : _liveController.toastNotLogin,
+          onTapDown: _isLogin ? _onTapDown : null,
+          onTapUp: _isLogin ? _onTapEnd : null,
+          onTapCancel: _isLogin ? _onTapEnd : null,
+          child: TripleWidget(
+            size: kLiveBtnSize,
+            animation: animation,
+            color: colorScheme.primary,
+            strokeWidth: _kLikeRingStrokeWidth,
+            child: const Icon(
+              size: kLiveBtnIconSize,
+              color: kLiveIconColor,
+              Icons.thumb_up_off_alt,
+            ),
           ),
         ),
       ),

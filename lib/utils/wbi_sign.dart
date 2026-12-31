@@ -11,6 +11,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart' show Options;
 import 'package:hive_ce/hive.dart';
 
 abstract final class WbiSign {
@@ -76,7 +77,10 @@ abstract final class WbiSign {
 
   static Future<String> _getWbiKeys() async {
     try {
-      final resp = await Request().get(Api.userInfo);
+      final resp = await Request().get(
+        Api.userInfo,
+        options: Options(extra: const {'silent': true}),
+      );
       final wbiUrls = resp.data['data']['wbi_img'];
 
       final mixinKey = getMixinKey(
@@ -107,12 +111,10 @@ abstract final class WbiSign {
       final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);
       if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;
     }
-    // Do not cache failures: clear _future on an empty result so the
-    // next call retries instead of signing with an empty key all day.
-    return _future ??= _getWbiKeys().then((key) {
-      if (key.isEmpty) _future = null;
-      return key;
-    });
+    // Deduplicate concurrent fetches, then clear _future on both success and
+    // failure so subsequent calls check the date cache (across midnight
+    // rollover) or retry after failure.
+    return _future ??= _getWbiKeys().whenComplete(() => _future = null);
   }
 
   static Future<Map<String, Object>> makSign(

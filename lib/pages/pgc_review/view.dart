@@ -110,6 +110,7 @@ class _PgcReviewPageState extends State<PgcReviewPage>
         minRight: kFloatingActionButtonMargin,
         minBottom: kFloatingActionButtonMargin,
         child: FloatingActionButton(
+          tooltip: '写点评',
           onPressed: () => showDialog(
             context: context,
             builder: (context) => SimpleDialog(

@@ -30,6 +30,8 @@ class SponsorBlockPage extends StatefulWidget {
 }
 
 class _SponsorBlockPageState extends State<SponsorBlockPage> {
+  static final _userIdReg = RegExp(r'[a-zA-Z\d]+');
+
   final _textController = TextEditingController();
   double _blockLimit = Pref.blockLimit;
   final _blockSettings = Pref.blockSettings;
@@ -40,6 +42,8 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   bool _blockTrack = Pref.blockTrack;
   final _serverStatus = Rxn<bool>();
   final _userInfo = LoadingState<UserInfo>.loading().obs;
+  int _statusSeq = 0;
+  int _userInfoSeq = 0;
 
   Box setting = GStorage.setting;
 
@@ -57,16 +61,22 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   }
 
   Future<void> _checkServerStatus() async {
+    final seq = ++_statusSeq;
     _serverStatus.value = null;
-    _serverStatus.value = (await SponsorBlock.ready()).isSuccess;
+    final res = await SponsorBlock.ready();
+    if (!mounted || seq != _statusSeq) return;
+    _serverStatus.value = res.isSuccess;
   }
 
   Future<void> _getUserInfo() async {
-    _userInfo.value = await SponsorBlock.userInfo(const [
+    final seq = ++_userInfoSeq;
+    final res = await SponsorBlock.userInfo(const [
       'viewCount',
       'minutesSaved',
       'segmentCount',
     ], userId: _userId);
+    if (!mounted || seq != _userInfoSeq) return;
+    _userInfo.value = res;
   }
 
   Widget _blockLimitItem(
@@ -104,7 +114,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                       _blockLimit = double.parse(_textController.text);
                       Get.back();
                       setting.put(SettingBoxKey.blockLimit, _blockLimit);
-                      (context as Element).markNeedsBuild();
+                      if (context.mounted) (context as Element).markNeedsBuild();
                     } catch (e) {
                       SmartDialog.showToast(e.toString());
                     }
@@ -160,7 +170,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                   autofocus: true,
                   controller: _textController,
                   inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\d]+')),
+                    FilteringTextInputFormatter.allow(_userIdReg),
                   ],
                   decoration: const InputDecoration(errorMaxLines: 2),
                   validator: (value) {
@@ -178,7 +188,9 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                         List.generate(16, (_) => Utils.random.nextInt(256)),
                       ).toString();
                       setting.put(SettingBoxKey.blockUserID, _userId);
-                      (context as Element).markNeedsBuild();
+                      _userInfo.value = LoadingState.loading();
+                      _getUserInfo();
+                      if (context.mounted) (context as Element).markNeedsBuild();
                     },
                     child: const Text('随机'),
                   ),
@@ -197,7 +209,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                         Get.back();
                         _userId = _textController.text;
                         setting.put(SettingBoxKey.blockUserID, _userId);
-                        (context as Element).markNeedsBuild();
+                        _userInfo.value = LoadingState.loading();
+                        _getUserInfo();
+                        if (context.mounted) {
+                          (context as Element).markNeedsBuild();
+                        }
                       }
                     },
                     child: const Text('确定'),
@@ -216,7 +232,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
       void update() {
         _blockToast = !_blockToast;
         setting.put(SettingBoxKey.blockToast, _blockToast);
-        (context as Element).markNeedsBuild();
+        if (context.mounted) (context as Element).markNeedsBuild();
       }
 
       return ListTile(
@@ -246,7 +262,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
       void update() {
         _blockTrack = !_blockTrack;
         setting.put(SettingBoxKey.blockTrack, _blockTrack);
-        (context as Element).markNeedsBuild();
+        if (context.mounted) (context as Element).markNeedsBuild();
       }
 
       return ListTile(
@@ -331,7 +347,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                     setting.delete(SettingBoxKey.blockServer);
                     _checkServerStatus();
                     _getUserInfo();
-                    (context as Element).markNeedsBuild();
+                    if (context.mounted) (context as Element).markNeedsBuild();
                   },
                   child: const Text('重置'),
                 ),
@@ -345,11 +361,18 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 TextButton(
                   onPressed: () {
                     Get.back();
-                    _blockServer = _textController.text;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
+                    final trimmed = _textController.text.trim();
+                    _blockServer = trimmed.isEmpty
+                        ? SponsorBlockApi.server
+                        : trimmed;
+                    if (trimmed.isEmpty) {
+                      setting.delete(SettingBoxKey.blockServer);
+                    } else {
+                      setting.put(SettingBoxKey.blockServer, _blockServer);
+                    }
                     _checkServerStatus();
                     _getUserInfo();
-                    (context as Element).markNeedsBuild();
+                    if (context.mounted) (context as Element).markNeedsBuild();
                   },
                   child: const Text('确定'),
                 ),
@@ -440,10 +463,16 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
             setting.put(
               SettingBoxKey.blockColor,
               _blockColor
-                  .map((item) => item.toARGB32().toRadixString(16).substring(2))
+                  .map(
+                    (item) => item
+                        .toARGB32()
+                        .toRadixString(16)
+                        .padLeft(8, '0')
+                        .substring(2),
+                  )
                   .toList(),
             );
-            (context as Element).markNeedsBuild();
+            if (context.mounted) (context as Element).markNeedsBuild();
           },
         ),
       ),
@@ -461,23 +490,29 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
       color: theme.colorScheme.outline,
     );
 
+    final isPureBlack = theme.colorScheme.surface == Colors.black;
+    final dividerColor = isPureBlack
+        ? theme.colorScheme.outlineVariant.withValues(alpha: 0.14)
+        : theme.colorScheme.outline.withValues(alpha: 0.1);
+
     final divider = Divider(
       height: 1,
-      color: theme.colorScheme.outline.withValues(alpha: 0.1),
+      color: dividerColor,
     );
 
     final sliverDivider = SliverToBoxAdapter(child: divider);
 
     final dividerL = SliverToBoxAdapter(
       child: Divider(
-        thickness: 16,
-        color: theme.colorScheme.outline.withValues(alpha: 0.1),
+        thickness: isPureBlack ? 8 : 16,
+        color: dividerColor,
       ),
     );
 
     return SimpleScaffold(
       appBar: AppBar(title: const Text('空降助手')),
       body: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           dividerL,
           SliverToBoxAdapter(child: _serverStatusItem(theme, titleStyle)),
@@ -533,28 +568,31 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           title: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text.rich(
-                TextSpan(
-                  children: [
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: Container(
-                        height: 10,
-                        width: 10,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color,
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Container(
+                          height: 10,
+                          width: 10,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: color,
+                          ),
                         ),
+                        style: const TextStyle(fontSize: 14, height: 1),
                       ),
-                      style: const TextStyle(fontSize: 14, height: 1),
-                    ),
-                    TextSpan(
-                      text: ' ${item.first.title}',
-                      style: const TextStyle(fontSize: 14, height: 1),
-                    ),
-                  ],
+                      TextSpan(
+                        text: ' ${item.first.title}',
+                        style: const TextStyle(fontSize: 14, height: 1),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Builder(
                 builder: (btnContext) {
                   return PopupMenuButton<SkipType>(
@@ -567,9 +605,13 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                         _blockSettings.map((e) => e.second.index).toList(),
                       );
                       if (updateItem) {
-                        (context as Element).markNeedsBuild();
+                        if (context.mounted) {
+                          (context as Element).markNeedsBuild();
+                        }
                       } else {
-                        (btnContext as Element).markNeedsBuild();
+                        if (btnContext.mounted) {
+                          (btnContext as Element).markNeedsBuild();
+                        }
                       }
                     },
                     itemBuilder: (context) => SkipType.values

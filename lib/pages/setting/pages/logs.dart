@@ -22,6 +22,27 @@ import 'package:material_ui/material_ui.dart';
 
 const _snackBarDisplayDuration = Duration(seconds: 1);
 
+List<_ExpandedItem<Report>> _parseLogLines(List<String> lines) {
+  return lines.reversed.map((i) {
+    try {
+      final log = Report.fromJson(jsonDecode(i));
+      return _ExpandedItem(log);
+    } catch (e, s) {
+      return _ExpandedItem(
+        Report(
+          'Parse log failed: $e\n\n\n$i',
+          s,
+          DateTime.now(),
+          const {},
+          const {},
+          const {},
+          null,
+        ),
+      );
+    }
+  }).toList();
+}
+
 class LogsPage extends StatefulWidget {
   const LogsPage({super.key});
 
@@ -52,27 +73,17 @@ class _LogsPageState extends State<LogsPage> {
   }
 
   Future<void> getLog() async {
-    final logsPath = await LoggerUtils.getLogsPath();
-    logsContent = (await logsPath.readAsLines()).reversed.map((i) {
-      try {
-        final log = Report.fromJson(jsonDecode(i));
-        return _ExpandedItem(log);
-      } catch (e, s) {
-        return _ExpandedItem(
-          Report(
-            'Parse log failed: $e\n\n\n$i',
-            s,
-            DateTime.now(),
-            const {},
-            const {},
-            const {},
-            null,
-          ),
-        );
-      }
-    }).toList();
-    if (mounted) {
+    try {
+      final logsPath = await LoggerUtils.getLogsPath();
+      if (!mounted) return;
+      final lines = await logsPath.readAsLines();
+      if (!mounted) return;
+      final parsed = await compute(_parseLogLines, lines);
+      if (!mounted) return;
+      logsContent = parsed;
       setState(() {});
+    } catch (e) {
+      if (kDebugMode) debugPrint('getLog failed: $e');
     }
   }
 
@@ -119,6 +130,10 @@ class _LogsPageState extends State<LogsPage> {
                   onTap: () => Timer.periodic(
                     const Duration(milliseconds: 3500),
                     (timer) {
+                      if (!mounted) {
+                        timer.cancel();
+                        return;
+                      }
                       Utils.reportError('Manual', StackTrace.current);
                       if (timer.tick > 3) {
                         timer.cancel();
@@ -164,6 +179,7 @@ class _LogsPageState extends State<LogsPage> {
               minLeft: 12,
               minRight: 12,
               child: CustomScrollView(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 slivers: [
                   if (_deviceInfo != null)
                     SliverToBoxAdapter(
@@ -174,6 +190,7 @@ class _LogsPageState extends State<LogsPage> {
                     ),
                   SliverList.separated(
                     itemCount: logsContent.length,
+                    addAutomaticKeepAlives: false,
                     itemBuilder: (context, index) =>
                         _ReportCard(report: logsContent[index]),
                     separatorBuilder: (_, _) => const SizedBox(height: 12),

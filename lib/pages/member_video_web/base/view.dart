@@ -92,6 +92,7 @@ abstract class BaseVideoWebState<
                   buildHeader(colorScheme),
                   ?buildTags(colorScheme),
                   SliverGrid.builder(
+                    addAutomaticKeepAlives: false,
                     gridDelegate: gridDelegate,
                     itemCount: response.length,
                     itemBuilder: (context, index) {
@@ -115,16 +116,20 @@ abstract class BaseVideoWebState<
   Widget? buildTags(ColorScheme colorScheme) => null;
 
   Widget buildHeader(ColorScheme colorScheme) {
+    final count = buildCount();
+    final pageBtn = buildPageBtn(colorScheme);
     return SliverPinnedHeader(
       backgroundColor: colorScheme.surface,
       child: Padding(
         padding: const .fromLTRB(14, 0, 8, 4),
-        child: Stack(
-          clipBehavior: .none,
-          alignment: .centerLeft,
+        child: Row(
           children: [
-            ?buildCount(),
-            Center(child: buildPageBtn(colorScheme)),
+            if (count != null)
+              Expanded(child: count)
+            else if (pageBtn != null)
+              const Spacer(),
+            ?pageBtn,
+            if (count == null && pageBtn != null) const Spacer(),
           ],
         ),
       ),
@@ -136,6 +141,8 @@ abstract class BaseVideoWebState<
     if (count == null) return null;
     return Text(
       '共 $count 视频',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: const TextStyle(height: 1),
       strutStyle: const StrutStyle(leading: 0, height: 1),
     );
@@ -147,7 +154,7 @@ abstract class BaseVideoWebState<
     final page = controller.page - 1;
     final canBackward = page > 1;
     final canForward = page < totalPage;
-    const size = 30.0;
+    const size = 40.0;
     const iconSize = 24.0;
 
     final backwardBtn = iconButton(

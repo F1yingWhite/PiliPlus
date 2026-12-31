@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:brotli/brotli.dart';
@@ -20,6 +21,8 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_http2_adapter/dio_http2_adapter.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 
 class Request {
   static final gzip = ZLibDecoder(gzip: true);
@@ -35,20 +38,54 @@ class Request {
   factory Request() => _instance;
 
   /// 设置cookie
-  static void setCookie() {
+  static void setCookie({bool deferWebCookie = false}) {
     accountManager = AccountManager();
     dio.interceptors.add(accountManager);
     Accounts.refresh();
-    LoginUtils.setWebCookie();
+    if (!deferWebCookie && Accounts.main.isLogin) {
+      final res = LoginUtils.setWebCookie();
+      if (res is Future) {
+        unawaited(res.catchError((_) {}));
+      }
+    }
 
     if (Accounts.main.isLogin) {
       final coin = Pref.userInfoCache?.money;
       if (coin == null) {
-        setCoin();
+        if (!deferWebCookie) {
+          setCoin();
+        }
       } else {
         GlobalData().coins = coin;
       }
     }
+  }
+
+  /// Post-first-frame auth sync: fetches uncached coin count and delays
+  /// WebView cookie sync (on OHOS/Windows, defers native web engine cookie sync
+  /// lazily until the first WebView opens) so cold start avoids spinning up
+  /// the ~10MB+ native web engine before the first screen settles.
+  static void syncPostFrameAuth() {
+    if (!Accounts.main.isLogin) return;
+    if (Pref.userInfoCache?.money == null) {
+      setCoin();
+    }
+    if (PlatformUtils.isOhos) {
+      LoginUtils.markOhosWebCookieDirty();
+      return;
+    }
+    if (Platform.isWindows && !LoginUtils.isWebViewActivated) {
+      LoginUtils.setWebCookie();
+      return;
+    }
+    Timer(const Duration(seconds: 2), () {
+      if (Accounts.main.isLogin) {
+        final res = LoginUtils.setWebCookie();
+        if (res is Future) {
+          unawaited(res.catchError((_) {}));
+        }
+      }
+    });
   }
 
   static Future<void> setCoin() async {
@@ -58,10 +95,10 @@ class Request {
     }
   }
 
+  static final Set<Account> _activatingBuvid = Set<Account>.identity();
+
   static Future<void> buvidActive(Account account) async {
-    // 这样线程不安全, 但仍按预期进行
-    if (account.activated) return;
-    account.activated = true;
+    if (account.activated || !_activatingBuvid.add(account)) return;
     try {
       // final html = await Request().get(Api.dynamicSpmPrefix,
       //     options: Options(extra: {'account': account}));
@@ -88,15 +125,21 @@ class Request {
         },
       });
 
-      await Request().post(
+      final res = await Request().post(
         Api.activateBuvidApi,
         data: {'payload': jsonData},
         options: Options(
-          extra: {'account': account},
+          extra: {'account': account, 'silent': true},
           contentType: Headers.jsonContentType,
         ),
       );
-    } catch (_) {}
+      if (res.data is Map && res.data['code'] == 0) {
+        account.activated = true;
+      }
+    } catch (_) {
+    } finally {
+      _activatingBuvid.remove(account);
+    }
   }
 
   static Dio _cloneHttp11Dio() {
@@ -116,6 +159,8 @@ class Request {
   }
 
   static Timer? _networkChangeDebounce;
+  static DateTime? _lastFailureResetAt;
+  static _OhosLifecycleObserver? _ohosLifecycleObserver;
 
   static void _onConnectivityChanged(List<ConnectivityResult> result) {
     if (listEquals(result, const [ConnectivityResult.none])) {
@@ -124,12 +169,39 @@ class Request {
     _networkChangeDebounce?.cancel();
     _networkChangeDebounce = Timer(
       const Duration(milliseconds: 500),
-      _resetAdaptersForNetworkChange,
+      () => _resetAdaptersForNetworkChange(force: false),
     );
   }
 
   static void _watchConnectivity() {
-    Connectivity().onConnectivityChanged.skip(1).listen(_onConnectivityChanged);
+    try {
+      Connectivity()
+          .onConnectivityChanged
+          .skip(1)
+          .listen(_onConnectivityChanged, onError: (_) {});
+    } catch (_) {}
+  }
+
+  static void _watchOhosLifecycle() {
+    if (_ohosLifecycleObserver != null) return;
+    try {
+      final observer = _OhosLifecycleObserver();
+      WidgetsBinding.instance.addObserver(observer);
+      _ohosLifecycleObserver = observer;
+    } catch (_) {}
+  }
+
+  /// Recycles idle pooled sockets on OHOS after a transport/socket error so
+  /// retries establish fresh connections instead of reusing stale sockets.
+  static void resetAdaptersOnConnectionFailure() {
+    if (!PlatformUtils.isOhos) return;
+    final now = DateTime.now();
+    final last = _lastFailureResetAt;
+    if (last != null && now.difference(last).inMilliseconds < 2000) {
+      return;
+    }
+    _lastFailureResetAt = now;
+    _resetAdaptersForNetworkChange(force: false);
   }
 
   static (IOHttpClientAdapter, ConnectionManager?) _createPool() {
@@ -137,23 +209,32 @@ class Request {
     late final String systemProxyHost;
     late final int? systemProxyPort;
     if (Pref.enableSystemProxy) {
-      systemProxyHost = Pref.systemProxyHost;
-      systemProxyPort = int.tryParse(Pref.systemProxyPort);
-      enableSystemProxy = systemProxyPort != null && systemProxyHost.isNotEmpty;
+      systemProxyHost = Pref.systemProxyHost.trim();
+      systemProxyPort = int.tryParse(Pref.systemProxyPort.trim());
+      enableSystemProxy =
+          systemProxyHost.isNotEmpty &&
+          systemProxyPort != null &&
+          systemProxyPort > 0 &&
+          systemProxyPort <= 65535;
     } else {
       enableSystemProxy = false;
     }
 
+    final allowBadCert = kDebugMode || Pref.badCertificateCallback;
+
     final http11Adapter = IOHttpClientAdapter(
-      createHttpClient: enableSystemProxy
-          ? () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false
-              ..findProxy = ((_) => 'PROXY $systemProxyHost:$systemProxyPort')
-              ..badCertificateCallback = (cert, host, port) => true
-          : () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false, // Http2Adapter没有自动解压, 统一行为
+      createHttpClient: () {
+        final client = HttpClient()
+          ..idleTimeout = const Duration(seconds: 15)
+          ..autoUncompress = false; // Http2Adapter没有自动解压, 统一行为
+        if (enableSystemProxy) {
+          client.findProxy = (_) => 'PROXY $systemProxyHost:$systemProxyPort';
+        }
+        if (allowBadCert) {
+          client.badCertificateCallback = (cert, host, port) => true;
+        }
+        return client;
+      },
     );
 
     final connectionManager = _enableHttp2
@@ -164,14 +245,17 @@ class Request {
             // 否则 TLS 握手阶段就被 no_application_protocol 拒绝。
             supportedProtocols: const ['h2', 'http/1.1'],
             onClientCreate: enableSystemProxy
-                ? (_, config) => config
-                    ..proxy = Uri(
+                ? (_, config) {
+                    config.proxy = Uri(
                       scheme: 'http',
                       host: systemProxyHost,
                       port: systemProxyPort,
-                    )
-                    ..onBadCertificate = (_) => true
-                : kDebugMode || Pref.badCertificateCallback
+                    );
+                    if (allowBadCert) {
+                      config.onBadCertificate = (_) => true;
+                    }
+                  }
+                : allowBadCert
                 ? (_, config) => config.onBadCertificate = (_) => true
                 : null,
           )
@@ -180,19 +264,19 @@ class Request {
   }
 
   @pragma('vm:notify-debugger-on-exception')
-  static void _resetAdaptersForNetworkChange() {
+  static void _resetAdaptersForNetworkChange({bool force = true}) {
     try {
       final (h11, connectionManager) = _createPool();
       if (connectionManager != null) {
         (dio.httpClientAdapter as Http2Adapter)
-          ..connectionManager.close(force: true)
+          ..connectionManager.close(force: force)
           ..connectionManager = connectionManager
-          ..fallbackAdapter.close(force: true)
+          ..fallbackAdapter.close(force: force)
           ..fallbackAdapter = h11;
         _http11Dio?.httpClientAdapter = h11;
       } else {
         dio
-          ..httpClientAdapter.close(force: true)
+          ..httpClientAdapter.close(force: force)
           ..httpClientAdapter = h11;
       }
     } catch (_) {}
@@ -208,6 +292,8 @@ class Request {
       baseUrl: HttpString.apiBaseUrl,
       //连接服务器超时时间，单位是毫秒.
       connectTimeout: const Duration(milliseconds: 10000),
+      //发送数据超时时间，单位是毫秒.
+      sendTimeout: const Duration(milliseconds: 10000),
       //响应流上前后两次接受到数据的间隔，单位为毫秒。
       receiveTimeout: const Duration(milliseconds: 10000),
       //Http请求头.
@@ -230,7 +316,14 @@ class Request {
     // 先于其他Interceptor
     if (Pref.retryCount != 0) {
       dio.interceptors.add(
-        RetryInterceptor(dio, Pref.retryCount, Pref.retryDelay),
+        RetryInterceptor(
+          dio,
+          Pref.retryCount,
+          Pref.retryDelay,
+          onResetConnection: PlatformUtils.isOhos
+              ? resetAdaptersOnConnectionFailure
+              : null,
+        ),
       );
     }
 
@@ -251,7 +344,14 @@ class Request {
         return status != null && status >= 200 && status < 300;
       };
 
-    if (Platform.isIOS) _watchConnectivity();
+    if (Platform.isIOS || PlatformUtils.isOhos) {
+      try {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _watchConnectivity();
+          if (PlatformUtils.isOhos) _watchOhosLifecycle();
+        });
+      } catch (_) {}
+    }
   }
 
   /*
@@ -351,6 +451,7 @@ class Request {
         urlPath,
         savePath,
         cancelToken: cancelToken,
+        options: Options(headers: const {'accept-encoding': 'identity'}),
         // onReceiveProgress: (int count, int total) {
         // 进度
         // if (kDebugMode) debugPrint("$count $total");
@@ -372,11 +473,16 @@ class Request {
   static List<int> responseBytesDecoder(
     List<int> responseBytes,
     Map<String, List<String>> headers,
-  ) => switch (headers['content-encoding']?.firstOrNull) {
-    'gzip' => gzip.convert(responseBytes),
-    'br' => brotli.convert(responseBytes),
-    _ => responseBytes,
-  };
+  ) {
+    if (responseBytes.isEmpty) return responseBytes;
+    return switch (headers['content-encoding']?.firstOrNull
+        ?.trim()
+        .toLowerCase()) {
+      'gzip' => gzip.convert(responseBytes),
+      'br' => brotli.convert(responseBytes),
+      _ => responseBytes,
+    };
+  }
 
   static String _responseDecoder(
     List<int> responseBytes,
@@ -386,4 +492,27 @@ class Request {
     responseBytesDecoder(responseBytes, responseBody.headers),
     allowMalformed: true,
   );
+}
+
+class _OhosLifecycleObserver with WidgetsBindingObserver {
+  bool _wasBackgrounded = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _wasBackgrounded = true;
+      case AppLifecycleState.resumed:
+        if (_wasBackgrounded) {
+          _wasBackgrounded = false;
+          // HarmonyOS freezes background apps and reclaims idle TCP sockets;
+          // drop idle pooled sockets before foreground resume polling fires.
+          Request._resetAdaptersForNetworkChange(force: false);
+        }
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
 }

@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Medal {
   int intimacy;
   int nextIntimacy;
@@ -16,10 +18,10 @@ class Medal {
   });
 
   factory Medal.fromJson(Map<String, dynamic> json) => Medal(
-    intimacy: json['intimacy'] ?? 0,
-    nextIntimacy: json['next_intimacy'] ?? 0,
-    todayFeed: json['today_feed'] ?? 0,
-    dayLimit: json['day_limit'] ?? 0,
-    wearingStatus: json['wearing_status'] ?? 0,
+    intimacy: safeToInt(json['intimacy']) ?? 0,
+    nextIntimacy: safeToInt(json['next_intimacy']) ?? 0,
+    todayFeed: safeToInt(json['today_feed']) ?? 0,
+    dayLimit: safeToInt(json['day_limit']) ?? 0,
+    wearingStatus: safeToInt(json['wearing_status']) ?? 0,
   );
 }

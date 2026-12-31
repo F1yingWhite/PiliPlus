@@ -21,6 +21,12 @@ class LoadingWidget extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.dialogTheme.backgroundColor,
         borderRadius: const BorderRadius.all(Radius.circular(15)),
+        border: theme.colorScheme.surface == Colors.black
+            ? Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.22),
+                width: 0.6,
+              )
+            : null,
       ),
       child: Column(
         spacing: 20,
@@ -29,11 +35,13 @@ class LoadingWidget extends StatelessWidget {
           //loading animation
           SizedBox.square(
             dimension: 40,
-            child: Obx(
-              () => CircularProgressIndicator(
-                color: onSurfaceVariant,
-                strokeWidth: 3,
-                value: progress.value,
+            child: RepaintBoundary(
+              child: Obx(
+                () => CircularProgressIndicator(
+                  color: onSurfaceVariant,
+                  strokeWidth: 3,
+                  value: progress.value,
+                ),
               ),
             ),
           ),

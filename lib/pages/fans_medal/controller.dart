@@ -32,9 +32,9 @@ class FansMedalController
     if (res.isSuccess) {
       switch (key) {
         case ConfigPlusData.kCloseSpaceMedalKey:
-          config!.closeSpaceMedal = status;
+          config?.closeSpaceMedal = status;
         case ConfigPlusData.kOnlyShowWearingKey:
-          config!.onlyShowWearing = status;
+          config?.onlyShowWearing = status;
       }
       return true;
     } else {
@@ -62,12 +62,18 @@ class FansMedalController
       LiveHttp.fansMedalPanel(page: page);
 
   Future<bool> onWear(FansMedalItem item, {bool refresh = true}) async {
-    final res = await LiveHttp.wearFansMedal(medalId: item.uinfoMedal.id!);
+    final medalId = item.uinfoMedal.id;
+    if (medalId == null) return false;
+    final res = await LiveHttp.wearFansMedal(medalId: medalId);
+    if (isClosed) return false;
     if (res.isSuccess) {
-      for (final e in loadingState.value.data!) {
-        if (e.medal.wearingStatus == 1) {
-          e.medal.wearingStatus = 0;
-          break;
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        for (final e in list) {
+          if (e.medal.wearingStatus == 1) {
+            e.medal.wearingStatus = 0;
+            break;
+          }
         }
       }
       item.medal.wearingStatus = 1;
@@ -81,6 +87,7 @@ class FansMedalController
 
   Future<bool> onTakeOff(FansMedalItem item, {bool refresh = true}) async {
     final res = await LiveHttp.takeOffFansMedal();
+    if (isClosed) return false;
     if (res.isSuccess) {
       item.medal.wearingStatus = 0;
       if (refresh) loadingState.refresh();
@@ -93,9 +100,11 @@ class FansMedalController
 
   Future<void> onDel(FansMedalItem item) async {
     if (kDebugMode) {
-      loadingState
-        ..value.data!.remove(item)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        list.remove(item);
+        loadingState.refresh();
+      }
       return;
     }
     // final res = await LiveHttp.delFansMedal(medalId: item.uinfoMedal.id!);

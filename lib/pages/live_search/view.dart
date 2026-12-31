@@ -58,8 +58,8 @@ class _LiveSearchPageState extends State<LiveSearchPage> {
       ),
       body: ViewSafeArea.horizontal(
         child: Obx(() {
-          return Opacity(
-            opacity: _controller.hasData.value ? 1 : 0,
+          return Offstage(
+            offstage: !_controller.hasData.value,
             child: Column(
               children: [
                 TabBar(

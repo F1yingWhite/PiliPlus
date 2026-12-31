@@ -9,6 +9,8 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+final _contestDateFormat = DateFormat('yy-MM-dd HH:mm');
+
 class MatchInfoItem extends StatelessWidget {
   const MatchInfoItem({super.key, required this.contest});
 
@@ -22,13 +24,18 @@ class MatchInfoItem extends StatelessWidget {
         NetworkImgLayer(
           width: 50,
           height: 50,
-          src: team.logoFull ?? 'https://i1.hdslb.com${team.logo}',
+          src:
+              team.logoFull ??
+              (team.logo != null ? 'https://i1.hdslb.com${team.logo}' : null),
           type: .emote,
           fit: .contain,
         ),
         if (team.title != null)
           Text(
             team.title!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13),
           ),
       ],
@@ -48,7 +55,9 @@ Widget buildTeamInfo(MatchTeam team) {
     mainAxisSize: .min,
     children: [
       NetworkImgLayer(
-        src: team.logoFull ?? 'https://i1.hdslb.com${team.logo}',
+        src:
+            team.logoFull ??
+            (team.logo != null ? 'https://i1.hdslb.com${team.logo}' : null),
         width: 50,
         height: 50,
         type: .emote,
@@ -57,6 +66,9 @@ Widget buildTeamInfo(MatchTeam team) {
       if (team.title != null)
         Text(
           team.title!,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 13),
         ),
     ],
@@ -145,7 +157,7 @@ Widget buildContestItem(ThemeData theme, MatchContest contest) {
                   text:
                       '    ${DateFormatUtils.format(
                         contest.stime,
-                        format: DateFormat('yy-MM-dd HH:mm'),
+                        format: _contestDateFormat,
                       )}',
                 ),
             ],
@@ -153,21 +165,27 @@ Widget buildContestItem(ThemeData theme, MatchContest contest) {
           style: TextStyle(fontSize: 13, color: theme.colorScheme.outline),
         ),
       ),
-      const SizedBox(height: 5),
-      TeamInfoLayout(
-        homeTeam: buildTeamInfo(contest.homeTeam!),
-        status: Text(
-          contest.contestStatus == 1
-              ? 'VS'
-              : '${contest.homeScore ?? 0} : ${contest.awayScore ?? 0}',
-          style: TextStyle(
-            fontSize: 25,
-            fontWeight: theme.bold,
-            letterSpacing: 1.5,
+      if (contest.homeTeam != null || contest.awayTeam != null) ...[
+        const SizedBox(height: 5),
+        TeamInfoLayout(
+          homeTeam: contest.homeTeam != null
+              ? buildTeamInfo(contest.homeTeam!)
+              : const SizedBox.shrink(),
+          status: Text(
+            contest.contestStatus == 1
+                ? 'VS'
+                : '${contest.homeScore ?? 0} : ${contest.awayScore ?? 0}',
+            style: TextStyle(
+              fontSize: 25,
+              fontWeight: theme.bold,
+              letterSpacing: 1.5,
+            ),
           ),
+          awayTeam: contest.awayTeam != null
+              ? buildTeamInfo(contest.awayTeam!)
+              : const SizedBox.shrink(),
         ),
-        awayTeam: buildTeamInfo(contest.awayTeam!),
-      ),
+      ],
       const SizedBox(height: 10),
       ?buildMatchBtn(theme.colorScheme, contest),
     ],

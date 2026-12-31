@@ -3,9 +3,11 @@ import 'dart:io' show Platform;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoThemeData;
 import 'package:flutter/foundation.dart' show PlatformDispatcher;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 class ThemeExt extends ThemeExtension<ThemeExt> {
@@ -31,7 +33,25 @@ abstract final class ThemeUtils {
 
   static late ThemeData darkTheme;
 
-  static late ThemeMode themeMode;
+  static const MethodChannel _ohosDeviceChannel = MethodChannel(
+    'com.piliplus.harmony/device',
+  );
+  static ThemeMode? _lastSyncedOhosMode;
+  static ThemeMode _themeMode = ThemeMode.system;
+
+  static ThemeMode get themeMode => _themeMode;
+
+  static set themeMode(ThemeMode mode) {
+    _themeMode = mode;
+    if (PlatformUtils.isOhos && _lastSyncedOhosMode != mode) {
+      _lastSyncedOhosMode = mode;
+      _ohosDeviceChannel
+          .invokeMethod<void>('setColorMode', <String, Object>{
+            'mode': mode.name,
+          })
+          .catchError((_) {});
+    }
+  }
 
   static ThemeData get theme {
     if (themeMode == .dark ||
@@ -156,10 +176,14 @@ abstract final class ThemeUtils {
           color: colorScheme.onSurface,
         ),
         backgroundColor: colorScheme.surface,
+        barrierColor: Colors.black.withValues(alpha: isDark ? 0.62 : 0.48),
+        clipBehavior: Clip.antiAlias,
         constraints: const BoxConstraints(minWidth: 280, maxWidth: 420),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: colorScheme.surface,
+        modalBarrierColor: Colors.black.withValues(alpha: isDark ? 0.60 : 0.45),
+        clipBehavior: Clip.antiAlias,
         shape: const RoundedRectangleBorder(
           borderRadius: Style.bottomSheetRadius,
         ),
@@ -220,6 +244,11 @@ abstract final class ThemeUtils {
   static ThemeData darkenTheme(ThemeData theme) {
     final colorScheme = theme.colorScheme;
     final color = colorScheme.surfaceContainerHighest.darken(0.7);
+    final elevatedSurface = colorScheme.surfaceContainerHigh.darken(0.55);
+    final oledBorder = BorderSide(
+      color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+      width: 0.6,
+    );
     return theme.copyWith(
       canvasColor: Colors.black,
       scaffoldBackgroundColor: Colors.black,
@@ -227,11 +256,30 @@ abstract final class ThemeUtils {
         backgroundColor: Colors.black,
       ),
       cardTheme: theme.cardTheme.copyWith(
-        color: colorScheme.surfaceContainer.darken(0.75),
+        color: colorScheme.surfaceContainer.darken(0.65),
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.all(Radius.circular(12)),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.16),
+            width: 0.5,
+          ),
+        ),
       ),
-      dialogTheme: theme.dialogTheme.copyWith(backgroundColor: color),
+      dialogTheme: theme.dialogTheme.copyWith(
+        backgroundColor: elevatedSurface,
+        barrierColor: Colors.black.withValues(alpha: 0.72),
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.all(Radius.circular(28)),
+          side: oledBorder,
+        ),
+      ),
       bottomSheetTheme: theme.bottomSheetTheme.copyWith(
-        backgroundColor: color,
+        backgroundColor: elevatedSurface,
+        modalBarrierColor: Colors.black.withValues(alpha: 0.70),
+        shape: RoundedRectangleBorder(
+          borderRadius: Style.bottomSheetRadius,
+          side: oledBorder,
+        ),
       ),
       bottomNavigationBarTheme: theme.bottomNavigationBarTheme.copyWith(
         backgroundColor: color,
@@ -242,7 +290,16 @@ abstract final class ThemeUtils {
       navigationRailTheme: theme.navigationRailTheme.copyWith(
         backgroundColor: Colors.black,
       ),
-      popupMenuTheme: theme.popupMenuTheme.copyWith(color: color),
+      popupMenuTheme: theme.popupMenuTheme.copyWith(
+        color: elevatedSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: Style.mdRadius,
+          side: oledBorder,
+        ),
+      ),
+      progressIndicatorTheme: theme.progressIndicatorTheme.copyWith(
+        refreshBackgroundColor: elevatedSurface,
+      ),
       colorScheme: colorScheme.copyWith(
         primary: colorScheme.primary.darken(0.1),
         onPrimary: colorScheme.onPrimary.darken(0.1),
@@ -257,8 +314,8 @@ abstract final class ThemeUtils {
         surface: Colors.black,
         onSurface: colorScheme.onSurface.darken(0.15),
         surfaceTint: colorScheme.surfaceTint.darken(),
-        inverseSurface: colorScheme.inverseSurface.darken(),
-        onInverseSurface: colorScheme.onInverseSurface.darken(),
+        inverseSurface: colorScheme.inverseSurface.darken(0.15),
+        onInverseSurface: colorScheme.onInverseSurface.darken(0.22),
         surfaceContainer: colorScheme.surfaceContainer.darken(),
         surfaceContainerHigh: colorScheme.surfaceContainerHigh.darken(),
         surfaceContainerHighest: colorScheme.surfaceContainerHighest.darken(

@@ -54,13 +54,16 @@ class OnlineAudioController extends GetxController
   @override
   late final bool isUgc = itemType == 1;
 
-  late int cacheAudioQa;
+  int cacheAudioQa = Pref.defaultAudioQa;
+  int _playSeq = 0;
 
   @override
   late final isLogin = Accounts.main.isLogin;
 
   String? _prev;
   String? _next;
+  bool _isLoadingPrev = false;
+  bool _isLoadingNext = false;
   bool get reachStart => _prev == null;
 
   ListOrder order = .ORDER_NORMAL;
@@ -89,8 +92,9 @@ class OnlineAudioController extends GetxController
       onOpenMedia(audioUrl, grpc: args['grpc'] ?? false);
     }
     ConnectivityUtils.isWiFi.then((isWiFi) {
+      if (isClosed) return;
       cacheAudioQa = isWiFi ? Pref.defaultAudioQa : Pref.defaultAudioQaCellular;
-      if (!hasAudioUrl) {
+      if (!hasAudioUrl && _playSeq == 0) {
         _queryPlayUrl();
       }
     });
@@ -128,6 +132,7 @@ class OnlineAudioController extends GetxController
       extraId: extraId,
       order: order,
     );
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (isInit) {
         late final paginationReply = response.paginationReply;
@@ -170,13 +175,15 @@ class OnlineAudioController extends GetxController
     }
   }
 
-  Future<bool> _queryPlayUrl() async {
+  Future<bool> _queryPlayUrl({int? seq}) async {
+    final playSeq = seq ?? ++_playSeq;
     _querySponsorBlock();
     final res = await AudioGrpc.audioPlayUrl(
       itemType: itemType,
       oid: oid,
       subId: subId,
     );
+    if (isClosed || playSeq != _playSeq) return false;
     if (res case Success(:final response)) {
       _onPlay(response);
       return true;
@@ -224,6 +231,7 @@ class OnlineAudioController extends GetxController
       itemType: itemType,
       type: newVal ? .LIKE : .CANCEL_LIKE,
     );
+    if (isClosed) return;
     if (res case Success(:final response)) {
       hasLike.value = newVal;
       try {
@@ -249,6 +257,7 @@ class OnlineAudioController extends GetxController
       subId: subId,
       itemType: itemType,
     );
+    if (isClosed) return;
     if (res case Success(:final response)) {
       hasLike.value = true;
       if (response.coinOk && !hasCoin) {
@@ -284,6 +293,7 @@ class OnlineAudioController extends GetxController
       num: coin,
       thumbUp: coinWithLike,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       final updateLike = !hasLike.value && coinWithLike;
       if (updateLike) {
@@ -448,8 +458,9 @@ class OnlineAudioController extends GetxController
           final nextPart = parts[nextIndex];
           oid = nextPart.oid;
           this.subId = [nextPart.subId];
-          _queryPlayUrl().then((res) {
-            if (res) {
+          final seq = ++_playSeq;
+          _queryPlayUrl(seq: seq).then((res) {
+            if (!isClosed && res && seq == _playSeq) {
               videoDetailController = null;
             }
           });
@@ -479,10 +490,13 @@ class OnlineAudioController extends GetxController
     oid = item.oid;
     this.subId =
         subId ??
-        (item.subId.isNotEmpty ? item.subId : [audioItem.parts.first.subId]);
+        (item.subId.isNotEmpty
+            ? item.subId
+            : [audioItem.parts.firstOrNull?.subId ?? oid]);
     itemType = item.itemType;
-    _queryPlayUrl().then((res) {
-      if (res) {
+    final seq = ++_playSeq;
+    _queryPlayUrl(seq: seq).then((res) {
+      if (!isClosed && res && seq == _playSeq) {
         videoDetailController = null;
         updateCurrItem(audioItem);
       }
@@ -503,22 +517,32 @@ class OnlineAudioController extends GetxController
   }
 
   Future<void> loadPrev(BuildContext context) async {
-    if (_prev == null) return;
-    final length = playlist!.length;
-    await _queryPlayList(isLoadPrev: true);
-    if (length != playlist!.length) {
-      // ignore: use_build_context_synchronously
-      context.refresh();
+    if (_prev == null || _isLoadingPrev || playlist == null) return;
+    _isLoadingPrev = true;
+    try {
+      final length = playlist!.length;
+      await _queryPlayList(isLoadPrev: true);
+      if (isClosed || !context.mounted || playlist == null) return;
+      if (length != playlist!.length) {
+        context.refresh();
+      }
+    } finally {
+      _isLoadingPrev = false;
     }
   }
 
   Future<void> loadNext(BuildContext context) async {
-    if (_next == null) return;
-    final length = playlist!.length;
-    await _queryPlayList(isLoadNext: true);
-    if (length != playlist!.length) {
-      // ignore: use_build_context_synchronously
-      context.refresh();
+    if (_next == null || _isLoadingNext || playlist == null) return;
+    _isLoadingNext = true;
+    try {
+      final length = playlist!.length;
+      await _queryPlayList(isLoadNext: true);
+      if (isClosed || !context.mounted || playlist == null) return;
+      if (length != playlist!.length) {
+        context.refresh();
+      }
+    } finally {
+      _isLoadingNext = false;
     }
   }
 

@@ -98,8 +98,10 @@ abstract final class ReplyUtils {
       await Future.pause(const Duration(seconds: 8));
     }
     void showReplyCheckResult(String message, {bool isBan = false}) {
+      final context = Get.context;
+      if (context == null || !context.mounted) return;
       showDialog(
-        context: Get.context!,
+        context: context,
         barrierDismissible: isManual,
         builder: (context) {
           final colorScheme = ColorScheme.of(context);

@@ -6,8 +6,8 @@ class AnchorInfo {
   AnchorInfo({this.baseInfo});
 
   factory AnchorInfo.fromJson(Map<String, dynamic> json) => AnchorInfo(
-    baseInfo: json['base_info'] == null
-        ? null
-        : BaseInfo.fromJson(json['base_info'] as Map<String, dynamic>),
+    baseInfo: json['base_info'] is Map<String, dynamic>
+        ? BaseInfo.fromJson(json['base_info'] as Map<String, dynamic>)
+        : null,
   );
 }

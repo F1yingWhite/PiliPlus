@@ -74,10 +74,10 @@ abstract final class LiveHttp {
         'csrf_token': csrf,
       }),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -102,14 +102,14 @@ abstract final class LiveHttp {
         'web_location': 444.8,
       }),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        return Success(RoomPlayInfoData.fromJson(res.data['data']));
+        return Success(RoomPlayInfoData.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -119,11 +119,12 @@ abstract final class LiveHttp {
     final res = await Request().get(
       Api.liveRoomInfoH5,
       queryParameters: {'room_id': roomId},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(RoomInfoH5Data.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(RoomInfoH5Data.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -138,20 +139,26 @@ abstract final class LiveHttp {
           'referer': 'https://live.bilibili.com/$roomId',
           'user-agent': BrowserUa.pc,
         },
+        extra: const {'silent': true},
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       try {
+        final data = res.data['data'];
+        final room = data is Map ? data['room'] : null;
         return Success(
-          (res.data['data']?['room'] as List?)
-              ?.map((e) => DanmakuMsg.fromPrefetch(e))
-              .toList(),
+          room is List
+              ? room
+                    .whereType<Map<String, dynamic>>()
+                    .map(DanmakuMsg.fromPrefetch)
+                    .toList()
+              : null,
         );
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -164,15 +171,16 @@ abstract final class LiveHttp {
         'id': roomId,
         'web_location': 444.8,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        return Success(LiveDmInfoData.fromJson(res.data['data']));
+        return Success(LiveDmInfoData.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -185,11 +193,12 @@ abstract final class LiveHttp {
         'platform': 'pc',
         'room_id': roomId,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveEmoteData.fromJson(res.data['data']).data);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveEmoteData.fromJson(resData).data);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -240,10 +249,10 @@ abstract final class LiveHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveIndexData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveIndexData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -256,11 +265,12 @@ abstract final class LiveHttp {
         'ignoreRecord': 1,
         'hit_ab': true,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveFollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveFollowData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -318,10 +328,10 @@ abstract final class LiveHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveSecondData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveSecondData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -345,14 +355,19 @@ abstract final class LiveHttp {
       Api.liveAreaList,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final list = data is Map ? data['list'] : null;
       return Success(
-        (res.data['data']?['list'] as List?)
-            ?.map((e) => AreaList.fromJson(e))
-            .toList(),
+        list is List
+            ? list
+                  .whereType<Map<String, dynamic>>()
+                  .map(AreaList.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -375,17 +390,22 @@ abstract final class LiveHttp {
     final res = await Request().get(
       Api.getLiveFavTag,
       queryParameters: params,
+      options: Options(extra: const {'silent': true}),
     );
 
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final tags = data is Map ? data['tags'] : null;
       return Success(
-        (res.data['data']?['tags'] as List?)
-                ?.map((e) => AreaItem.fromJson(e))
-                .toList() ??
-            <AreaItem>[],
+        tags is List
+            ? tags
+                  .whereType<Map<String, dynamic>>()
+                  .map(AreaItem.fromJson)
+                  .toList()
+            : <AreaItem>[],
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -394,7 +414,7 @@ abstract final class LiveHttp {
   }) async {
     final data = {
       'tags': ids,
-      'access_key': Accounts.main.accessKey,
+      'access_key': ?Accounts.main.accessKey,
       'actionKey': 'appkey',
       'build': 8430300,
       'channel': 'master',
@@ -414,10 +434,10 @@ abstract final class LiveHttp {
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
 
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -446,12 +466,18 @@ abstract final class LiveHttp {
       Api.liveRoomAreaList,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)?.map((e) => AreaItem.fromJson(e)).toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(AreaItem.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -483,10 +509,10 @@ abstract final class LiveHttp {
       Api.liveSearch,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveSearchData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveSearchData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -501,11 +527,12 @@ abstract final class LiveHttp {
         'not_mock_enter_effect': 1,
         'web_location': 444.8,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(LiveInfoByUserData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LiveInfoByUserData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -524,10 +551,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -544,10 +571,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -564,10 +591,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -588,10 +615,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(ShieldUserList.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ShieldUserList.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -611,12 +638,15 @@ abstract final class LiveHttp {
         'web_location': 444.8,
         'csrf': Accounts.heartbeat.csrf,
       }),
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -629,15 +659,16 @@ abstract final class LiveHttp {
       queryParameters: {
         'room_id': roomId,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        return Success(SuperChatData.fromJson(res.data['data'], roomId));
+        return Success(SuperChatData.fromJson(resData, roomId));
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -674,10 +705,10 @@ abstract final class LiveHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -700,14 +731,14 @@ abstract final class LiveHttp {
         'web_location': 444.8,
       }),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        return Success(LiveContributionRankData.fromJson(res.data['data']));
+        return Success(LiveContributionRankData.fromJson(resData));
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -740,10 +771,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -754,10 +785,10 @@ abstract final class LiveHttp {
       Api.liveMedalWall,
       queryParameters: {'target_id': mid},
     );
-    if (res.data['code'] == 0) {
-      return Success(MedalWallData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MedalWallData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -791,10 +822,10 @@ abstract final class LiveHttp {
       Api.liveFeedback,
       queryParameters: params,
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -802,15 +833,18 @@ abstract final class LiveHttp {
     final res = await Request().get(
       Api.liveMasterInfo,
       queryParameters: {'uid': uid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       try {
-        return Success(res.data['data']['medal_name'] as String);
+        final data = res.data['data'];
+        final medalName = data is Map ? data['medal_name'] : null;
+        return Success(medalName is String ? medalName : null);
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -831,16 +865,17 @@ abstract final class LiveHttp {
         'web_location': '444.8',
         'csrf': heartbeat.csrf,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
         traceReq.seqId++;
-        return Success(LiveTraceResp.fromJson(res.data['data']));
+        return Success(LiveTraceResp.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -872,16 +907,17 @@ abstract final class LiveHttp {
         'web_location': '444.8',
         'csrf': heartbeat.csrf,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
         traceReq.seqId++;
-        return Success(LiveTraceResp.fromJson(res.data['data']));
+        return Success(LiveTraceResp.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -900,10 +936,10 @@ abstract final class LiveHttp {
         'target_id': ?targetId,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FansMedalData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FansMedalData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -917,11 +953,12 @@ abstract final class LiveHttp {
         'uid': uid,
         'up_uid': upId,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(Medal.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(Medal.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -940,10 +977,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -959,10 +996,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -979,19 +1016,22 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static Future<LoadingState<ConfigPlusData>> liveConfigPlugs() async {
-    final res = await Request().get(Api.liveConfigPlugs);
-    if (res.data['code'] == 0) {
-      return Success(ConfigPlusData.fromJson(res.data['data']));
+    final res = await Request().get(
+      Api.liveConfigPlugs,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ConfigPlusData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1010,10 +1050,10 @@ abstract final class LiveHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

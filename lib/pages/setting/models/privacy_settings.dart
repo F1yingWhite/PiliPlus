@@ -131,12 +131,12 @@ void _showBuvidDialog(BuildContext context, VoidCallback setState) {
             ),
             TextButton(
               onPressed: () {
-                Get.back();
                 for (var (account, ctr) in controllers) {
                   if (ctr.text case final text when text.isNotEmpty) {
                     account.buvid = text;
                   }
                 }
+                Get.back();
               },
               child: const Text('确定'),
             ),

@@ -7,7 +7,9 @@ import 'package:get/get.dart';
 class RelatedController
     extends CommonListController<List<HotVideoItemModel>?, HotVideoItemModel> {
   RelatedController({this.autoQuery = true});
-  String bvid = Get.arguments['bvid'];
+  String bvid = Get.arguments is Map
+      ? (Get.arguments['bvid'] as String? ?? '')
+      : '';
   final bool autoQuery;
 
   @override

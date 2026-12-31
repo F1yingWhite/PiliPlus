@@ -1,4 +1,5 @@
 import 'dart:async' show StreamSubscription;
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart';
@@ -36,9 +37,9 @@ class _EpisodePanelState extends State<EpisodePanel> {
   int get _index => _pgcController.episodeIndex;
   bool get _isEpisode => _pgcController.episodeType == .episode;
 
-  late NewEp? _newEp;
-  late List<EpisodeItem> _episodes;
-  late final isPugv = _episodes.first.from == 'pugv';
+  NewEp? _newEp;
+  List<EpisodeItem> _episodes = const [];
+  late final isPugv = _episodes.isNotEmpty && _episodes.first.from == 'pugv';
 
   late final _pgcController = widget.pgcController;
   late final _videoDetailCtr = _pgcController.videoDetailCtr;
@@ -81,6 +82,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
   }
 
   void _jumpToCurrent([_, bool anim = false]) {
+    if (!mounted || _episodes.isEmpty || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     final scrollOffset = calcPageItemOffset(
       index: _index,
@@ -101,9 +103,14 @@ class _EpisodePanelState extends State<EpisodePanel> {
   (bool seasonChanged, bool dispose) _initIfNeeded() {
     if (_seasonId == _pgcController.seasonId) return const (false, false);
     final item = _pgcController.pgcItem;
-    if (!item.hasEpisodes) return const (true, true);
+    final episodes = item.episodes;
+    if (episodes == null || episodes.isEmpty) {
+      _episodes = const [];
+      _newEp = null;
+      return const (true, true);
+    }
     _seasonId = _pgcController.seasonId;
-    _episodes = item.episodes!;
+    _episodes = episodes;
     _newEp = item.newEp;
     return const (true, false);
   }
@@ -120,9 +127,12 @@ class _EpisodePanelState extends State<EpisodePanel> {
   }
 
   Widget _currEpisodeTitle() {
+    if (_index < 0 || _index >= _episodes.length) {
+      return const SizedBox.shrink();
+    }
     final currEpisode = _episodes[_index];
     return Text(
-      ' 正在播放：${currEpisode.longTitle ?? currEpisode.title}',
+      ' 正在播放：${currEpisode.longTitle ?? currEpisode.title ?? ''}',
       overflow: .ellipsis,
       style: TextStyle(fontSize: 12, color: colorScheme.outline),
     );
@@ -130,6 +140,9 @@ class _EpisodePanelState extends State<EpisodePanel> {
 
   @override
   Widget build(BuildContext context) {
+    final newEpTitle = _newEp?.title;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final itemHeight = math.max(60.0, textScaler.scale(44) + 20);
     return Column(
       children: [
         Padding(
@@ -138,11 +151,11 @@ class _EpisodePanelState extends State<EpisodePanel> {
             mainAxisAlignment: .spaceBetween,
             children: [
               const Text('合集 '),
-              if (_isEpisode && _index != -1)
+              if (_isEpisode && _index >= 0 && _index < _episodes.length)
                 Expanded(child: _currEpisodeTitle()),
               const SizedBox(width: 10),
               SizedBox(
-                height: 34,
+                height: 40,
                 child: TextButton(
                   style: const ButtonStyle(
                     padding: WidgetStatePropertyAll(.zero),
@@ -150,8 +163,8 @@ class _EpisodePanelState extends State<EpisodePanel> {
                   onPressed: () =>
                       widget.showEpisodes(type: .pgc, episodeType: .episode),
                   child: Text(
-                    _newEp?.desc?.contains('连载') == true
-                        ? '连载中，更新至${Utils.isStringNumeric(_newEp!.title!) ? '第${_newEp!.title}话' : '${_newEp!.title}'}'
+                    _newEp?.desc?.contains('连载') == true && newEpTitle != null
+                        ? '连载中，更新至${Utils.isStringNumeric(newEpTitle) ? '第$newEpTitle话' : newEpTitle}'
                         : _newEp?.desc ?? '查看全部',
                     style: const TextStyle(fontSize: 13),
                   ),
@@ -161,7 +174,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
           ),
         ),
         SizedBox(
-          height: 60,
+          height: itemHeight,
           child: ListView.builder(
             padding: .zero,
             itemExtent: kPageItemExtent,
@@ -169,25 +182,37 @@ class _EpisodePanelState extends State<EpisodePanel> {
             controller: _scrollController,
             itemCount: _episodes.length,
             physics: const AlwaysScrollableScrollPhysics(),
-            itemBuilder: (context, index) => _buildItem(index),
+            addAutomaticKeepAlives: false,
+            itemBuilder: (context, index) => _buildItem(index, itemHeight),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildItem(int index) {
+  Widget _buildItem(int index, double itemHeight) {
     final item = _episodes[index];
     final isCurr = index == _index;
     final hasLongTitle = item.longTitle?.isNotEmpty == true;
     final color = isCurr ? colorScheme.primary : colorScheme.onSurface;
+    final isPureBlack = colorScheme.surface == Colors.black;
     return Container(
       width: kPageItemExtent,
-      height: 60,
+      height: itemHeight,
       margin: index != _episodes.length - 1 ? const .only(right: 10) : null,
       child: Material(
-        color: colorScheme.onInverseSurface,
-        borderRadius: const .all(.circular(6)),
+        color: isPureBlack
+            ? colorScheme.surfaceContainerHigh
+            : colorScheme.onInverseSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: const .all(.circular(6)),
+          side: isPureBlack
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+                  width: 0.5,
+                )
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: const .all(.circular(6)),
           onTap: () {
@@ -260,7 +285,7 @@ class _EpisodePanelState extends State<EpisodePanel> {
                 ),
                 if (hasLongTitle)
                   Text(
-                    isPugv ? item.title! : item.longTitle!,
+                    isPugv ? (item.title ?? '') : item.longTitle!,
                     maxLines: 1,
                     overflow: .ellipsis,
                     style: TextStyle(fontSize: 13, color: color),

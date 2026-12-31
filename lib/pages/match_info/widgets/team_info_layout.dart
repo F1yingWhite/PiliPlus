@@ -67,16 +67,23 @@ class RenderTeamInfoLayout extends RenderBox
   @override
   void performLayout() {
     final constraints = this.constraints;
-    final c = constraints..loosen();
-
-    final home = this.home;
-    final homeSize = (home..layout(c, parentUsesSize: true)).size;
+    final c = constraints.loosen();
 
     final status = this.status;
     final statusSize = (status..layout(c, parentUsesSize: true)).size;
 
+    final teamConstraints = c.copyWith(
+      maxWidth: math.max(
+        0.0,
+        (constraints.maxWidth - statusSize.width - _spacing * 2) / 2,
+      ),
+    );
+
+    final home = this.home;
+    final homeSize = (home..layout(teamConstraints, parentUsesSize: true)).size;
+
     final away = this.away;
-    final awaySize = (away..layout(c, parentUsesSize: true)).size;
+    final awaySize = (away..layout(teamConstraints, parentUsesSize: true)).size;
 
     final height = math.max(
       awaySize.height,
@@ -85,8 +92,8 @@ class RenderTeamInfoLayout extends RenderBox
     final maxTeamWidth = math.max(homeSize.width, awaySize.width);
     final width = (maxTeamWidth + _spacing) * 2 + statusSize.width;
 
-    final maxWidth = constraints.maxWidth;
-    double dx = maxWidth > width ? 0 : (maxWidth - width) / 2;
+    final constrainedSize = constraints.constrainDimensions(width, height);
+    double dx = math.max(0.0, (constrainedSize.width - width) / 2);
     setOffset(
       home,
       Offset(
@@ -119,7 +126,7 @@ class RenderTeamInfoLayout extends RenderBox
       ),
     );
 
-    size = constraints.constrainDimensions(width, height);
+    size = constrainedSize;
   }
 
   @override

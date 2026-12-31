@@ -42,15 +42,20 @@ void _showEmoteDialog(ModuleDynamicModel? moduleDynamic) {
   Map<String, Emoji>? emotes;
   for (final e in richTextNodes) {
     if (e.type == 'RICH_TEXT_NODE_TYPE_EMOJI') {
-      emotes ??= <String, Emoji>{};
-      if (!emotes.containsKey(e.origText)) {
-        emotes[e.origText!] = e.emoji!;
+      final origText = e.origText;
+      final emoji = e.emoji;
+      if (origText != null && emoji != null) {
+        emotes ??= <String, Emoji>{};
+        emotes.putIfAbsent(origText, () => emoji);
       }
     }
   }
   if (emotes == null || emotes.isEmpty) return;
+  final context = Get.context;
+  if (context == null || !context.mounted) return;
+  final emoteMap = emotes;
   showDialog(
-    context: Get.context!,
+    context: context,
     builder: (context) => Dialog(
       child: Padding(
         padding: const .symmetric(horizontal: 20, vertical: 16),
@@ -59,7 +64,7 @@ void _showEmoteDialog(ModuleDynamicModel? moduleDynamic) {
           child: SingleChildScrollView(
             child: Text.rich(
               TextSpan(
-                children: emotes!.entries.mapIndexed(
+                children: emoteMap.entries.mapIndexed(
                   (i, e) {
                     final emoji = e.value;
                     final size = emoji.size * 25.0;
@@ -90,8 +95,10 @@ void _showEmoteDialog(ModuleDynamicModel? moduleDynamic) {
 }
 
 void _showTextDialog(String text) {
+  final context = Get.context;
+  if (context == null || !context.mounted) return;
   showDialog(
-    context: Get.context!,
+    context: context,
     builder: (context) => Dialog(
       child: Padding(
         padding: const .symmetric(horizontal: 20, vertical: 16),

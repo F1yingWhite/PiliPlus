@@ -37,6 +37,7 @@ abstract final class DynGrpc {
       GrpcUrl.dynRed,
       DynRedReq(tabOffset: [TabOffset(tab: 1)]),
       DynRedReply.fromBuffer,
+      silent: true,
     );
     return res.dataOrNull?.dynRedItem.count.toInt();
   }

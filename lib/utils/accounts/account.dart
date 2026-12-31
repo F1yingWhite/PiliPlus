@@ -83,7 +83,7 @@ class LoginAccount extends Account {
   set buvid(String value) {
     if (_buvid == value) return;
     _buvid = value;
-    grpcHeaders.addAll(GrpcHeaders.newHeaders(this));
+    _grpcHeaders?.addAll(GrpcHeaders.newHeaders(this));
     onChange();
   }
 
@@ -95,7 +95,7 @@ class LoginAccount extends Account {
   bool activated = false;
 
   @override
-  late final int mid = int.parse(_midStr);
+  late final int mid = int.tryParse(_midStr) ?? 0;
 
   @override
   late final Map<String, String> headers = {
@@ -104,13 +104,16 @@ class LoginAccount extends Account {
     'x-bili-aurora-eid': IdUtils.genAuroraEid(mid),
   };
 
+  Map<String, String>? _grpcHeaders;
   @override
-  late final Map<String, String> grpcHeaders = GrpcHeaders.newHeaders(this);
+  Map<String, String> get grpcHeaders =>
+      _grpcHeaders ??= GrpcHeaders.newHeaders(this);
 
   @override
   String get csrf => _csrf;
   late String _csrf =
-      cookieJar.domainCookies['bilibili.com']!['/']!['bili_jct']!.cookie.value;
+      cookieJar.domainCookies['bilibili.com']?['/']?['bili_jct']?.cookie.value ??
+      '';
 
   bool _hasDelete = false;
 
@@ -123,6 +126,11 @@ class LoginAccount extends Account {
   @override
   Future<void>? onChange() {
     if (_hasDelete) return null;
+    final latestCsrf =
+        cookieJar.domainCookies['bilibili.com']?['/']?['bili_jct']?.cookie.value;
+    if (latestCsrf != null && latestCsrf.isNotEmpty) {
+      _csrf = latestCsrf;
+    }
     return _box.put(_midStr, this);
   }
 
@@ -136,10 +144,12 @@ class LoginAccount extends Account {
     'expires_in': ?expiresIn,
   };
 
-  late final String _midStr = cookieJar
-      .domainCookies['bilibili.com']!['/']!['DedeUserID']!
-      .cookie
-      .value;
+  late final String _midStr =
+      cookieJar
+          .domainCookies['bilibili.com']?['/']?['DedeUserID']
+          ?.cookie
+          .value ??
+      '';
 
   late final Box<LoginAccount> _box = Accounts.account;
 
@@ -159,7 +169,12 @@ class LoginAccount extends Account {
     accessKey: json['accessKey'],
     refresh: json['refresh'],
     type: (json['type'] as Iterable?)
-        ?.map((i) => AccountType.values[i])
+        ?.map(
+          (i) => i is int && i >= 0 && i < AccountType.values.length
+              ? AccountType.values[i]
+              : null,
+        )
+        .nonNulls
         .toSet(),
     buvid: json['buvid'],
     expiresIn: json['expires_in'],
@@ -167,7 +182,15 @@ class LoginAccount extends Account {
 
   static int get _nowInSeconds => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-  Future<void> refreshTokenIfNeeded([_]) async {
+  Future<void>? _refreshInFlight;
+
+  Future<void> refreshTokenIfNeeded([_]) {
+    return _refreshInFlight ??= _doRefreshTokenIfNeeded().whenComplete(
+      () => _refreshInFlight = null,
+    );
+  }
+
+  Future<void> _doRefreshTokenIfNeeded() async {
     try {
       var expiresIn = _expiresIn;
       if (kDebugMode) {
@@ -196,9 +219,17 @@ class LoginAccount extends Account {
 
           final cookie_info = response['cookie_info'] as Map;
           final cookies = cookie_info['cookies'] as List;
-          final SESSDATA =
-              cookies.firstWhere((e) => e['name'] == 'SESSDATA')['value']
-                  as String;
+          String? SESSDATA;
+          for (final e in cookies) {
+            if (e is Map && e['name'] == 'SESSDATA') {
+              final value = e['value'];
+              if (value is String && value.isNotEmpty) {
+                SESSDATA = value;
+              }
+              break;
+            }
+          }
+          if (SESSDATA == null) return;
 
           final confirm = await RefreshHttp.confirmRefresh(
             this,
@@ -215,6 +246,7 @@ class LoginAccount extends Account {
             _accessKey = accessKey;
             _refresh = refresh;
             _expiresIn = nowInSeconds + expires_in;
+            _grpcHeaders?.addAll(GrpcHeaders.newHeaders(this));
 
             final domainCookies = (cookieJar.domainCookies['bilibili.com'] ??= {
               '/': {},
@@ -228,7 +260,9 @@ class LoginAccount extends Account {
 
             onSaveCookie(key: 'SESSDATA', value: SESSDATA);
             for (final cookie in cookies) {
+              if (cookie is! Map) continue;
               final value = cookie['value'];
+              if (value is! String) continue;
               switch (cookie['name']) {
                 case 'bili_jct':
                   _csrf = value;
@@ -282,8 +316,10 @@ class AnonymousAccount extends Account {
   @override
   final Map<String, String> headers = Constants.baseHeaders;
 
+  Map<String, String>? _grpcHeaders;
   @override
-  late final Map<String, String> grpcHeaders = GrpcHeaders.newHeaders(this);
+  Map<String, String> get grpcHeaders =>
+      _grpcHeaders ??= GrpcHeaders.newHeaders(this);
 
   @override
   bool activated = true;
@@ -299,26 +335,50 @@ class AnonymousAccount extends Account {
     GStorage.setting.put(SettingBoxKey.buvid, value);
   }
 
+  static const _buvidRetryCooldown = Duration(seconds: 30);
+
+  bool _buvidInitialized = false;
+  Future<void>? _buvidInitFuture;
+  DateTime? _lastBuvidAttempt;
+
+  void ensureBuvidInitialized() {
+    if (_buvidInitialized || _buvidInitFuture != null) return;
+    final lastAttempt = _lastBuvidAttempt;
+    if (lastAttempt != null &&
+        DateTime.now().difference(lastAttempt) < _buvidRetryCooldown) {
+      return;
+    }
+    _lastBuvidAttempt = DateTime.now();
+    late final Future<void> future;
+    future = _getBuvid().whenComplete(() {
+      if (identical(_buvidInitFuture, future)) {
+        _buvidInitFuture = null;
+      }
+    });
+    _buvidInitFuture = future;
+  }
+
   @override
   Future<void> delete() {
+    _buvidInitialized = false;
+    _buvidInitFuture = null;
+    _lastBuvidAttempt = null;
     grpcHeaders['x-bili-fawkes-req-bin'] = GrpcHeaders.fawkes;
-    return cookieJar.deleteAll().whenComplete(_getBuvid);
+    return cookieJar.deleteAll();
   }
 
   static final _instance = AnonymousAccount._();
 
-  AnonymousAccount._() {
-    _getBuvid();
-  }
+  AnonymousAccount._();
 
   Future<void> _getBuvid() async {
     try {
       final res = await Request().get(
         '/x/frontend/finger/spi',
-        options: Options(extra: {'account': const NoAccount()}),
+        options: Options(extra: {'account': const NoAccount(), 'silent': true}),
       );
       final resData = res.data;
-      if (resData['code'] == 0) {
+      if (resData is Map && resData['code'] == 0) {
         final data = resData['data'];
         final String b3 = data['b_3'];
         final String b4 = data['b_4'];
@@ -335,8 +395,9 @@ class AnonymousAccount extends Account {
           ..['buvid4'] = SerializableCookie(
             Cookie('buvid4', b4)..setBiliDomain(),
           );
+        _buvidInitialized = true;
       } else {
-        throw resData;
+        throw resData ?? StateError('Empty buvid response');
       }
     } catch (_) {
       cookieJar.setBuvid3();

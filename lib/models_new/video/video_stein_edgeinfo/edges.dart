@@ -6,8 +6,11 @@ class Edges {
   Edges({this.questions});
 
   factory Edges.fromJson(Map<String, dynamic> json) => Edges(
-    questions: (json['questions'] as List<dynamic>?)
-        ?.map((e) => Question.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    questions: json['questions'] is List
+        ? (json['questions'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Question.fromJson)
+              .toList()
+        : null,
   );
 }

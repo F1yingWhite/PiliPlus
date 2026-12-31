@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_avatar.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Staff {
   dynamic mid;
@@ -17,13 +18,15 @@ class Staff {
   });
 
   Staff.fromJson(Map<String, dynamic> json) {
-    mid = json["mid"];
-    title = json["title"];
-    name = json["name"];
-    face = json["face"];
-    vip = json["vip"] == null ? null : Vip.fromJson(json["vip"]);
-    official = json['official'] == null
-        ? null
-        : BaseOfficialVerify.fromJson(json['official']);
+    mid = safeToInt(json["mid"]);
+    title = json["title"] is String ? json["title"] as String : null;
+    name = json["name"] is String ? json["name"] as String : null;
+    face = json["face"] is String ? json["face"] as String : null;
+    vip = json["vip"] is Map<String, dynamic>
+        ? Vip.fromJson(json["vip"] as Map<String, dynamic>)
+        : null;
+    official = json['official'] is Map<String, dynamic>
+        ? BaseOfficialVerify.fromJson(json['official'] as Map<String, dynamic>)
+        : null;
   }
 }

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models/dynamics/up.dart';
 import 'package:PiliPlus/models/model_avatar.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class FollowItemModel extends UpItem {
   int? attribute;
@@ -15,17 +16,17 @@ class FollowItemModel extends UpItem {
     this.officialVerify,
   });
 
-  factory FollowItemModel.fromJson(Map<String, dynamic> json) =>
-      FollowItemModel(
-        mid: json['mid'] as int? ?? 0,
-        attribute: json['attribute'] as int?,
-        uname: json['uname'] as String?,
-        face: json['face'] as String?,
-        sign: json['sign'] as String?,
-        officialVerify: json['official_verify'] == null
-            ? null
-            : BaseOfficialVerify.fromJson(
-                json['official_verify'] as Map<String, dynamic>,
-              ),
-      );
+  factory FollowItemModel.fromJson(Map<String, dynamic> json) {
+    final officialVerify = json['official_verify'];
+    return FollowItemModel(
+      mid: safeToInt(json['mid']) ?? 0,
+      attribute: safeToInt(json['attribute']),
+      uname: json['uname'] is String ? json['uname'] as String : null,
+      face: json['face'] is String ? json['face'] as String : null,
+      sign: json['sign'] is String ? json['sign'] as String : null,
+      officialVerify: officialVerify is Map<String, dynamic>
+          ? BaseOfficialVerify.fromJson(officialVerify)
+          : null,
+    );
+  }
 }

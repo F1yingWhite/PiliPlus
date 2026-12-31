@@ -68,17 +68,21 @@ class LaterItemModel with MultiSelectData {
         bottom: 8,
         type: .gray,
       );
-      yield Positioned(
-        left: 0,
-        bottom: 0,
-        right: 0,
-        child: VideoProgressIndicator(
-          color: colorScheme.primary,
-          backgroundColor: colorScheme.secondaryContainer,
-          progress: progress == -1 ? 1 : progress! / duration!,
-        ),
-      );
-    } else if (duration! > 0) {
+      if (progress == -1 || (duration != null && duration! > 0)) {
+        yield Positioned(
+          left: 0,
+          bottom: 0,
+          right: 0,
+          child: VideoProgressIndicator(
+            color: colorScheme.primary,
+            backgroundColor: colorScheme.secondaryContainer,
+            progress: progress == -1
+                ? 1.0
+                : (progress! / duration!).clamp(0.0, 1.0),
+          ),
+        );
+      }
+    } else if (duration != null && duration! > 0) {
       yield PBadge(
         text: DurationUtils.formatDuration(duration),
         right: 6.0,
@@ -110,40 +114,47 @@ class LaterItemModel with MultiSelectData {
     this.dimension,
   });
 
-  factory LaterItemModel.fromJson(Map<String, dynamic> json) => LaterItemModel(
-    aid: json['aid'] as int?,
-    pic: json['pic'] as String?,
-    title: json['title'] as String?,
-    pubdate: json['pubdate'] as int?,
-    duration: json['duration'] as int?,
-    redirectUrl: json['redirect_url'] as String?,
-    rights: json['rights'] == null
-        ? null
-        : Rights.fromJson(json['rights'] as Map<String, dynamic>),
-    owner: json['owner'] == null
-        ? null
-        : Owner.fromJson(json['owner'] as Map<String, dynamic>),
-    stat: json['stat'] == null
-        ? null
-        : Stat.fromJson(json['stat'] as Map<String, dynamic>),
-    bangumi: json['bangumi'] == null
-        ? null
-        : Bangumi.fromJson(json['bangumi'] as Map<String, dynamic>),
-    subtitle: json['bangumi'] == null
-        ? null
-        : (json['title'] as String).replaceFirst(
-            '${json['bangumi']['season']['title']} ',
-            '',
-          ),
-    cid: json['cid'] as int?,
-    progress: json['progress'] as int?,
-    bvid: json['bvid'] as String?,
-    isPgc: json['is_pgc'] as bool?,
-    pgcLabel: json['pgc_label'] == '' ? null : json['pgc_label'],
-    isPugv: json['is_pugv'] as bool?,
-    isCharging: json['charging_pay']?['level'] != null,
-    dimension: json['dimension'] == null
-        ? null
-        : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
-  );
+  factory LaterItemModel.fromJson(Map<String, dynamic> json) {
+    final title = json['title'] as String?;
+    final bangumiMap = json['bangumi'] is Map<String, dynamic>
+        ? json['bangumi'] as Map<String, dynamic>
+        : null;
+    final season = bangumiMap?['season'];
+    final seasonTitle = season is Map ? season['title'] : null;
+    final chargingPay = json['charging_pay'];
+    final pgcLabel = json['pgc_label'];
+    return LaterItemModel(
+      aid: json['aid'] as int?,
+      pic: json['pic'] as String?,
+      title: title,
+      pubdate: json['pubdate'] as int?,
+      duration: json['duration'] as int?,
+      redirectUrl: json['redirect_url'] as String?,
+      rights: json['rights'] is Map<String, dynamic>
+          ? Rights.fromJson(json['rights'] as Map<String, dynamic>)
+          : null,
+      owner: json['owner'] is Map<String, dynamic>
+          ? Owner.fromJson(json['owner'] as Map<String, dynamic>)
+          : null,
+      stat: json['stat'] is Map<String, dynamic>
+          ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+          : null,
+      bangumi: bangumiMap == null ? null : Bangumi.fromJson(bangumiMap),
+      subtitle: bangumiMap == null || title == null
+          ? null
+          : seasonTitle is String
+          ? title.replaceFirst('$seasonTitle ', '')
+          : title,
+      cid: json['cid'] as int?,
+      progress: json['progress'] as int?,
+      bvid: json['bvid'] as String?,
+      isPgc: json['is_pgc'] as bool?,
+      pgcLabel: pgcLabel is String && pgcLabel.isNotEmpty ? pgcLabel : null,
+      isPugv: json['is_pugv'] as bool?,
+      isCharging: chargingPay is Map && chargingPay['level'] != null,
+      dimension: json['dimension'] is Map<String, dynamic>
+          ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)
+          : null,
+    );
+  }
 }

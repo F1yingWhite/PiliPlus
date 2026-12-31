@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_article/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceArticleData {
   int? count;
@@ -9,10 +10,13 @@ class SpaceArticleData {
 
   factory SpaceArticleData.fromJson(Map<String, dynamic> json) =>
       SpaceArticleData(
-        count: json['count'] as int?,
-        item: (json['item'] as List<dynamic>?)
-            ?.map((e) => SpaceArticleItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        listsCount: json['lists_count'] as int?,
+        count: safeToInt(json['count']),
+        item: json['item'] is List
+            ? (json['item'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(SpaceArticleItem.fromJson)
+                  .toList()
+            : null,
+        listsCount: safeToInt(json['lists_count']),
       );
 }

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_feed_index/card_data_list_item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class CardDataItem {
   final List<CardLiveItem>? list;
@@ -9,14 +10,21 @@ class CardDataItem {
     this.extraInfo,
   });
 
-  factory CardDataItem.fromJson(Map<String, dynamic> json) => CardDataItem(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => CardLiveItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    extraInfo: json['extra_info'] == null
-        ? null
-        : ExtraInfo.fromJson(json['extra_info'] as Map<String, dynamic>),
-  );
+  factory CardDataItem.fromJson(Map<String, dynamic> json) {
+    final list = json['list'];
+    final extraInfo = json['extra_info'];
+    return CardDataItem(
+      list: list is List
+          ? list
+                .whereType<Map<String, dynamic>>()
+                .map(CardLiveItem.fromJson)
+                .toList()
+          : null,
+      extraInfo: extraInfo is Map<String, dynamic>
+          ? ExtraInfo.fromJson(extraInfo)
+          : null,
+    );
+  }
 
   static const kAreaEntrance = CardDataItem(
     list: [
@@ -98,6 +106,6 @@ class ExtraInfo {
   int? totalCount;
 
   ExtraInfo.fromJson(Map<String, dynamic> json) {
-    totalCount = json['total_count'];
+    totalCount = safeToInt(json['total_count']);
   }
 }

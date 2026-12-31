@@ -28,9 +28,10 @@ class _HistorySearchPageState
   @override
   Widget buildList(List<HistoryItemModel> list) {
     return SliverGrid.builder(
+      addAutomaticKeepAlives: false,
       gridDelegate: gridDelegate,
       itemBuilder: (context, index) {
-        if (index == list.length - 1) {
+        if (index >= list.length - 4) {
           controller.onLoadMore();
         }
         final item = list[index];

@@ -28,7 +28,8 @@ import 'package:PiliPlus/common/widgets/image_viewer/loading_indicator.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/viewer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
-import 'package:PiliPlus/main.dart' show tmpPadding;
+import 'package:PiliPlus/main.dart'
+    show ensureMediaKitInitialized, tmpPadding;
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
@@ -43,7 +44,8 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/gestures.dart' show LongPressGestureRecognizer;
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart'
+    show HapticFeedback, SystemUiOverlayStyle;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide Image, LoadingIndicator;
 import 'package:media_kit/media_kit.dart';
@@ -101,6 +103,7 @@ class _GalleryViewerState extends State<GalleryViewer>
   }
 
   late final LongPressGestureRecognizer _longPressGestureRecognizer;
+  Timer? _tapEnableTimer;
 
   late final AnimationController _animateController;
   late final Animation<Color?> _opacityAnimation;
@@ -108,6 +111,12 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   Offset _offset = Offset.zero;
   bool _dragging = false;
+
+  static final int? _maxDecodeWidth = PlatformUtils.isOhos
+      ? 2560
+      : PlatformUtils.isMobile
+      ? 3072
+      : null;
 
   String _getActualUrl(String url) {
     return _quality != 100
@@ -117,6 +126,7 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   Future<void> _initPlayer() async {
     assert(_player == null);
+    ensureMediaKitInitialized();
     final player = await Player.create();
     _videoController = await VideoController.create(player);
     if (!mounted) {
@@ -125,6 +135,9 @@ class _GalleryViewerState extends State<GalleryViewer>
       return;
     }
     _player = player;
+    if (widget.sources.isEmpty || _currIndex.value >= widget.sources.length) {
+      return;
+    }
     final currItem = widget.sources[_currIndex.value];
     if (currItem.sourceType == .livePhoto) {
       player.open(Media(currItem.liveUrl!));
@@ -136,13 +149,20 @@ class _GalleryViewerState extends State<GalleryViewer>
   void initState() {
     super.initState();
     _quality = Pref.previewQ;
-    _currIndex = widget.initIndex.obs;
-    final item = widget.sources[widget.initIndex];
-    _playIfNeeded(item);
+    final initialIndex = widget.sources.isEmpty
+        ? 0
+        : widget.initIndex.clamp(0, widget.sources.length - 1);
+    _currIndex = initialIndex.obs;
+    if (widget.sources.isNotEmpty) {
+      _playIfNeeded(widget.sources[initialIndex]);
+    }
 
-    _pageController = PageController(initialPage: widget.initIndex);
+    _pageController = PageController(initialPage: initialIndex);
 
-    final gestureSettings = MediaQuery.maybeGestureSettingsOf(Get.context!);
+    final ctx = Get.context;
+    final gestureSettings = ctx != null
+        ? MediaQuery.maybeGestureSettingsOf(ctx)
+        : null;
     _tapGestureRecognizer = ImageTapGestureRecognizer()
       // ..onTap = _onTap
       ..gestureSettings = gestureSettings;
@@ -157,7 +177,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       ..onLongPress = _onLongPress
       ..gestureSettings = gestureSettings;
 
-    Timer(const Duration(milliseconds: 300), () {
+    _tapEnableTimer = Timer(const Duration(milliseconds: 300), () {
       if (mounted) {
         _tapGestureRecognizer.onTap = _onTap;
       }
@@ -185,7 +205,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       _hideSystemBar = false;
       return;
     }
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || PlatformUtils.isOhos) {
       if (showSystemBar_) {
         final size = DeviceUtils.size;
         _hideSystemBar = !MaxScreenSize.isWindowMode(
@@ -195,7 +215,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       } else {
         _hideSystemBar = false;
       }
-    } else if (Platform.isIOS || PlatformUtils.isOhos) {
+    } else if (Platform.isIOS) {
       _hideSystemBar = showSystemBar_;
     } else {
       _hideSystemBar = false;
@@ -263,6 +283,7 @@ class _GalleryViewerState extends State<GalleryViewer>
     _updateMoveAnimation();
 
     if (!_animateController.isAnimating) {
+      if (_containerSize.height <= 0) return;
       _animateController.value = _offset.dy.abs() / _containerSize.height;
     }
   }
@@ -278,13 +299,18 @@ class _GalleryViewerState extends State<GalleryViewer>
       if (_animateController.value > 0.2) {
         Get.back();
       } else {
-        _animateController.reverse();
+        _animateController.animateBack(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
       }
     }
   }
 
   @override
   void dispose() {
+    _tapEnableTimer?.cancel();
     _player?.dispose();
     _player = null;
     _videoController = null;
@@ -295,11 +321,20 @@ class _GalleryViewerState extends State<GalleryViewer>
       ..onDoubleTapDown = null
       ..onDoubleTap = null
       ..dispose();
+    _horizontalDragGestureRecognizer.dispose();
     _longPressGestureRecognizer.dispose();
     if (widget.quality != _quality) {
       for (final item in widget.sources) {
         if (item.sourceType == SourceType.networkImage) {
-          CachedNetworkImageProvider(_getActualUrl(item.url)).evict();
+          final provider = CachedNetworkImageProvider(_getActualUrl(item.url));
+          (item.isLongPic
+                  ? provider
+                  : ResizeImage.resizeIfNeeded(
+                      _maxDecodeWidth,
+                      null,
+                      provider,
+                    ))
+              .evict();
         }
       }
     }
@@ -316,9 +351,18 @@ class _GalleryViewerState extends State<GalleryViewer>
     _longPressGestureRecognizer.addPointer(event);
   }
 
+  static const SystemUiOverlayStyle _kOverlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarBrightness: Brightness.dark,
+    statusBarIconBrightness: Brightness.light,
+    systemStatusBarContrastEnforced: false,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.light,
+  );
+
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    final Widget child = Listener(
       behavior: .opaque,
       onPointerDown: _onPointerDown,
       child: Stack(
@@ -352,6 +396,13 @@ class _GalleryViewerState extends State<GalleryViewer>
         ],
       ),
     );
+    if (PlatformUtils.isMobile) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _kOverlayStyle,
+        child: child,
+      );
+    }
+    return child;
   }
 
   Widget get _buildIndicator => Positioned(
@@ -372,12 +423,17 @@ class _GalleryViewerState extends State<GalleryViewer>
           ),
         ),
         alignment: Alignment.center,
-        child: Obx(
-          () => Text(
-            "${_currIndex.value + 1}/${widget.sources.length}",
-            style: const TextStyle(color: Colors.white),
-          ),
-        ),
+        child: widget.sources.isEmpty
+            ? const Text(
+                '0/0',
+                style: TextStyle(color: Colors.white),
+              )
+            : Obx(
+                () => Text(
+                  "${_currIndex.value + 1}/${widget.sources.length}",
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
       ),
     ),
   );
@@ -395,12 +451,14 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   void _onPageChanged(int index) {
     _player?.pause();
-    _playIfNeeded(widget.sources[index]);
+    if (index >= 0 && index < widget.sources.length) {
+      _playIfNeeded(widget.sources[index]);
+    }
     _currIndex.value = index;
     widget.onPageChanged?.call(index);
   }
 
-  late final ValueChanged<int>? _onChangePage = widget.sources.length == 1
+  late final ValueChanged<int>? _onChangePage = widget.sources.length <= 1
       ? null
       : (int offset) {
           final currPage = _pageController.page?.round() ?? 0;
@@ -425,6 +483,7 @@ class _GalleryViewerState extends State<GalleryViewer>
         child = Image.file(
           placeholder: null,
           File(item.url),
+          cacheWidth: item.isLongPic ? null : _maxDecodeWidth,
           filterQuality: .low,
           minScale: widget.minScale,
           maxScale: widget.maxScale,
@@ -438,8 +497,17 @@ class _GalleryViewerState extends State<GalleryViewer>
         );
       case SourceType.networkImage:
         final isLongPic = item.isLongPic;
+        final ImageProvider imageProvider = CachedNetworkImageProvider(
+          _getActualUrl(item.url),
+        );
         child = Image(
-          image: CachedNetworkImageProvider(_getActualUrl(item.url)),
+          image: isLongPic
+              ? imageProvider
+              : ResizeImage.resizeIfNeeded(
+                  _maxDecodeWidth,
+                  null,
+                  imageProvider,
+                ),
           minScale: widget.minScale,
           maxScale: widget.maxScale,
           containerSize: _containerSize,
@@ -481,7 +549,11 @@ class _GalleryViewerState extends State<GalleryViewer>
               : const SizedBox.shrink(),
         );
     }
-    return Hero(tag: '${item.url}${widget.tag}', child: child);
+    if (widget.sources.indexWhere((e) => !e.isLongPic && e.url == item.url) ==
+        index) {
+      return Hero(tag: '${item.url}${widget.tag}', child: child);
+    }
+    return child;
   }
 
   static const Duration _kTapDiff = Duration(milliseconds: 300);
@@ -496,11 +568,12 @@ class _GalleryViewerState extends State<GalleryViewer>
   }
 
   void _onLongPress() {
+    if (widget.sources.isEmpty || _currIndex.value >= widget.sources.length) {
+      return;
+    }
     final item = widget.sources[_currIndex.value];
     if (item.sourceType == .fileImage) return;
-    if (!PlatformUtils.isOhos) {
-      HapticFeedback.mediumImpact();
-    }
+    HapticFeedback.mediumImpact();
     showDialog(
       context: context,
       builder: (context) => SimpleDialog(
@@ -569,6 +642,9 @@ class _GalleryViewerState extends State<GalleryViewer>
   }
 
   void _showDesktopMenu(TapUpDetails details) {
+    if (widget.sources.isEmpty || _currIndex.value >= widget.sources.length) {
+      return;
+    }
     final item = widget.sources[_currIndex.value];
     if (item.sourceType == .fileImage) return;
     showMenu(

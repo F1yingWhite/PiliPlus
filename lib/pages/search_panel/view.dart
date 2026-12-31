@@ -55,6 +55,7 @@ abstract class CommonSearchPanelState<
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ?buildHeader(),
           ViewSliverSafeArea.bottom(

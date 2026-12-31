@@ -167,6 +167,9 @@ class _FollowPageState extends State<FollowPage>
               controller: _followController.tabController,
               tabs: List.generate(_followController.tabs.length, (index) {
                 return Obx(() {
+                  if (index >= _followController.tabs.length) {
+                    return const Tab(text: '');
+                  }
                   final item = _followController.tabs[index];
                   int? count = item.count;
                   if (BiliUtils.isCustomFollowTag(item.tagid)) {

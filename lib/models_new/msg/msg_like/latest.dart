@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/msg/msg_like/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Latest {
   List<MsgLikeItem>? items;
@@ -7,9 +8,12 @@ class Latest {
   Latest({this.items, this.lastViewAt});
 
   factory Latest.fromJson(Map<String, dynamic> json) => Latest(
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => MsgLikeItem.fromJson(e))
-        .toList(),
-    lastViewAt: json['last_view_at'] as int?,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(MsgLikeItem.fromJson)
+              .toList()
+        : null,
+    lastViewAt: safeToInt(json['last_view_at']),
   );
 }

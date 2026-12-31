@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class ViewPoint {
   int? type;
@@ -16,17 +17,20 @@ class ViewPoint {
   });
 
   factory ViewPoint.fromJson(Map<String, dynamic> json) => ViewPoint(
-    type: json["type"],
-    from: json["from"],
-    to: json["to"],
-    content: json["content"],
-    imgUrl: json["imgUrl"],
+    type: safeToInt(json["type"]),
+    from: safeToInt(json["from"]),
+    to: safeToInt(json["to"]),
+    content: json["content"] is String ? json["content"] as String : null,
+    imgUrl: json["imgUrl"] is String ? json["imgUrl"] as String : null,
   );
 
   static List<ViewPoint>? fromCache(dynamic viewPoints) {
-    if (viewPoints == null) return null;
+    if (viewPoints is! List) return null;
     try {
-      return (viewPoints as List?)?.map((e) => ViewPoint.fromJson(e)).toList();
+      return viewPoints
+          .whereType<Map<String, dynamic>>()
+          .map(ViewPoint.fromJson)
+          .toList();
     } catch (_) {}
     return null;
   }
@@ -40,7 +44,10 @@ class ViewPoint {
   };
 
   ViewPointSegment toSegment(double duration) {
-    final end = (to! / duration).clamp(0.0, 1.0);
+    final to = this.to;
+    final end = to != null && duration.isFinite && duration > 0
+        ? (to / duration).clamp(0.0, 1.0)
+        : 0.0;
     return ViewPointSegment(
       end: end,
       title: content,

@@ -44,6 +44,7 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           controller: controller.scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(() => _buildBody(controller.loadingState.value)),

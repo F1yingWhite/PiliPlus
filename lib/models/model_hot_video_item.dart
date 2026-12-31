@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 // 稍后再看, 排行榜等网页返回也使用该类
 class HotVideoItemModel extends HorizontalVideoModel with MultiSelectData {
@@ -16,32 +17,38 @@ class HotVideoItemModel extends HorizontalVideoModel with MultiSelectData {
   String? pubLocation;
 
   HotVideoItemModel.fromJson(Map<String, dynamic> json) {
-    aid = json["aid"];
-    cid = json["cid"];
+    aid = safeToInt(json["aid"]);
+    cid = safeToInt(json["cid"]);
     bvid = json["bvid"];
-    videos = json["videos"];
-    tid = json["tid"];
+    videos = safeToInt(json["videos"]);
+    tid = safeToInt(json["tid"]);
     tname = json["tname"];
-    copyright = json["copyright"];
+    copyright = safeToInt(json["copyright"]);
     cover = json["pic"];
-    title = json["title"];
-    pubdate = json["pubdate"];
-    ctime = json["ctime"];
+    title = json["title"]?.toString() ?? '';
+    pubdate = safeToInt(json["pubdate"]);
+    ctime = safeToInt(json["ctime"]);
     desc = json["desc"];
-    state = json["state"];
-    duration = json["duration"];
-    owner = Owner.fromJson(json["owner"]);
-    stat = HotStat.fromJson(json['stat']);
-    dimension = json['dimension'] == null
-        ? null
-        : Dimension.fromJson(json['dimension']);
+    state = safeToInt(json["state"]);
+    duration = safeToInt(json["duration"]) ?? 0;
+    owner = json["owner"] is Map<String, dynamic>
+        ? Owner.fromJson(json["owner"] as Map<String, dynamic>)
+        : Owner();
+    stat = json['stat'] is Map<String, dynamic>
+        ? HotStat.fromJson(json['stat'] as Map<String, dynamic>)
+        : HotStat.fromJson(const {});
+    dimension = json['dimension'] is Map<String, dynamic>
+        ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)
+        : null;
     firstFrame = json["first_frame"];
     pubLocation = json["pub_location"];
     redirectUrl = json['redirect_url'];
     progress = json['progress'];
-    if (json['charging_pay']?['level'] != null) {
+    final chargingPay = json['charging_pay'];
+    final rights = json['rights'];
+    if (chargingPay is Map && chargingPay['level'] != null) {
       badge = '充电专属';
-    } else if (json['rights']?['is_cooperation'] == 1) {
+    } else if (rights is Map && rights['is_cooperation'] == 1) {
       badge = '合作';
     } else {
       badge = json['pgc_label'];

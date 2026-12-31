@@ -6,7 +6,6 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space/data.dart';
-import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
 import 'package:PiliPlus/models_new/space/space_article/item.dart';
 import 'package:PiliPlus/models_new/space/space_audio/item.dart';
@@ -108,24 +107,49 @@ class _MemberHomeState extends State<MemberHome>
         final seasons = response.season?.item;
 
         return CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           physics: platformAlwaysClampingPhysics,
           slivers: [
             if (archives != null && archives.isNotEmpty)
-              ..._buildArchive(response.archive!.count!, archives),
+              ..._buildArchive(
+                response.archive?.count ?? archives.length,
+                archives,
+              ),
             if (favourites != null && favourites.isNotEmpty)
-              ..._buildFavourite(response.favourite2!.count!, favourites),
+              ..._buildFavourite(
+                response.favourite2?.count ?? favourites.length,
+                favourites,
+              ),
             if (coinArchives != null && coinArchives.isNotEmpty)
-              ..._buildCoinArchive(response.coinArchive!.count!, coinArchives),
+              ..._buildCoinArchive(
+                response.coinArchive?.count ?? coinArchives.length,
+                coinArchives,
+              ),
             if (likeArchives != null && likeArchives.isNotEmpty)
-              ..._buildLikeArchive(response.likeArchive!.count!, likeArchives),
+              ..._buildLikeArchive(
+                response.likeArchive?.count ?? likeArchives.length,
+                likeArchives,
+              ),
             if (articles != null && articles.isNotEmpty)
-              ..._buildArticle(response.article!.count!, articles),
+              ..._buildArticle(
+                response.article?.count ?? articles.length,
+                articles,
+              ),
             if (audios != null && audios.isNotEmpty)
-              ..._buildAudio(response.audios!.count!, audios),
+              ..._buildAudio(
+                response.audios?.count ?? audios.length,
+                audios,
+              ),
             if (comics != null && comics.isNotEmpty)
-              ..._buildComic(response.comic!.count!, comics),
+              ..._buildComic(
+                response.comic?.count ?? comics.length,
+                comics,
+              ),
             if (seasons != null && seasons.isNotEmpty)
-              ..._buildSeason(response.season!.count!, seasons),
+              ..._buildSeason(
+                response.season?.count ?? seasons.length,
+                seasons,
+              ),
             ?_buildLiveItem,
             const ViewSliverSafeArea.bottom(),
           ],
@@ -213,9 +237,9 @@ class _MemberHomeState extends State<MemberHome>
             ),
             moreTextButton(
               onTap: () {
-                int index = _ctr.tab2!.indexWhere(
-                  (item) => item.param == param,
-                );
+                final tab2 = _ctr.tab2;
+                final index =
+                    tab2?.indexWhere((item) => item.param == param) ?? -1;
                 if (index != -1) {
                   if (const [
                     'video',
@@ -223,20 +247,20 @@ class _MemberHomeState extends State<MemberHome>
                     'audio',
                     'comic',
                   ].contains(param1)) {
-                    List<SpaceTab2Item> items = _ctr.tab2!
-                        .firstWhere((item) => item.param == param)
-                        .items!;
-                    int index1 = items.indexWhere(
-                      (item) => item.param == param1,
-                    );
+                    final items = tab2![index].items;
+                    final index1 =
+                        items?.indexWhere((item) => item.param == param1) ?? -1;
                     if (index1 != -1) {
                       try {
                         final contributeCtr = Get.find<MemberContributeCtr>(
                           tag: widget.heroTag,
                         );
                         // contributeCtr.tabController?.animateTo(index1);
-                        if (contributeCtr.tabController?.index != index1) {
-                          contributeCtr.tabController?.index = index1;
+                        final tabController = contributeCtr.tabController;
+                        if (tabController != null &&
+                            index1 < tabController.length &&
+                            tabController.index != index1) {
+                          tabController.index = index1;
                         }
                         // if (kDebugMode) debugPrint('initialized');
                       } catch (e) {
@@ -245,7 +269,11 @@ class _MemberHomeState extends State<MemberHome>
                       }
                     }
                   }
-                  _ctr.tabController?.animateTo(index);
+                  final mainTabController = _ctr.tabController;
+                  if (mainTabController != null &&
+                      index < mainTabController.length) {
+                    mainTabController.animateTo(index);
+                  }
                 } else {
                   if (param == 'coinArchive') {
                     Get.to(

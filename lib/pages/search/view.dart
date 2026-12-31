@@ -44,7 +44,7 @@ class _SearchPageState extends State<SearchPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
-    isPortrait = MediaQuery.isPortraitOf(context);
+    isPortrait = MediaQuery.sizeOf(context).width < 600;
   }
 
   @override
@@ -61,6 +61,7 @@ class _SearchPageState extends State<SearchPage> {
       body: ViewSafeArea.horizontal(
         child: ViewInsetsSafeArea(
           child: CustomScrollView(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             slivers: [
               if (_searchController.searchSuggestion) _buildSearchSuggest(),
               if (isPortrait) ...[

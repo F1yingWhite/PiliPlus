@@ -18,9 +18,9 @@ class RefreshIndicator_ extends StatefulWidget {
 }
 
 class _RefreshIndicatorState extends State<RefreshIndicator_>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late Color _color;
-  late final StreamSubscription _listener;
+  late StreamSubscription _listener;
   late final AnimationController _scaleController;
 
   void _onRefreshChanged(bool isRefreshing) {
@@ -43,9 +43,24 @@ class _RefreshIndicatorState extends State<RefreshIndicator_>
     super.initState();
     _scaleController = AnimationController(
       vsync: this,
+      value: widget.isRefreshing.value ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 200),
     );
     _listener = widget.isRefreshing.listen(_onRefreshChanged);
+  }
+
+  @override
+  void didUpdateWidget(RefreshIndicator_ oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isRefreshing != oldWidget.isRefreshing) {
+      _listener.cancel();
+      _listener = widget.isRefreshing.listen(_onRefreshChanged);
+      if (widget.isRefreshing.value) {
+        _scaleController.value = 1;
+      } else if (!_scaleController.isDismissed) {
+        _scaleController.reverse().whenComplete(_stopProgress);
+      }
+    }
   }
 
   @override
@@ -60,13 +75,15 @@ class _RefreshIndicatorState extends State<RefreshIndicator_>
     super.didChangeDependencies();
     final colorScheme = ColorScheme.of(context);
     _color = colorScheme.isDark
-        ? colorScheme.onInverseSurface
+        ? (colorScheme.surface == Colors.black
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.onInverseSurface)
         : colorScheme.surface;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isRefreshing.value) {
+    if (!widget.isRefreshing.value && _scaleController.isDismissed) {
       return const SizedBox.shrink();
     }
     return ScaleTransition(
@@ -80,7 +97,9 @@ class _RefreshIndicatorState extends State<RefreshIndicator_>
             color: _color,
             child: const Padding(
               padding: .all(6),
-              child: CircularProgressIndicator(strokeWidth: 2.5),
+              child: RepaintBoundary(
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
             ),
           ),
         ),

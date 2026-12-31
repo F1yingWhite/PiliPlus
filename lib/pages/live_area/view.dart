@@ -1,4 +1,3 @@
-import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -97,10 +96,13 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                               child: e.areaList.isNullOrEmpty
                                   ? const SizedBox.shrink()
                                   : CustomScrollView(
+                                      scrollCacheExtent:
+                                          const ScrollCacheExtent.pixels(600),
                                       slivers: [
                                         ViewSliverSafeArea.bottom(
                                           minTop: 12,
                                           sliver: SliverGrid.builder(
+                                            addAutomaticKeepAlives: false,
                                             gridDelegate:
                                                 const SliverGridDelegateWithMaxCrossAxisExtent(
                                                   maxCrossAxisExtent: 100,
@@ -115,33 +117,27 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                                                 theme: theme,
                                                 item: item,
                                                 onPressed: () {
-                                                  // success
-                                                  bool? isFav = _controller
-                                                      .favInfo[item.id];
-                                                  if (isFav == true) {
-                                                    _controller.favInfo[item
-                                                            .id] =
-                                                        false;
-                                                    _controller.favState
-                                                      ..value.data.remove(item)
-                                                      ..refresh();
-                                                    (context as Element)
-                                                        .markNeedsBuild();
-                                                  } else {
-                                                    // check
-                                                    if (_controller
-                                                        .favState
-                                                        .value
-                                                        .isSuccess) {
+                                                  if (_controller.favState.value
+                                                      case Success(
+                                                        :final response,
+                                                      )) {
+                                                    final isFav = _controller
+                                                        .favInfo[item.id];
+                                                    if (isFav == true) {
+                                                      _controller.favInfo[item
+                                                              .id] =
+                                                          false;
+                                                      response.remove(item);
+                                                    } else {
                                                       _controller.favInfo[item
                                                               .id] =
                                                           true;
-                                                      _controller.favState
-                                                        ..value.data.add(item)
-                                                        ..refresh();
-                                                      (context as Element)
-                                                          .markNeedsBuild();
+                                                      response.add(item);
                                                     }
+                                                    _controller.favState
+                                                        .refresh();
+                                                    (context as Element)
+                                                        .markNeedsBuild();
                                                   }
                                                 },
                                               );
@@ -258,7 +254,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                item.name!,
+                item.name ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12),
@@ -279,19 +275,29 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                       isFav = response.contains(item);
                       _controller.favInfo[item.id] = isFav;
                     }
-                    return iconButton(
-                      size: 17,
-                      iconSize: 13,
-                      icon: isFav
-                          ? const Icon(MdiIcons.check)
-                          : const Icon(MdiIcons.plus),
-                      bgColor: isFav
-                          ? theme.colorScheme.onInverseSurface
-                          : theme.colorScheme.secondaryContainer,
-                      iconColor: isFav
-                          ? theme.colorScheme.outline
-                          : theme.colorScheme.onSecondaryContainer,
-                      onPressed: onPressed,
+                    return IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isFav
+                                ? (theme.colorScheme.surface == Colors.black
+                                      ? theme.colorScheme.surfaceContainerHigh
+                                      : theme.colorScheme.onInverseSurface)
+                                : theme.colorScheme.secondaryContainer,
+                          ),
+                          child: SizedBox.square(
+                            dimension: 17,
+                            child: Icon(
+                              isFav ? MdiIcons.check : MdiIcons.plus,
+                              size: 13,
+                              color: isFav
+                                  ? theme.colorScheme.outline
+                                  : theme.colorScheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ),
                     );
                   }
                 }
@@ -320,7 +326,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
             borderRadius: const BorderRadius.all(Radius.circular(4)),
           ),
           child: SearchText(
-            text: item.name!,
+            text: item.name ?? '',
             fontSize: 14,
             bgColor: Colors.transparent,
             padding: const .symmetric(horizontal: 12, vertical: 4),
@@ -346,17 +352,27 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
           child: Obx(() {
             if (_controller.isEditing.value) {
               final isDark = theme.brightness == Brightness.dark;
-              return iconButton(
-                size: 16,
-                iconSize: 12,
-                icon: const Icon(Icons.horizontal_rule),
-                bgColor: isDark
-                    ? theme.colorScheme.error
-                    : theme.colorScheme.errorContainer,
-                iconColor: isDark
-                    ? theme.colorScheme.onError
-                    : theme.colorScheme.onErrorContainer,
-                onPressed: onPressed,
+              return IgnorePointer(
+                child: ExcludeSemantics(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isDark
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.errorContainer,
+                    ),
+                    child: SizedBox.square(
+                      dimension: 16,
+                      child: Icon(
+                        Icons.horizontal_rule,
+                        size: 12,
+                        color: isDark
+                            ? theme.colorScheme.onError
+                            : theme.colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ),
               );
             }
             return const SizedBox.shrink();

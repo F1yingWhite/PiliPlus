@@ -66,6 +66,7 @@ class PgcReviewController
       mediaId: mediaId,
       reviewId: reviewId,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       int likes = item.stat?.likes ?? 0;
       item.stat
@@ -89,11 +90,12 @@ class PgcReviewController
       mediaId: mediaId,
       reviewId: reviewId,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       item.stat?.disliked = isDislike ? 0 : 1;
       if (!isDislike) {
         if (item.stat?.liked == 1) {
-          item.stat!.likes = item.stat!.likes! - 1;
+          item.stat?.likes = (item.stat?.likes ?? 1) - 1;
         }
         item.stat?.liked = 0;
       }
@@ -103,15 +105,21 @@ class PgcReviewController
     }
   }
 
-  Future<void> onDel(int index, int reviewId) async {
+  Future<void> onDel(int reviewId) async {
     final res = await PgcHttp.pgcReviewDel(
       mediaId: mediaId,
       reviewId: reviewId,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        final prevLen = list.length;
+        list.removeWhere((e) => e.reviewId == reviewId);
+        if (list.length != prevLen) {
+          loadingState.refresh();
+        }
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();

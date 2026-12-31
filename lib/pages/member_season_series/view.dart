@@ -48,6 +48,7 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
   Widget build(BuildContext context) {
     super.build(context);
     return CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       physics: platformAlwaysClampingPhysics,
       slivers: [
         ViewSliverSafeArea.bottom(
@@ -66,21 +67,22 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   SpaceSsModel item = response[index];
                   return SeasonSeriesCard(
                     item: item,
                     onTap: () {
-                      bool isSeason = item.meta!.seasonId != null;
-                      dynamic id = isSeason
-                          ? item.meta!.seasonId
-                          : item.meta!.seriesId;
+                      final meta = item.meta;
+                      if (meta == null) return;
+                      bool isSeason = meta.seasonId != null;
+                      dynamic id = isSeason ? meta.seasonId : meta.seriesId;
                       Get.to(
                         SimpleScaffold(
-                          appBar: AppBar(title: Text(item.meta!.name!)),
+                          appBar: AppBar(title: Text(meta.name ?? '')),
                           body: ViewSafeArea.horizontal(
                             child: MemberVideo(
                               type: isSeason
@@ -90,7 +92,7 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
                               mid: widget.mid,
                               seasonId: isSeason ? id : null,
                               seriesId: isSeason ? null : id,
-                              title: item.meta!.name,
+                              title: meta.name,
                             ),
                           ),
                         ),

@@ -37,6 +37,7 @@ class _ReplySearchChildPageState extends State<ReplySearchChildPage>
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -54,8 +55,9 @@ class _ReplySearchChildPageState extends State<ReplySearchChildPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   return ReplySearchItem(

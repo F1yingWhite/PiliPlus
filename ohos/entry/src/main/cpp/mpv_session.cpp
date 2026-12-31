@@ -65,15 +65,26 @@ MediaFailure ClassifyMediaFailure(const char *message)
     return {};
 }
 
+void NotifySession(Session &s)
+{
+    if (s.closing.load(std::memory_order_acquire) || !s.onNotify) return;
+    if (!s.notifyPending.exchange(true, std::memory_order_acq_rel)) {
+        s.onNotify(s.nativeId);
+    }
+}
+
 void PushEvent(Session &s, Event event)
 {
-    std::lock_guard<std::mutex> lock(s.stateMutex);
-    if (s.events.size() >= 256) {
-        s.events.clear();
-        s.events.push_back({"error", -1, s.state.position, MPV_ERROR_EVENT_QUEUE_FULL});
+    {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        if (s.events.size() >= 256) {
+            s.events.clear();
+            s.events.push_back({"error", -1, s.state.position, MPV_ERROR_EVENT_QUEUE_FULL});
+        }
+        event.position = s.state.audioPts >= 0 ? s.state.audioPts : s.state.position;
+        s.events.push_back(std::move(event));
     }
-    event.position = s.state.audioPts >= 0 ? s.state.audioPts : s.state.position;
-    s.events.push_back(std::move(event));
+    NotifySession(s);
 }
 
 double QueryDisplayFps()
@@ -108,11 +119,17 @@ void MarkVideoSurface(uint64_t surface)
     if (window) OH_NativeWindow_DestroyNativeWindow(window);
 }
 
-void RefreshDisplayTiming(Session &s)
+void RefreshDisplayTiming(Session &s, bool force = false)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (now < s.nextDisplayRefresh) return;
-    s.nextDisplayRefresh = now + std::chrono::seconds(2);
+    if (force) {
+        // Keep at least a 1s guard even on forced refreshes (e.g. rapid resize drags).
+        if (s.nextDisplayRefresh != std::chrono::steady_clock::time_point{} &&
+            now + std::chrono::seconds(9) < s.nextDisplayRefresh) return;
+    } else if (now < s.nextDisplayRefresh) {
+        return;
+    }
+    s.nextDisplayRefresh = now + std::chrono::seconds(10);
     const double fps = QueryDisplayFps();
     if (s.diagnostics) {
         // This pinned core does not notify display-sync-active on TICK or mode
@@ -144,6 +161,7 @@ enum class PropertyId : uint64_t {
     AudioPts,
     BiliAudioState,
     TrackList,
+    Seekable,
     VideoWidth,
     VideoHeight,
     Pause,
@@ -182,21 +200,23 @@ constexpr ObservedProperty kCoreProperties[] = {
     {PropertyId::TimePos, "time-pos", MPV_FORMAT_DOUBLE},
     {PropertyId::Duration, "duration", MPV_FORMAT_DOUBLE},
     {PropertyId::AudioPts, "audio-pts", MPV_FORMAT_DOUBLE},
-    {PropertyId::BiliAudioState, "bili-audio-state", MPV_FORMAT_NODE},
     {PropertyId::TrackList, "track-list", MPV_FORMAT_NODE},
-    {PropertyId::VideoWidth, "video-params/w", MPV_FORMAT_INT64},
-    {PropertyId::VideoHeight, "video-params/h", MPV_FORMAT_INT64},
+    {PropertyId::Seekable, "seekable", MPV_FORMAT_FLAG},
+    {PropertyId::VideoWidth, "dwidth", MPV_FORMAT_INT64},
+    {PropertyId::VideoHeight, "dheight", MPV_FORMAT_INT64},
     {PropertyId::Pause, "pause", MPV_FORMAT_FLAG},
     {PropertyId::PausedForCache, "paused-for-cache", MPV_FORMAT_FLAG},
     {PropertyId::EofReached, "eof-reached", MPV_FORMAT_FLAG},
     {PropertyId::Speed, "speed", MPV_FORMAT_DOUBLE},
     {PropertyId::HwdecCurrent, "hwdec-current", MPV_FORMAT_STRING},
     {PropertyId::DemuxerCacheDuration, "demuxer-cache-duration", MPV_FORMAT_DOUBLE},
+    {PropertyId::ContainerFps, "container-fps", MPV_FORMAT_DOUBLE},
     {PropertyId::SourceTransfer, "video-params/gamma", MPV_FORMAT_STRING},
     {PropertyId::TargetTransfer, "video-target-params/gamma", MPV_FORMAT_STRING},
 };
 
 constexpr ObservedProperty kDiagnosticProperties[] = {
+    {PropertyId::BiliAudioState, "bili-audio-state", MPV_FORMAT_NODE},
     {PropertyId::Volume, "volume", MPV_FORMAT_DOUBLE},
     {PropertyId::CacheSpeed, "cache-speed", MPV_FORMAT_INT64},
     {PropertyId::SourcePrimaries, "video-params/primaries", MPV_FORMAT_STRING},
@@ -208,7 +228,6 @@ constexpr ObservedProperty kDiagnosticProperties[] = {
     {PropertyId::DecoderFrameDropCount, "decoder-frame-drop-count", MPV_FORMAT_INT64},
     {PropertyId::DisplayFps, "display-fps", MPV_FORMAT_DOUBLE},
     {PropertyId::EstimatedDisplayFps, "estimated-display-fps", MPV_FORMAT_DOUBLE},
-    {PropertyId::ContainerFps, "container-fps", MPV_FORMAT_DOUBLE},
     {PropertyId::EstimatedVfFps, "estimated-vf-fps", MPV_FORMAT_DOUBLE},
     {PropertyId::DisplaySyncActive, "display-sync-active", MPV_FORMAT_FLAG},
     {PropertyId::VoDelayedFrameCount, "vo-delayed-frame-count", MPV_FORMAT_INT64},
@@ -229,6 +248,7 @@ PropertyId ResolvePropertyId(const char *name)
 
 void UpdateAudioState(Session &s, const mpv_node *node);
 void RefreshAudioState(Session &s);
+void HandleTrackListChange(Session &s, const mpv_node *trackNode);
 void ValidateRequiredExternalAudio(Session &s);
 
 void ProcessProperty(Session &s, const mpv_event_property &property, uint64_t cookie = 0)
@@ -236,7 +256,14 @@ void ProcessProperty(Session &s, const mpv_event_property &property, uint64_t co
     const PropertyId id = cookie != 0 ? static_cast<PropertyId>(cookie) : ResolvePropertyId(property.name);
     if (id == PropertyId::Unknown) return;
     if (id == PropertyId::TrackList) {
-        ValidateRequiredExternalAudio(s);
+        HandleTrackListChange(s, property.data && property.format == MPV_FORMAT_NODE ?
+            static_cast<const mpv_node *>(property.data) : nullptr);
+        return;
+    }
+    if (id == PropertyId::Seekable) {
+        if (property.data && property.format == MPV_FORMAT_FLAG) {
+            s.seekable = *static_cast<int *>(property.data) != 0;
+        }
         return;
     }
     if (id == PropertyId::BiliAudioState) {
@@ -248,120 +275,160 @@ void ProcessProperty(Session &s, const mpv_event_property &property, uint64_t co
     // before active playback sampling stops and ArkTS classifies completion.
     if (id == PropertyId::EofReached && property.data &&
         property.format == MPV_FORMAT_FLAG && *static_cast<int *>(property.data)) RefreshAudioState(s);
-    std::lock_guard<std::mutex> lock(s.stateMutex);
-    auto setStringOrUnknown = [&](std::string &target) {
-        const char *value = property.data && property.format == MPV_FORMAT_STRING ?
-            *static_cast<char **>(property.data) : nullptr;
-        target = value && value[0] ? value : "unknown";
-    };
-    auto setRateOrUnavailable = [&](double &target) {
-        const double value = property.data && property.format == MPV_FORMAT_DOUBLE ?
-            *static_cast<double *>(property.data) : -1;
-        target = std::isfinite(value) && value > 0 ? value : -1;
-    };
-    switch (id) {
-    case PropertyId::SourcePrimaries: setStringOrUnknown(s.state.sourcePrimaries); return;
-    case PropertyId::SourceTransfer: setStringOrUnknown(s.state.sourceTransfer); return;
-    case PropertyId::SourceFormat: setStringOrUnknown(s.state.sourceFormat); return;
-    case PropertyId::TargetPrimaries: setStringOrUnknown(s.state.targetPrimaries); return;
-    case PropertyId::TargetTransfer: setStringOrUnknown(s.state.targetTransfer); return;
-    case PropertyId::CurrentVo: setStringOrUnknown(s.state.vo); return;
-    case PropertyId::AudioPts:
-        if (!property.data || property.format == MPV_FORMAT_NONE) {
-            s.state.audioPts = -1;
-        } else if (property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.audioPts = value;
+    bool shouldNotify = false;
+    {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        auto setStringOrUnknown = [&](std::string &target) {
+            const char *value = property.data && property.format == MPV_FORMAT_STRING ?
+                *static_cast<char **>(property.data) : nullptr;
+            target = value && value[0] ? value : "unknown";
+        };
+        auto setRateOrUnavailable = [&](double &target) {
+            const double value = property.data && property.format == MPV_FORMAT_DOUBLE ?
+                *static_cast<double *>(property.data) : -1;
+            target = std::isfinite(value) && value > 0 ? value : -1;
+        };
+        switch (id) {
+        case PropertyId::SourcePrimaries: setStringOrUnknown(s.state.sourcePrimaries); break;
+        case PropertyId::SourceTransfer: setStringOrUnknown(s.state.sourceTransfer); break;
+        case PropertyId::SourceFormat: setStringOrUnknown(s.state.sourceFormat); break;
+        case PropertyId::TargetPrimaries: setStringOrUnknown(s.state.targetPrimaries); break;
+        case PropertyId::TargetTransfer: setStringOrUnknown(s.state.targetTransfer); break;
+        case PropertyId::CurrentVo: setStringOrUnknown(s.state.vo); break;
+        case PropertyId::AudioPts:
+            if (!property.data || property.format == MPV_FORMAT_NONE) {
+                s.state.audioPts = -1;
+            } else if (property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) {
+                    s.state.audioPts = value;
+                    s.lastAudioPtsUpdate = std::chrono::steady_clock::now();
+                }
+            }
+            break;
+        case PropertyId::DisplayFps: setRateOrUnavailable(s.state.displayFps); break;
+        case PropertyId::EstimatedDisplayFps: setRateOrUnavailable(s.state.estimatedDisplayFps); break;
+        case PropertyId::ContainerFps: setRateOrUnavailable(s.state.videoFps); break;
+        case PropertyId::EstimatedVfFps: setRateOrUnavailable(s.state.estimatedVideoFps); break;
+        case PropertyId::DisplaySyncActive:
+            s.state.displaySyncActive = property.data && property.format == MPV_FORMAT_FLAG &&
+                *static_cast<int *>(property.data) != 0;
+            break;
+        case PropertyId::VoDelayedFrameCount:
+            s.state.voDelayedFrames = property.data && property.format == MPV_FORMAT_INT64 ?
+                std::max<int64_t>(-1, *static_cast<int64_t *>(property.data)) : -1;
+            break;
+        case PropertyId::MistimedFrameCount:
+            s.state.mistimedFrames = property.data && property.format == MPV_FORMAT_INT64 ?
+                std::max<int64_t>(-1, *static_cast<int64_t *>(property.data)) : -1;
+            break;
+        case PropertyId::TimePos:
+            if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.position = std::max(0.0, value);
+            }
+            break;
+        case PropertyId::Duration:
+            if (!property.data || property.format == MPV_FORMAT_NONE) {
+                s.state.duration = 0;
+            } else if (property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.duration = std::max(0.0, value);
+            }
+            break;
+        case PropertyId::Speed:
+            if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.speed = value;
+            }
+            break;
+        case PropertyId::Volume:
+            if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.volume = value / 100.0;
+            }
+            break;
+        case PropertyId::AvSync:
+            if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.avSync = value;
+            }
+            break;
+        case PropertyId::DemuxerCacheDuration:
+            if (property.data && property.format == MPV_FORMAT_DOUBLE) {
+                const double value = *static_cast<double *>(property.data);
+                if (std::isfinite(value)) s.state.cacheDuration = std::max(0.0, value);
+            }
+            break;
+        case PropertyId::Pause:
+            if (property.data && property.format == MPV_FORMAT_FLAG) {
+                const bool next = *static_cast<int *>(property.data) != 0;
+                if (next != s.state.paused) {
+                    s.state.paused = next;
+                    shouldNotify = true;
+                }
+            }
+            break;
+        case PropertyId::PausedForCache:
+            if (property.data && property.format == MPV_FORMAT_FLAG) {
+                const bool next = *static_cast<int *>(property.data) != 0;
+                if (next != s.state.buffering) {
+                    s.state.buffering = next;
+                    shouldNotify = true;
+                }
+            }
+            break;
+        case PropertyId::EofReached:
+            if (property.data && property.format == MPV_FORMAT_FLAG) {
+                const bool next = *static_cast<int *>(property.data) != 0;
+                if (next != s.state.eof) {
+                    s.state.eof = next;
+                    shouldNotify = true;
+                }
+            }
+            break;
+        case PropertyId::VideoWidth:
+            if (property.data && property.format == MPV_FORMAT_INT64) {
+                const int64_t next = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
+                if (next != s.state.width) {
+                    s.state.width = next;
+                    if (next > 0) shouldNotify = true;
+                }
+            }
+            break;
+        case PropertyId::VideoHeight:
+            if (property.data && property.format == MPV_FORMAT_INT64) {
+                const int64_t next = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
+                if (next != s.state.height) {
+                    s.state.height = next;
+                    if (next > 0) shouldNotify = true;
+                }
+            }
+            break;
+        case PropertyId::FrameDropCount:
+            if (property.data && property.format == MPV_FORMAT_INT64) s.state.droppedFrames = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
+            break;
+        case PropertyId::DecoderFrameDropCount:
+            if (property.data && property.format == MPV_FORMAT_INT64) s.state.decoderDroppedFrames = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
+            break;
+        case PropertyId::CacheSpeed:
+            if (property.data && property.format == MPV_FORMAT_INT64) s.state.cacheSpeed = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
+            break;
+        case PropertyId::HwdecCurrent:
+            if (property.data && property.format == MPV_FORMAT_STRING) {
+                const char *value = *static_cast<char **>(property.data);
+                s.state.hwdec = value ? value : "";
+            }
+            break;
+        case PropertyId::Unknown:
+        case PropertyId::TrackList:
+        case PropertyId::Seekable:
+        case PropertyId::BiliAudioState:
+            break;
         }
-        return;
-    case PropertyId::DisplayFps: setRateOrUnavailable(s.state.displayFps); return;
-    case PropertyId::EstimatedDisplayFps: setRateOrUnavailable(s.state.estimatedDisplayFps); return;
-    case PropertyId::ContainerFps: setRateOrUnavailable(s.state.videoFps); return;
-    case PropertyId::EstimatedVfFps: setRateOrUnavailable(s.state.estimatedVideoFps); return;
-    case PropertyId::DisplaySyncActive:
-        s.state.displaySyncActive = property.data && property.format == MPV_FORMAT_FLAG &&
-            *static_cast<int *>(property.data) != 0;
-        return;
-    case PropertyId::VoDelayedFrameCount:
-        s.state.voDelayedFrames = property.data && property.format == MPV_FORMAT_INT64 ?
-            std::max<int64_t>(-1, *static_cast<int64_t *>(property.data)) : -1;
-        return;
-    case PropertyId::MistimedFrameCount:
-        s.state.mistimedFrames = property.data && property.format == MPV_FORMAT_INT64 ?
-            std::max<int64_t>(-1, *static_cast<int64_t *>(property.data)) : -1;
-        return;
-    case PropertyId::TimePos:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.position = std::max(0.0, value);
-        }
-        return;
-    case PropertyId::Duration:
-        if (!property.data || property.format == MPV_FORMAT_NONE) {
-            s.state.duration = 0;
-        } else if (property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.duration = std::max(0.0, value);
-        }
-        return;
-    case PropertyId::Speed:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.speed = value;
-        }
-        return;
-    case PropertyId::Volume:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.volume = value / 100.0;
-        }
-        return;
-    case PropertyId::AvSync:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.avSync = value;
-        }
-        return;
-    case PropertyId::DemuxerCacheDuration:
-        if (property.data && property.format == MPV_FORMAT_DOUBLE) {
-            const double value = *static_cast<double *>(property.data);
-            if (std::isfinite(value)) s.state.cacheDuration = std::max(0.0, value);
-        }
-        return;
-    case PropertyId::Pause:
-        if (property.data && property.format == MPV_FORMAT_FLAG) s.state.paused = *static_cast<int *>(property.data) != 0;
-        return;
-    case PropertyId::PausedForCache:
-        if (property.data && property.format == MPV_FORMAT_FLAG) s.state.buffering = *static_cast<int *>(property.data) != 0;
-        return;
-    case PropertyId::EofReached:
-        if (property.data && property.format == MPV_FORMAT_FLAG) s.state.eof = *static_cast<int *>(property.data) != 0;
-        return;
-    case PropertyId::VideoWidth:
-        if (property.data && property.format == MPV_FORMAT_INT64) s.state.width = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
-        return;
-    case PropertyId::VideoHeight:
-        if (property.data && property.format == MPV_FORMAT_INT64) s.state.height = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
-        return;
-    case PropertyId::FrameDropCount:
-        if (property.data && property.format == MPV_FORMAT_INT64) s.state.droppedFrames = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
-        return;
-    case PropertyId::DecoderFrameDropCount:
-        if (property.data && property.format == MPV_FORMAT_INT64) s.state.decoderDroppedFrames = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
-        return;
-    case PropertyId::CacheSpeed:
-        if (property.data && property.format == MPV_FORMAT_INT64) s.state.cacheSpeed = std::max<int64_t>(0, *static_cast<int64_t *>(property.data));
-        return;
-    case PropertyId::HwdecCurrent:
-        if (property.data && property.format == MPV_FORMAT_STRING) {
-            const char *value = *static_cast<char **>(property.data);
-            s.state.hwdec = value ? value : "";
-        }
-        return;
-    case PropertyId::Unknown:
-    case PropertyId::TrackList:
-    case PropertyId::BiliAudioState:
-        return;
+    }
+    if (shouldNotify) {
+        NotifySession(s);
     }
 }
 
@@ -404,7 +471,10 @@ void UpdateAudioState(Session &s, const mpv_node *node)
     s.state.videoStartTime = number("video-start-time");
     s.state.videoEndPts = number("video-end-pts");
     s.state.videoDisplayedPts = number("video-pts");
-    if (node) s.state.audioPts = number("pts");
+    if (node) {
+        s.state.audioPts = number("pts");
+        s.lastAudioPtsUpdate = std::chrono::steady_clock::now();
+    }
 }
 
 void RefreshAudioState(Session &s)
@@ -416,10 +486,10 @@ void RefreshAudioState(Session &s)
         return;
     }
     mpv_free_node_contents(&node);
-    UpdateAudioState(s, nullptr);
     // Older cores remain usable, but cannot prove an individual track's EOF.
     double pts = -1;
     if (mpv_get_property(s.handle, "audio-pts", MPV_FORMAT_DOUBLE, &pts) < 0 || !std::isfinite(pts) || pts < 0) pts = -1;
+    if (pts >= 0) s.lastAudioPtsUpdate = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(s.stateMutex);
     s.state.audioPts = pts;
 }
@@ -433,12 +503,10 @@ struct SelectedTracks {
     int64_t videoId = -1;
 };
 
-SelectedTracks GetSelectedTracks(mpv_handle *handle)
+SelectedTracks ParseSelectedTracks(const mpv_node &tracks)
 {
-    mpv_node tracks{};
     SelectedTracks selected;
-    const int result = mpv_get_property(handle, "track-list", MPV_FORMAT_NODE, &tracks);
-    if (result >= 0 && tracks.format == MPV_FORMAT_NODE_ARRAY && tracks.u.list &&
+    if (tracks.format == MPV_FORMAT_NODE_ARRAY && tracks.u.list &&
         tracks.u.list->num >= 0 && (tracks.u.list->num == 0 || tracks.u.list->values)) {
         selected.available = true;
         for (int i = 0; i < tracks.u.list->num; ++i) {
@@ -460,14 +528,54 @@ SelectedTracks GetSelectedTracks(mpv_handle *handle)
                 external && external->format == MPV_FORMAT_FLAG && external->u.flag) selected.externalAudio = true;
         }
     }
+    return selected;
+}
+
+SelectedTracks GetSelectedTracks(mpv_handle *handle)
+{
+    mpv_node tracks{};
+    SelectedTracks selected;
+    const int result = mpv_get_property(handle, "track-list", MPV_FORMAT_NODE, &tracks);
+    if (result >= 0) {
+        selected = ParseSelectedTracks(tracks);
+    }
     mpv_free_node_contents(&tracks);
     return selected;
+}
+
+void HandleTrackListChange(Session &s, const mpv_node *trackNode)
+{
+    if (!s.fileLoaded || s.closing.load()) return;
+    const SelectedTracks tracks = trackNode ? ParseSelectedTracks(*trackNode) : GetSelectedTracks(s.handle);
+    if (tracks.available) {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        s.state.videoSelected = tracks.video;
+        s.state.audioSelected = tracks.audio;
+        s.state.audioExternal = tracks.externalAudio;
+        s.state.hasAudio = tracks.audio;
+    }
+    if (!s.requiresExternalAudio.load() || s.activeSeek >= 0) return;
+    if (!tracks.available || tracks.externalAudio) return;
+    s.fileLoaded = false;
+    {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        s.state.loaded = false;
+        s.state.buffering = false;
+    }
+    PushEvent(s, {"audio-error", -1, 0, MPV_ERROR_LOADING_FAILED});
 }
 
 void ValidateRequiredExternalAudio(Session &s)
 {
     if (!s.fileLoaded || !s.requiresExternalAudio.load() || s.activeSeek >= 0 || s.closing.load()) return;
     const SelectedTracks tracks = GetSelectedTracks(s.handle);
+    if (tracks.available) {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        s.state.videoSelected = tracks.video;
+        s.state.audioSelected = tracks.audio;
+        s.state.audioExternal = tracks.externalAudio;
+        s.state.hasAudio = tracks.audio;
+    }
     // A decoder/output failure can deselect audio without ending the surviving
     // video. An unavailable property or audio clock does not establish failure.
     if (!tracks.available || tracks.externalAudio) return;
@@ -487,6 +595,28 @@ bool HasGpuVideoOutput(mpv_handle *handle)
     const bool ready = result >= 0 && output && std::strcmp(output, "gpu") == 0;
     mpv_free(output);
     return ready;
+}
+
+bool QueryVideoDimensions(mpv_handle *handle, int64_t &width, int64_t &height)
+{
+    int64_t w = 0, h = 0;
+    if (mpv_get_property(handle, "dwidth", MPV_FORMAT_INT64, &w) >= 0 &&
+        mpv_get_property(handle, "dheight", MPV_FORMAT_INT64, &h) >= 0 &&
+        w > 0 && h > 0) {
+        width = w;
+        height = h;
+        return true;
+    }
+    w = 0;
+    h = 0;
+    if (mpv_get_property(handle, "video-params/w", MPV_FORMAT_INT64, &w) >= 0 &&
+        mpv_get_property(handle, "video-params/h", MPV_FORMAT_INT64, &h) >= 0 &&
+        w > 0 && h > 0) {
+        width = w;
+        height = h;
+        return true;
+    }
+    return false;
 }
 
 // Runs on the native event thread. Switching only vid keeps the selected audio
@@ -525,12 +655,17 @@ int ApplyAudioOnly(Session &s)
     const int result = mpv_set_property(s.handle, "vid", MPV_FORMAT_STRING, &value);
     if (result < 0) return result;
     const SelectedTracks selected = GetSelectedTracks(s.handle);
-    if (enable ? selected.video || !selected.audio : !selected.video || !HasGpuVideoOutput(s.handle))
+    // When exiting audio-only (!enable), libmpv re-initializes the GPU VO
+    // asynchronously; do not fail the session synchronously on HasGpuVideoOutput.
+    if (enable ? (selected.video || !selected.audio) : !selected.video)
         return MPV_ERROR_VO_INIT_FAILED;
     s.audioOnlyActive = enable;
     {
         std::lock_guard<std::mutex> lock(s.stateMutex);
         s.state.audioOnly = enable;
+        s.state.videoSelected = selected.video;
+        s.state.audioSelected = selected.audio;
+        s.state.hasAudio = selected.audio;
     }
     PushEvent(s, {"audio-mode", enable ? 1.0 : 0.0});
     return 0;
@@ -560,18 +695,29 @@ void ProcessEvent(Session &s, const mpv_event &event)
     case MPV_EVENT_HOOK: {
         const auto *hook = static_cast<mpv_event_hook *>(event.data);
         if (!hook) break;
-        std::lock_guard<std::mutex> lock(s.preloadMutex);
-        if (s.preloading) {
-            // Pinned mpv opens the main and external demuxers before this hook,
-            // and creates decoders/VO/AO only after it is continued. Keep the
-            // actual network/demux resources without background decoding.
-            s.preloadHook = hook->id;
-            {
-                std::lock_guard<std::mutex> stateLock(s.stateMutex);
-                s.state.preloaded = true;
+        bool shouldContinue = false;
+        bool preloadedReady = false;
+        {
+            std::lock_guard<std::mutex> lock(s.preloadMutex);
+            if (s.preloading) {
+                // Pinned mpv opens the main and external demuxers before this hook,
+                // and creates decoders/VO/AO only after it is continued. Keep the
+                // actual network/demux resources without background decoding.
+                s.preloadHook = hook->id;
+                {
+                    std::lock_guard<std::mutex> stateLock(s.stateMutex);
+                    s.state.preloaded = true;
+                }
+                preloadedReady = true;
+                OH_LOG_Print(LOG_APP, LOG_INFO, 0x0000, "BiliPlaybackNative", "preload.demuxReady");
+            } else {
+                shouldContinue = true;
             }
-            OH_LOG_Print(LOG_APP, LOG_INFO, 0x0000, "BiliPlaybackNative", "preload.demuxReady");
-        } else {
+        }
+        if (preloadedReady) {
+            NotifySession(s);
+        }
+        if (shouldContinue) {
             const int result = mpv_hook_continue(s.handle, hook->id);
             if (result < 0) PushEvent(s, {"error", -1, 0, result});
         }
@@ -609,8 +755,11 @@ void ProcessEvent(Session &s, const mpv_event &event)
         break;
     case MPV_EVENT_START_FILE: {
         s.fileLoaded = false;
+        s.seekable = true;
+        s.stopRequested = false;
         s.audioOnlyActive = false;
         s.videoTrackBeforeAudioOnly = -1;
+        s.lastAudioPtsUpdate = std::chrono::steady_clock::time_point{};
         {
             std::lock_guard<std::mutex> lock(s.stateMutex);
             s.state.width = 0;
@@ -687,22 +836,40 @@ void ProcessEvent(Session &s, const mpv_event &event)
         const int audioOnlyResult = ApplyAudioOnly(s);
         if (audioOnlyResult < 0) {
             s.fileLoaded = false;
+            {
+                std::lock_guard<std::mutex> lock(s.stateMutex);
+                s.state.loaded = false;
+                s.state.buffering = false;
+            }
             PushEvent(s, {"error", -1, 0, audioOnlyResult});
             break;
         }
         {
+            const SelectedTracks currentTracks = s.audioOnlyActive ? GetSelectedTracks(s.handle) : tracks;
             int64_t vw = 0, vh = 0;
-            const bool hasVideoSize =
-                mpv_get_property(s.handle, "video-params/w", MPV_FORMAT_INT64, &vw) >= 0 &&
-                mpv_get_property(s.handle, "video-params/h", MPV_FORMAT_INT64, &vh) >= 0 &&
-                vw > 0 && vh > 0;
+            const bool hasVideoSize = QueryVideoDimensions(s.handle, vw, vh);
+            int seekableFlag = 1;
+            if (mpv_get_property(s.handle, "seekable", MPV_FORMAT_FLAG, &seekableFlag) >= 0) {
+                s.seekable = seekableFlag != 0;
+            } else {
+                s.seekable = true;
+            }
             std::lock_guard<std::mutex> lock(s.stateMutex);
             if (hasVideoSize) {
                 s.state.width = vw;
                 s.state.height = vh;
             }
             s.state.loaded = true;
-            s.state.hasAudio = tracks.audio;
+            s.state.hasAudio = currentTracks.audio;
+            s.state.audioSelected = currentTracks.audio;
+            s.state.audioExternal = currentTracks.externalAudio;
+            s.state.videoSelected = currentTracks.video;
+        }
+        // Immediately unpause on the native event thread when autoPlay is enabled
+        // and the user has not explicitly paused (eliminates 40-60ms ArkTS round-trip).
+        if (s.autoPlay.load() && !s.userPaused.load()) {
+            int flagZero = 0;
+            mpv_set_property_async(s.handle, 0, "pause", MPV_FORMAT_FLAG, &flagZero);
         }
         RefreshAudioState(s);
         PushEvent(s, {"file-loaded"});
@@ -712,32 +879,39 @@ void ProcessEvent(Session &s, const mpv_event &event)
         ValidateRequiredExternalAudio(s);
         break;
     case MPV_EVENT_SEEK:
-        // A queued initial restart is not completion of a newly submitted seek.
-        // cmd_seek replies after queuing; the playback loop emits SEEK when it
-        // actually executes that seek. Require this ordered acknowledgement.
-        if (s.activeSeek >= 0 && s.activeSeekAccepted) s.activeSeekStarted = true;
+        // A queued initial restart or stale pre-seek event is not completion
+        // of a newly submitted seek. cmd_seek replies after queuing; the
+        // playback loop emits SEEK when it actually executes that seek.
+        // Require the latest seek's reply to have settled (pendingSeekReplies == 0)
+        // and been accepted so a stale SEEK cannot prematurely complete a newer seek.
+        if (s.activeSeek >= 0 && s.activeSeekAccepted && s.pendingSeekReplies == 0) {
+            s.activeSeekStarted = true;
+        }
         {
             std::lock_guard<std::mutex> lock(s.stateMutex);
             s.state.audioPts = -1;
         }
         PushEvent(s, {"seek", s.activeSeekStarted ? s.activeSeek : -1});
         break;
-    case MPV_EVENT_PLAYBACK_RESTART:
-        if (s.activeSeekStarted) {
+    case MPV_EVENT_PLAYBACK_RESTART: {
+        // libmpv coalesces queued seeks internally into a single SEEK +
+        // PLAYBACK_RESTART pair. Wait until all in-flight seek COMMAND_REPLYs
+        // have settled (pendingSeekReplies == 0) AND both acceptance and SEEK
+        // execution were observed so a queued pre-seek restart cannot complete
+        // an overlapped seek.
+        const bool seekCompleted = s.activeSeek >= 0 && s.pendingSeekReplies == 0 &&
+            s.activeSeekAccepted && s.activeSeekStarted;
+        if (seekCompleted) {
             // PROPERTY_CHANGE delivery can be coalesced behind this event.
             // Read the actual landing position on the native event thread so
             // seek completion cannot expose a pre-seek cached position.
             double position = -1;
             const bool hasPosition = mpv_get_property(s.handle, "time-pos", MPV_FORMAT_DOUBLE, &position) >= 0 &&
                 std::isfinite(position) && position >= 0;
-            double audioPts = -1;
-            if (mpv_get_property(s.handle, "audio-pts", MPV_FORMAT_DOUBLE, &audioPts) < 0 ||
-                !std::isfinite(audioPts) || audioPts < 0) audioPts = -1;
             std::lock_guard<std::mutex> lock(s.stateMutex);
             if (hasPosition) {
                 s.state.position = position;
             }
-            s.state.audioPts = audioPts;
         }
         {
             bool needSize = false;
@@ -747,9 +921,7 @@ void ProcessEvent(Session &s, const mpv_event &event)
             }
             if (needSize) {
                 int64_t vw = 0, vh = 0;
-                if (mpv_get_property(s.handle, "video-params/w", MPV_FORMAT_INT64, &vw) >= 0 &&
-                    mpv_get_property(s.handle, "video-params/h", MPV_FORMAT_INT64, &vh) >= 0 &&
-                    vw > 0 && vh > 0) {
+                if (QueryVideoDimensions(s.handle, vw, vh)) {
                     std::lock_guard<std::mutex> lock(s.stateMutex);
                     s.state.width = vw;
                     s.state.height = vh;
@@ -757,8 +929,8 @@ void ProcessEvent(Session &s, const mpv_event &event)
             }
         }
         RefreshAudioState(s);
-        PushEvent(s, {"playback-restart", s.activeSeekStarted ? s.activeSeek : -1});
-        if (s.activeSeekStarted) {
+        PushEvent(s, {"playback-restart", seekCompleted ? s.activeSeek : -1});
+        if (seekCompleted) {
             s.activeSeek = -1;
             s.activeSeekAccepted = false;
             s.activeSeekStarted = false;
@@ -766,6 +938,7 @@ void ProcessEvent(Session &s, const mpv_event &event)
         // Track notifications during a seek are deferred, not forgotten.
         ValidateRequiredExternalAudio(s);
         break;
+    }
     case MPV_EVENT_END_FILE: {
         const auto *end = static_cast<mpv_event_end_file *>(event.data);
         if (!end) break;
@@ -776,10 +949,12 @@ void ProcessEvent(Session &s, const mpv_event &event)
             s.state.buffering = false;
             s.state.eof = end->reason == MPV_END_FILE_REASON_EOF;
         }
+        const bool wasStopRequested = s.stopRequested;
+        s.stopRequested = false;
         if (end->reason == MPV_END_FILE_REASON_ERROR) PushEvent(s, {"error", -1, 0, end->error});
         else if (end->reason == MPV_END_FILE_REASON_EOF) PushEvent(s, {"end-file"});
-        else if (end->reason == MPV_END_FILE_REASON_STOP && !s.closing.load()) {
-            // Deliberate replacements are filtered by their playlist entry.
+        else if (end->reason == MPV_END_FILE_REASON_STOP && !s.closing.load() && !wasStopRequested) {
+            // Deliberate replacements/stops are filtered.
             // A remaining stop is an unrecoverable output failure.
             PushEvent(s, {"error", -1, 0, MPV_ERROR_VO_INIT_FAILED});
         }
@@ -795,6 +970,9 @@ void ProcessEvent(Session &s, const mpv_event &event)
         if (reply == s.replies.end()) break;
         const Reply value = reply->second;
         s.replies.erase(reply);
+        if (value.kind == ControlKind::Seek) {
+            s.pendingSeekReplies = std::max(0, s.pendingSeekReplies - 1);
+        }
         if (event.error < 0) {
             if (value.kind == ControlKind::SetProperty) {
                 OH_LOG_Print(LOG_APP, LOG_WARN, 0x0000, "bilimpv", "mpv_set_property_async failed: %{public}d",
@@ -807,8 +985,10 @@ void ProcessEvent(Session &s, const mpv_event &event)
                 s.activeSeekStarted = false;
             }
             PushEvent(s, {"error", value.request, 0, event.error});
-        } else if (value.kind == ControlKind::Seek && s.activeSeek == value.request) {
-            s.activeSeekAccepted = true;
+        } else if (value.kind == ControlKind::Seek) {
+            if (s.activeSeek == value.request) {
+                s.activeSeekAccepted = true;
+            }
         } else if (value.kind == ControlKind::Resize) {
             PushEvent(s, {"resized", value.request});
         } else if (value.kind == ControlKind::Pause) {
@@ -840,11 +1020,17 @@ void ProcessControl(Session &s, const Control &control)
 {
     if (control.kind == ControlKind::Reload) {
         s.fileLoaded = false;
+        s.seekable = true;
         s.audioOnlyActive = false;
         s.videoTrackBeforeAudioOnly = -1;
         s.activeSeek = -1;
         s.activeSeekAccepted = false;
         s.activeSeekStarted = false;
+        s.pendingSeekReplies = 0;
+        s.stopRequested = false;
+        s.lastAudioPtsUpdate = std::chrono::steady_clock::time_point{};
+        s.autoPlay.store(control.autoPlay);
+        s.userPaused.store(!control.autoPlay);
         s.replies.clear();
         {
             std::lock_guard<std::mutex> lock(s.stateMutex);
@@ -882,6 +1068,11 @@ void ProcessControl(Session &s, const Control &control)
         try { ReloadSource(s, control); }
         catch (...) {
             s.pendingEntryId = -1;
+            int paused = 1;
+            mpv_set_property(s.handle, "pause", MPV_FORMAT_FLAG, &paused);
+            s.stopRequested = true;
+            const char *args[] = {"stop", nullptr};
+            mpv_command_async(s.handle, 0, args);
             {
                 std::lock_guard<std::mutex> lock(s.stateMutex);
                 s.state.buffering = false;
@@ -913,25 +1104,65 @@ void ProcessControl(Session &s, const Control &control)
     switch (control.kind) {
     case ControlKind::Pause: {
         int paused = control.value != 0;
+        s.userPaused.store(paused != 0);
+        s.autoPlay.store(paused == 0);
         if (!paused) RefreshDisplayTiming(s);
         result = mpv_set_property_async(s.handle, cookie, "pause", MPV_FORMAT_FLAG, &paused);
         break;
     }
+    case ControlKind::Stop: {
+        s.stopRequested = true;
+        s.autoPlay.store(false);
+        s.userPaused.store(true);
+        s.fileLoaded = false;
+        s.seekable = true;
+        s.audioOnlyActive = false;
+        s.videoTrackBeforeAudioOnly = -1;
+        s.pendingEntryId = -1;
+        s.activeSeek = -1;
+        s.activeSeekAccepted = false;
+        s.activeSeekStarted = false;
+        s.pendingSeekReplies = 0;
+        s.replies.clear();
+        s.replies.emplace(cookie, Reply{control.kind, control.request, control.value});
+        s.lastAudioPtsUpdate = std::chrono::steady_clock::time_point{};
+        {
+            std::lock_guard<std::mutex> lock(s.stateMutex);
+            s.state.loaded = false;
+            s.state.paused = true;
+            s.state.buffering = false;
+            s.state.eof = false;
+            s.state.audioOnly = false;
+            s.state.position = 0;
+            s.state.audioPts = -1;
+            s.state.duration = 0;
+        }
+        const char *args[] = {"stop", nullptr};
+        result = mpv_command_async(s.handle, cookie, args);
+        break;
+    }
     case ControlKind::Seek: {
-        int seekable = 1;
-        if (!s.fileLoaded ||
-            (mpv_get_property(s.handle, "seekable", MPV_FORMAT_FLAG, &seekable) >= 0 && !seekable)) {
+        if (!s.fileLoaded || !s.seekable) {
             s.replies.erase(cookie);
-            PushEvent(s, {"playback-restart", control.request});
+            PushEvent(s, {"seek-rejected", control.request});
             return;
         }
         const std::string seconds = std::to_string(control.value);
-        const char *args[] = {"seek", seconds.c_str(), control.precise ? "absolute+exact" : "absolute+keyframes", nullptr};
+        // On DASH streams with a separate external audio demuxer (`audio-files`),
+        // `absolute+keyframes` snaps video back to the preceding GOP keyframe
+        // (often 2-5s earlier) while AAC audio seeks directly to the target PTS,
+        // producing multi-second silence until video catches up. Always use
+        // exact seek whenever external audio is attached so both tracks align.
+        const bool exactSeek = control.precise || s.requiresExternalAudio.load();
+        const char *args[] = {"seek", seconds.c_str(), exactSeek ? "absolute+exact" : "absolute+keyframes", nullptr};
         // SEEK/PLAYBACK_RESTART, rather than command acceptance, complete a seek.
         s.activeSeek = control.request;
         s.activeSeekAccepted = false;
         s.activeSeekStarted = false;
         result = mpv_command_async(s.handle, cookie, args);
+        if (result >= 0) {
+            ++s.pendingSeekReplies;
+        }
         break;
     }
     case ControlKind::Rate: {
@@ -946,7 +1177,7 @@ void ProcessControl(Session &s, const Control &control)
         break;
     }
     case ControlKind::Resize: {
-        RefreshDisplayTiming(s);
+        RefreshDisplayTiming(s, true);
         const std::string size = std::to_string(control.width) + "x" + std::to_string(control.height);
         char *value = const_cast<char *>(size.c_str());
         // The OHOS fork routes this option to VOCTRL_EXTERNAL_RESIZE. No media
@@ -1007,35 +1238,44 @@ void EventLoop(const std::shared_ptr<Session> &session)
             ProcessControl(s, control);
         }
         bool active;
+        bool hasAudio;
         {
             std::lock_guard<std::mutex> lock(s.stateMutex);
             active = s.state.loaded && !s.state.paused && !s.state.buffering && !s.state.eof;
+            hasAudio = s.state.hasAudio;
         }
         if (active && !s.closing.load()) {
             RefreshDisplayTiming(s);
         }
         // The wait runs solely on this native event thread. UI calls only read
         // the cached snapshot or enqueue controls. A native event, queued
-        // control or close wakes the thread; idle/paused sessions need no timer.
-        // Active playback samples the audio clock even between sparse video frames.
-        // mpv retains a wake sent before the wait, so a concurrent close cannot
-        // be lost between this guard and the blocking call.
+        // control or close wakes the thread; idle/paused or video-only sessions
+        // need no 2Hz audio-clock poll timer.
+        // Active playback with audio samples the audio clock even between sparse
+        // video frames. mpv retains a wake sent before the wait, so a concurrent
+        // close cannot be lost between this guard and the blocking call.
         if (s.closing.load()) break;
-        mpv_event *event = mpv_wait_event(s.handle, active ? 0.2 : -1);
+        const bool needAudioPoll = active && hasAudio;
+        mpv_event *event = mpv_wait_event(s.handle, needAudioPoll ? 0.5 : -1);
         for (size_t i = 0; event && event->event_id != MPV_EVENT_NONE && i < 512 && !s.closing.load(); ++i) {
             ProcessEvent(s, *event);
             // Do not fetch event 513 and then discard it at the loop limit.
             // The next outer drain receives it before handling new controls.
             if (i + 1 < 512 && !s.closing.load()) event = mpv_wait_event(s.handle, 0);
         }
-        // TICK (and observed audio-pts) follows video presentation. A 1fps
-        // music video otherwise publishes its audio clock only once a second.
-        // Refresh after draining events so an older queued property cannot
-        // overwrite this sample. Never query mpv from the UI/N-API thread.
-        const auto now = std::chrono::steady_clock::now();
-        if (active && s.activeSeek < 0 && now >= nextAudioSample && !s.closing.load()) {
-            nextAudioSample = now + std::chrono::milliseconds(200);
-            RefreshAudioState(s);
+        // Only fall back to synchronous audio-state refresh when audio-pts has
+        // not updated via observed property notifications for >500ms (e.g. 1fps
+        // video or audio-only mode), eliminating core-lock contention during
+        // normal 30/60/120fps playback and silent video-only streams.
+        if (needAudioPoll && s.activeSeek < 0 && !s.closing.load()) {
+            const auto now = std::chrono::steady_clock::now();
+            const bool audioPtsStale =
+                s.lastAudioPtsUpdate == std::chrono::steady_clock::time_point{} ||
+                (now - s.lastAudioPtsUpdate) > std::chrono::milliseconds(500);
+            if (audioPtsStale && now >= nextAudioSample) {
+                nextAudioSample = now + std::chrono::milliseconds(500);
+                RefreshAudioState(s);
+            }
         }
     }
 }
@@ -1043,6 +1283,78 @@ void EventLoop(const std::shared_ptr<Session> &session)
 void SetOption(mpv_handle *handle, const char *name, const char *value)
 {
     CheckMpv(mpv_set_option_string(handle, name, value));
+}
+
+void SetPropertyBestEffort(mpv_handle *handle, const char *name, const char *value)
+{
+    const int res = mpv_set_property_string(handle, name, value);
+    if (res < 0) {
+        OH_LOG_Print(LOG_APP, LOG_WARN, 0x0000, "BiliPlaybackNative",
+            "mpv_set_property %{public}s failed: %{public}d", name, res);
+    }
+}
+
+std::string ResolveCacheProfile(const std::string &requested, const std::string &videoUrl)
+{
+    if (requested == "local" || requested == "live" || requested == "vod") {
+        return requested;
+    }
+    if (videoUrl.rfind("file://", 0) == 0 || (!videoUrl.empty() && videoUrl[0] == '/')) {
+        return "local";
+    }
+    return "vod";
+}
+
+void ApplyCacheProfile(Session &s, const std::string &profile)
+{
+    if (profile == s.activeCacheProfile) return;
+    if (profile == "local") {
+        SetPropertyBestEffort(s.handle, "cache", "no");
+        SetPropertyBestEffort(s.handle, "cache-pause-initial", "no");
+        SetPropertyBestEffort(s.handle, "demuxer-max-bytes", "16MiB");
+        SetPropertyBestEffort(s.handle, "demuxer-max-back-bytes", "4MiB");
+        SetPropertyBestEffort(s.handle, "video-latency-hacks", "no");
+    } else if (profile == "live") {
+        SetPropertyBestEffort(s.handle, "cache", "yes");
+        SetPropertyBestEffort(s.handle, "cache-pause-initial", "no");
+        SetPropertyBestEffort(s.handle, "cache-pause-wait", "0.5");
+        SetPropertyBestEffort(s.handle, "cache-secs", "2");
+        SetPropertyBestEffort(s.handle, "demuxer-readahead-secs", "2");
+        SetPropertyBestEffort(s.handle, "demuxer-max-bytes", "16MiB");
+        SetPropertyBestEffort(s.handle, "demuxer-max-back-bytes", "0");
+        SetPropertyBestEffort(s.handle, "video-latency-hacks", "yes");
+        SetPropertyBestEffort(s.handle, "stream-lavf-o",
+            "multiple_requests=1,reconnect=1,reconnect_streamed=1,reconnect_delay_max=2");
+    } else if (profile == "preload") {
+        SetPropertyBestEffort(s.handle, "cache", "yes");
+        SetPropertyBestEffort(s.handle, "cache-pause-initial", "yes");
+        SetPropertyBestEffort(s.handle, "cache-pause-wait", "0.25");
+        SetPropertyBestEffort(s.handle, "cache-secs", "3");
+        SetPropertyBestEffort(s.handle, "demuxer-readahead-secs", "3");
+        SetPropertyBestEffort(s.handle, "demuxer-max-bytes", "8MiB");
+        SetPropertyBestEffort(s.handle, "demuxer-max-back-bytes", "0");
+        SetPropertyBestEffort(s.handle, "video-latency-hacks", "no");
+        SetPropertyBestEffort(s.handle, "stream-lavf-o", "multiple_requests=1");
+    } else {
+        SetPropertyBestEffort(s.handle, "cache", "yes");
+        SetPropertyBestEffort(s.handle, "cache-pause-initial", "yes");
+        SetPropertyBestEffort(s.handle, "cache-pause-wait", "0.25");
+        SetPropertyBestEffort(s.handle, "cache-secs", "8");
+        SetPropertyBestEffort(s.handle, "demuxer-readahead-secs", "8");
+        SetPropertyBestEffort(s.handle, "demuxer-max-bytes", "24MiB");
+        SetPropertyBestEffort(s.handle, "demuxer-max-back-bytes", "8MiB");
+        SetPropertyBestEffort(s.handle, "video-latency-hacks", "no");
+        SetPropertyBestEffort(s.handle, "stream-lavf-o", "multiple_requests=1");
+    }
+    s.activeCacheProfile = profile;
+}
+
+void ApplyShaderCacheDir(Session &s, const std::string &shaderCacheDir)
+{
+    if (shaderCacheDir.empty() || shaderCacheDir == s.shaderCacheDir) return;
+    SetPropertyBestEffort(s.handle, "gpu-shader-cache", "yes");
+    SetPropertyBestEffort(s.handle, "gpu-shader-cache-dir", shaderCacheDir.c_str());
+    s.shaderCacheDir = shaderCacheDir;
 }
 
 void SetList(mpv_handle *handle, const char *name, const std::vector<std::string> &values)
@@ -1080,10 +1392,12 @@ void ConfigureSource(Session &s, const std::string &video, const std::string &au
                      const std::vector<std::string> &headers, const TrackBackups &backups)
 {
     std::vector<std::string> fields;
+    bool hasUserAgent = false;
     for (const auto &header : headers) {
         const size_t colon = header.find(':');
         if (colon == std::string::npos || colon == 0) throw std::runtime_error("播放请求头无效");
         if (Lower(header.substr(0, colon)) == "user-agent") {
+            hasUserAgent = true;
             const size_t start = header.find_first_not_of(" \t", colon + 1);
             const std::string agent = start == std::string::npos ? "" : header.substr(start);
             char *value = const_cast<char *>(agent.c_str());
@@ -1091,6 +1405,10 @@ void ConfigureSource(Session &s, const std::string &video, const std::string &au
         } else {
             fields.push_back(header);
         }
+    }
+    if (!hasUserAgent) {
+        char *emptyAgent = const_cast<char *>("");
+        CheckMpv(mpv_set_property(s.handle, "user-agent", MPV_FORMAT_STRING, &emptyAgent));
     }
     SetList(s.handle, "http-header-fields", fields);
     SetList(s.handle, "audio-files", audio.empty() ? std::vector<std::string>{} : std::vector<std::string>{audio});
@@ -1105,9 +1423,15 @@ void ConfigureSource(Session &s, const std::string &video, const std::string &au
 
 void ReloadSource(Session &s, const Control &control)
 {
-    ConfigureSource(s, control.video, control.audio, control.headers, control.backups);
     int paused = 1;
     CheckMpv(mpv_set_property(s.handle, "pause", MPV_FORMAT_FLAG, &paused));
+    if (control.hasProxy) {
+        char *value = const_cast<char *>(control.proxy.c_str());
+        CheckMpv(mpv_set_property(s.handle, "http-proxy", MPV_FORMAT_STRING, &value));
+    }
+    ApplyShaderCacheDir(s, control.shaderCacheDir);
+    ApplyCacheProfile(s, ResolveCacheProfile(control.cacheProfile, control.video));
+    ConfigureSource(s, control.video, control.audio, control.headers, control.backups);
     // Audio-only mode is reapplied after selecting the replacement's real tracks.
     char *video = const_cast<char *>("auto");
     CheckMpv(mpv_set_property(s.handle, "vid", MPV_FORMAT_STRING, &video));
@@ -1117,10 +1441,13 @@ void ReloadSource(Session &s, const Control &control)
     int status = 0;
     if (control.value > 0.1) {
         const std::string start = std::to_string(control.value);
+        // External DASH audio seeks precisely while keyframe-only start snaps
+        // video back 2-5s to the prior GOP, causing initial audio silence/desync.
+        const bool useExactStart = control.exactStart || s.requiresExternalAudio.load();
         mpv_node values[2]{};
         values[0].format = values[1].format = MPV_FORMAT_STRING;
         values[0].u.string = const_cast<char *>(start.c_str());
-        values[1].u.string = const_cast<char *>("yes");
+        values[1].u.string = const_cast<char *>(useExactStart ? "yes" : "no");
         char *keys[] = {const_cast<char *>("start"), const_cast<char *>("hr-seek")};
         mpv_node_list options{2, values, keys};
         mpv_node args[5]{};
@@ -1165,6 +1492,7 @@ void ReloadSource(Session &s, const Control &control)
 
 void CloseNative(const std::shared_ptr<Session> &session)
 {
+    if (!session) return;
     {
         std::lock_guard<std::mutex> lock(session->queueMutex);
         session->closing.store(true);
@@ -1177,7 +1505,10 @@ void CloseNative(const std::shared_ptr<Session> &session)
             // this worker. The sole close owner must still wake a blocked wait.
             if (session->handle) mpv_wakeup(session->handle);
         }
-        if (session->eventThread.joinable()) session->eventThread.join();
+        if (session->eventThread.joinable() &&
+            session->eventThread.get_id() != std::this_thread::get_id()) {
+            session->eventThread.join();
+        }
         mpv_handle *handle = nullptr;
         {
             std::lock_guard<std::mutex> queueLock(session->queueMutex);
@@ -1191,10 +1522,17 @@ void CloseNative(const std::shared_ptr<Session> &session)
     });
 }
 
-std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFile, bool softwareDecode,
-                                      bool preload, bool diagnostics, bool emulatorCompat)
+std::shared_ptr<Session> BuildSession(
+    uint64_t surface, const std::string &caFile, bool softwareDecode,
+    bool preload, bool diagnostics, bool emulatorCompat,
+    const std::string &shaderCacheDir, uint32_t nativeId,
+    std::function<std::function<void(uint32_t)>(const std::weak_ptr<Session> &)> makeNotify)
 {
     auto session = std::make_shared<Session>();
+    session->nativeId = nativeId;
+    if (makeNotify) {
+        session->onNotify = makeNotify(session);
+    }
     session->preloading = preload;
     session->diagnostics = diagnostics && !preload && !softwareDecode;
     session->handle = mpv_create();
@@ -1219,23 +1557,33 @@ std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFil
         // dithering and the default downscaler; cubic B-spline is slightly softer.
         SetOption(handle, "scale", "bicubic_fast");
         SetOption(handle, "sigmoid-upscaling", "no");
-        // The OHOS context negotiates matching EGL/NativeWindow formats:
-        // 10-bit for capable HDR displays, otherwise explicit RGBA8888 SDR.
-        // Keep this context for its lifetime, including hold-rate changes.
+        // Eliminate per-frame GPU compute stalls on 4K60 HDR10 streams.
+        SetOption(handle, "hdr-compute-peak", "no");
+        SetOption(handle, "tone-mapping", "bt.2446a");
+        if (!shaderCacheDir.empty()) {
+            if (mpv_set_option_string(handle, "gpu-shader-cache", "yes") >= 0 &&
+                mpv_set_option_string(handle, "gpu-shader-cache-dir", shaderCacheDir.c_str()) >= 0) {
+                session->shaderCacheDir = shaderCacheDir;
+            }
+        }
+        // Flutter OHOS imports the SurfaceTexture as 8-bit SDR RGBA8888.
+        // Clamp EGL output to rgba8 so bt.2446a tone-mapping always runs on HDR
+        // streams instead of outputting raw unmapped PQ/HLG. On real devices,
+        // rgb10_a2 FBO uses the same 32-bit/pixel bandwidth as rgba8 while
+        // preserving full 10-bit PQ/HLG precision through tone-mapping; ordered
+        // 8-bit dithering then prevents visible gradient banding on SDR output.
         SetOption(handle, "opengl-es", "yes");
-        SetOption(handle, "egl-output-format", "auto");
-        // Flutter OHOS imports the SurfaceTexture as 8-bit RGBA8888; using rgba8
-        // FBO and disabling per-pixel dithering avoids 2x mobile GPU bandwidth
-        // and shader overhead from default rgba16f FBOs.
-        (void)emulatorCompat;
-        SetOption(handle, "fbo-format", "rgba8");
-        SetOption(handle, "dither-depth", "no");
+        SetOption(handle, "egl-output-format", "rgba8");
+        SetOption(handle, "fbo-format", emulatorCompat ? "rgba8" : "rgb10_a2");
+        SetOption(handle, "dither-depth", "8");
+        SetOption(handle, "dither", "ordered");
         SetOption(handle, "ao", "ohaudio");
         // Rely on mpv's built-in audio-pitch-correction (active only when speed != 1x)
         // instead of keeping scaletempo2 running continuously at 1x speed.
         // ohcodec is in this fork's auto-safe whitelist. If unavailable or
         // decoding fails, libmpv's decoder fallback handles software decoding.
         SetOption(handle, "hwdec", "auto-safe");
+        SetOption(handle, "vd-lavc-threads", "4");
         SetOption(handle, "video-sync", "audio");
         SetOption(handle, "autosync", "30");
         // Presentation-only drops cannot recover when decoding itself falls
@@ -1243,7 +1591,7 @@ std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFil
         // normal synchronized playback retains its full source cadence.
         SetOption(handle, "framedrop", "decoder+vo");
         const double displayFps = QueryDisplayFps();
-        session->nextDisplayRefresh = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        session->nextDisplayRefresh = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         if (displayFps > 0) {
             const std::string fps = std::to_string(displayFps);
             if (mpv_set_option_string(handle, "display-fps-override", fps.c_str()) >= 0)
@@ -1254,16 +1602,29 @@ std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFil
         // Keep the selected source at EOF so replay is a native seek, rather
         // than a second network reload. eof-reached still marks completion.
         SetOption(handle, "keep-open", "yes");
+        // Pre-roll both video and external DASH audio demuxers slightly before
+        // target PTS on exact seeks so sidx/start_time offsets never leave a
+        // silent audio hole after scrubbing.
+        SetOption(handle, "hr-seek", "yes");
+        SetOption(handle, "hr-seek-framedrop", "yes");
+        SetOption(handle, "hr-seek-demuxer-offset", "0.5");
+        // Wait briefly (250ms) on VOD open/seek so both video and external audio
+        // HTTP Range streams have packets ready before playback resumes.
         SetOption(handle, "cache", "yes");
-        // With cache=yes, mpv takes max(readahead-secs, cache-secs). Its
-        // effectively unbounded default otherwise fills the 64 MiB cap even
-        // though readahead-secs below says 12 seconds.
-        SetOption(handle, "cache-secs", "12");
-        SetOption(handle, "demuxer-readahead-secs", "12");
-        SetOption(handle, "demuxer-max-bytes", "64MiB");
-        // Cap backward packet history from libmpv's 50 MiB default to 16 MiB
-        // to cut per-session native heap on long playback while preserving ~15-30s instant back-seek.
-        SetOption(handle, "demuxer-max-back-bytes", "16MiB");
+        SetOption(handle, "cache-pause-initial", "yes");
+        SetOption(handle, "cache-pause-wait", "0.25");
+        // With cache=yes, mpv takes max(readahead-secs, cache-secs). Bound VOD
+        // demuxer cache to 8s / 24MiB + 8MiB back-buffer, and keep preloaders
+        // compact (3s / 8MiB / 0) until AdoptNative promotes them to VOD.
+        SetOption(handle, "cache-secs", preload ? "3" : "8");
+        SetOption(handle, "demuxer-readahead-secs", preload ? "3" : "8");
+        SetOption(handle, "demuxer-max-bytes", preload ? "8MiB" : "24MiB");
+        SetOption(handle, "demuxer-max-back-bytes", preload ? "0" : "8MiB");
+        SetOption(handle, "demuxer-lavf-probesize", "1048576");
+        SetOption(handle, "demuxer-lavf-analyzeduration", "1.5");
+        // Persistent HTTP keep-alive across seeks and demuxer probes.
+        SetOption(handle, "stream-lavf-o", "multiple_requests=1");
+        session->activeCacheProfile = preload ? "preload" : "vod";
         // The original IJK item defaults cap a connection attempt at 10s.
         // mpv exposes one timeout for connect/read: use that upper bound so a
         // stalled CDN can reach Session's backup recovery without waiting 20s.
@@ -1296,8 +1657,9 @@ std::shared_ptr<Session> BuildSession(uint64_t surface, const std::string &caFil
     }
 }
 
-void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface)
+void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface, bool autoPlay)
 {
+    if (!session) throw std::runtime_error("预加载播放源已失效");
     std::lock_guard<std::mutex> openLock(session->openMutex);
     if (session->closing.load() || !session->opened) throw std::runtime_error("预加载播放源已失效");
     std::lock_guard<std::mutex> preloadLock(session->preloadMutex);
@@ -1313,17 +1675,23 @@ void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface)
     {
         std::lock_guard<std::mutex> stateLock(session->stateMutex);
         session->state.preloaded = false;
+        session->notifyPending.store(false, std::memory_order_release);
     }
     const uint64_t hook = session->preloadHook;
     session->preloadHook = 0;
+    if (session->activeCacheProfile == "preload") {
+        ApplyCacheProfile(*session, "vod");
+    }
     if (hook != 0) CheckMpv(mpv_hook_continue(session->handle, hook));
-    OH_LOG_Print(LOG_APP, LOG_INFO, 0x0000, "BiliPlaybackNative", "preload.adopt held=%{public}d", hook != 0);
+    OH_LOG_Print(LOG_APP, LOG_INFO, 0x0000, "BiliPlaybackNative",
+        "preload.adopt held=%{public}d autoPlay=%{public}d", hook != 0, autoPlay);
 }
 
 void OpenNative(const std::shared_ptr<Session> &session, const std::string &video,
                 const std::string &audio, const std::vector<std::string> &headers, const std::string &proxy,
-                const TrackBackups &backups, double startSeconds)
+                const TrackBackups &backups, double startSeconds, const OpenConfig &config)
 {
+    if (!session) throw std::runtime_error("播放器播放源已失效");
     std::lock_guard<std::mutex> lock(session->openMutex);
     if (session->closing.load() || session->opened) throw std::runtime_error("播放器播放源已失效");
     // Per-session option: do not read process/global proxy state or change callers that omit it.
@@ -1332,13 +1700,19 @@ void OpenNative(const std::shared_ptr<Session> &session, const std::string &vide
         char *value = const_cast<char *>(proxy.c_str());
         CheckMpv(mpv_set_property(session->handle, "http-proxy", MPV_FORMAT_STRING, &value));
     }
+    ApplyShaderCacheDir(*session, config.shaderCacheDir);
+    const std::string resolvedProfile = ResolveCacheProfile(config.cacheProfile, video);
+    ApplyCacheProfile(*session, (session->preloading && resolvedProfile == "vod") ? "preload" : resolvedProfile);
     ConfigureSource(*session, video, audio, headers, backups);
     if (std::isfinite(startSeconds) && startSeconds > 0) {
         const std::string start = std::to_string(startSeconds);
+        // External DASH audio seeks precisely while keyframe-only start snaps
+        // video back 2-5s to the prior GOP, causing initial audio silence/desync.
+        const bool useExactStart = config.exactStart || session->requiresExternalAudio.load();
         mpv_node values[2]{};
         values[0].format = values[1].format = MPV_FORMAT_STRING;
         values[0].u.string = const_cast<char *>(start.c_str());
-        values[1].u.string = const_cast<char *>("yes");
+        values[1].u.string = const_cast<char *>(useExactStart ? "yes" : "no");
         char *keys[] = {const_cast<char *>("start"), const_cast<char *>("hr-seek")};
         mpv_node_list options{2, values, keys};
         mpv_node args[5]{};
@@ -1367,8 +1741,88 @@ void OpenNative(const std::shared_ptr<Session> &session, const std::string &vide
 
 bool EnqueueControl(const std::shared_ptr<Session> &session, const Control &control)
 {
+    if (!session) return false;
     std::lock_guard<std::mutex> lock(session->queueMutex);
-    if (session->closing.load() || !session->handle || session->controls.size() >= 128) return false;
+    if (session->closing.load() || !session->handle) return false;
+    // Coalesce superseded high-frequency controls so rapid scrubbing/volume/resize
+    // or property updates never overflow the control queue or stack stale commands.
+    if (control.kind == ControlKind::Seek ||
+        control.kind == ControlKind::Resize ||
+        control.kind == ControlKind::Volume ||
+        control.kind == ControlKind::Rate ||
+        control.kind == ControlKind::AudioOnly ||
+        control.kind == ControlKind::VideoRotation ||
+        control.kind == ControlKind::SetProperty) {
+        for (auto it = session->controls.rbegin(); it != session->controls.rend(); ++it) {
+            if (it->kind == control.kind &&
+                (control.kind != ControlKind::SetProperty || it->propName == control.propName)) {
+                *it = control;
+                mpv_wakeup(session->handle);
+                return true;
+            }
+            if (it->kind == ControlKind::Reload || it->kind == ControlKind::Stop) {
+                break;
+            }
+        }
+    } else if (control.kind == ControlKind::Reload) {
+        // Coalesce any earlier queued Reload and drop superseded Seek/Pause
+        // controls so rapid source switching only opens the latest source.
+        Control merged = control;
+        auto barrier = session->controls.begin();
+        for (auto it = session->controls.end(); it != session->controls.begin();) {
+            --it;
+            if (it->kind == ControlKind::Stop) {
+                barrier = it + 1;
+                break;
+            }
+        }
+        session->controls.erase(
+            std::remove_if(barrier, session->controls.end(), [&merged](const Control &queued) {
+                if (queued.kind == ControlKind::Reload) {
+                    if (!merged.hasProxy && queued.hasProxy) {
+                        merged.hasProxy = true;
+                        merged.proxy = queued.proxy;
+                    }
+                    return true;
+                }
+                return queued.kind == ControlKind::Seek || queued.kind == ControlKind::Pause;
+            }),
+            session->controls.end());
+        if (session->controls.size() >= 132U) return false;
+        session->controls.push_back(std::move(merged));
+        mpv_wakeup(session->handle);
+        return true;
+    } else if (control.kind == ControlKind::Stop) {
+        // Drop queued Reload/Seek/Pause controls since the last Stop so a
+        // superseded open/seek/play cannot run right before Stop.
+        auto barrier = session->controls.begin();
+        for (auto it = session->controls.end(); it != session->controls.begin();) {
+            --it;
+            if (it->kind == ControlKind::Stop) {
+                barrier = it + 1;
+                break;
+            }
+        }
+        session->controls.erase(
+            std::remove_if(barrier, session->controls.end(), [](const Control &queued) {
+                return queued.kind == ControlKind::Reload ||
+                    queued.kind == ControlKind::Seek ||
+                    queued.kind == ControlKind::Pause;
+            }),
+            session->controls.end());
+    }
+    const bool critical = control.kind == ControlKind::Stop || control.kind == ControlKind::Reload;
+    if (session->controls.size() >= (critical ? 132U : 128U)) return false;
+    // Reflect Pause/Stop intent synchronously under queueMutex so MPV_EVENT_FILE_LOADED
+    // can never auto-unpause a session that JS already paused or stopped.
+    if (control.kind == ControlKind::Pause) {
+        const bool paused = control.value != 0;
+        session->userPaused.store(paused);
+        session->autoPlay.store(!paused);
+    } else if (control.kind == ControlKind::Stop) {
+        session->autoPlay.store(false);
+        session->userPaused.store(true);
+    }
     session->controls.push_back(control);
     // Keep wakeup under the same lock as closing/handle retirement. Otherwise
     // close could destroy the handle after enqueue but before its wake arrives.
@@ -1379,9 +1833,11 @@ bool EnqueueControl(const std::shared_ptr<Session> &session, const Control &cont
 PolledState TakeSnapshot(const std::shared_ptr<Session> &session)
 {
     PolledState result;
+    if (!session) return result;
     std::lock_guard<std::mutex> lock(session->stateMutex);
     result.state = session->state;
     result.events.swap(session->events);
+    session->notifyPending.store(false, std::memory_order_release);
     return result;
 }
 

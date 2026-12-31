@@ -56,7 +56,9 @@ class _MemberVideoState extends State<MemberVideo>
   late final MemberVideoCtr _controller;
 
   void _jumpToIndex(int index) {
-    final scrollOffset = gridDelegate.layoutCache!
+    final layoutCache = gridDelegate.layoutCache;
+    if (layoutCache == null) return;
+    final scrollOffset = layoutCache
         .getGeometryForChildIndex(index)
         .scrollOffset;
     try {
@@ -81,7 +83,9 @@ class _MemberVideoState extends State<MemberVideo>
         mid: widget.mid,
         seasonId: widget.seasonId,
         seriesId: widget.seriesId,
-        username: Get.find<MemberController>(tag: widget.heroTag).username,
+        username: Get.isRegistered<MemberController>(tag: widget.heroTag)
+            ? Get.find<MemberController>(tag: widget.heroTag).username
+            : null,
         title: widget.title,
       ),
       tag:
@@ -90,7 +94,7 @@ class _MemberVideoState extends State<MemberVideo>
   }
 
   Future<void> _loadPrevAndKeepPos() async {
-    assert(_controller.hasPrev! && _controller.isLoadPrevious);
+    assert(_controller.hasPrev == true && _controller.isLoadPrevious);
     final lastCount = _controller.loadingState.value.dataOrNull?.length;
     await _controller.queryData();
     if (mounted) {
@@ -127,7 +131,7 @@ class _MemberVideoState extends State<MemberVideo>
         if (_controller.hasPrev == true && !_controller.isLoading) {
           _controller
             ..isLoadPrevious = true
-            ..refreshKey!.currentState?.show();
+            ..refreshKey?.currentState?.show();
         }
       }
       return true;
@@ -141,6 +145,7 @@ class _MemberVideoState extends State<MemberVideo>
     final theme = Theme.of(context);
     Widget child = CustomScrollView(
       physics: ReloadScrollPhysics(controller: _controller),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         ViewSliverSafeArea.bottom(
           sliver: Obx(
@@ -219,9 +224,10 @@ class _MemberVideoState extends State<MemberVideo>
                   _buildHeader(theme),
                   SliverGrid.builder(
                     gridDelegate: gridDelegate,
+                    addAutomaticKeepAlives: false,
                     itemBuilder: (context, index) {
                       if (widget.type != .season &&
-                          index == response.length - 1) {
+                          index >= response.length - 4) {
                         _controller.onLoadMore();
                       }
                       return VideoCardHMemberVideo(
@@ -242,15 +248,22 @@ class _MemberVideoState extends State<MemberVideo>
   }
 
   Widget _buildHeader(ThemeData theme) {
+    final count = _buildCount();
+    final episodeBtn = _buildEpisodeBtn(theme);
     return SliverFloatingHeaderWidget(
       backgroundColor: theme.colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 2.5, 8, 2.5),
         child: Row(
           children: [
-            ?_buildCount(),
-            ?_buildEpisodeBtn(theme),
-            const Spacer(),
+            Expanded(
+              child: Row(
+                children: [
+                  if (count != null) Flexible(child: count),
+                  if (episodeBtn != null) Flexible(child: episodeBtn),
+                ],
+              ),
+            ),
             _buildSortBtn(theme),
           ],
         ),
@@ -263,6 +276,8 @@ class _MemberVideoState extends State<MemberVideo>
     if (count != null) {
       return Text(
         '共$count视频',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 13),
       );
     }
@@ -286,6 +301,8 @@ class _MemberVideoState extends State<MemberVideo>
           ),
           label: Text(
             episodicButton?.text ?? '播放全部',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
               color: theme.colorScheme.secondary,
@@ -308,6 +325,8 @@ class _MemberVideoState extends State<MemberVideo>
       ),
       label: Text(
         _controller.isVideo ? _controller.order.label : _controller.sort.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 13,
           color: theme.colorScheme.secondary,

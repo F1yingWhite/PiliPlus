@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 class SpaceTab2 {
@@ -8,11 +9,14 @@ class SpaceTab2 {
   const SpaceTab2({this.title, this.param, this.items});
 
   factory SpaceTab2.fromJson(Map<String, dynamic> json) => SpaceTab2(
-    title: json['title'] as String?,
-    param: json['param'] as String?,
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => SpaceTab2Item.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    title: json['title'] is String ? json['title'] as String : null,
+    param: json['param'] is String ? json['param'] as String : null,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceTab2Item.fromJson)
+              .toList()
+        : null,
   );
 }
 
@@ -34,16 +38,22 @@ class SpaceTab2Item {
   });
 
   factory SpaceTab2Item.fromJson(Map<String, dynamic> json) => SpaceTab2Item(
-    title: json["title"],
-    param: json["param"],
-    items: (json["items"] as List?)
-        ?.map((e) => SpaceTab2SubItem.fromJson(e))
-        .toList(),
-    filter: (json["filter"] as List?)
-        ?.map((e) => SpaceTabFilter.fromJson(e))
-        .toList(),
-    seasonId: json['season_id'],
-    seriesId: json['series_id'],
+    title: json['title'] is String ? json['title'] as String : null,
+    param: json['param'] is String ? json['param'] as String : null,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceTab2SubItem.fromJson)
+              .toList()
+        : null,
+    filter: json['filter'] is List
+        ? (json['filter'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceTabFilter.fromJson)
+              .toList()
+        : null,
+    seasonId: safeToInt(json['season_id']),
+    seriesId: safeToInt(json['series_id']),
   );
 }
 
@@ -64,13 +74,16 @@ class SpaceTab2SubItem {
 
   factory SpaceTab2SubItem.fromJson(Map<String, dynamic> json) =>
       SpaceTab2SubItem(
-        title: json["title"],
-        param: json["param"],
-        filter: (json["filter"] as List?)
-            ?.map((e) => SpaceTabFilter.fromJson(e))
-            .toList(),
-        seasonId: json["season_id"],
-        seriesId: json["series_id"],
+        title: json['title'] is String ? json['title'] as String : null,
+        param: json['param'] is String ? json['param'] as String : null,
+        filter: json['filter'] is List
+            ? (json['filter'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(SpaceTabFilter.fromJson)
+                  .toList()
+            : null,
+        seasonId: safeToInt(json['season_id']),
+        seriesId: safeToInt(json['series_id']),
       );
 }
 
@@ -87,9 +100,9 @@ class SpaceTabFilter {
   });
 
   factory SpaceTabFilter.fromJson(Map<String, dynamic> json) => SpaceTabFilter(
-    text: json["text"],
-    meta: json["meta"] ?? 'all',
-    tabName: json["tab_name"],
+    text: json['text'] is String ? json['text'] as String : null,
+    meta: json['meta'] is String ? json['meta'] as String : 'all',
+    tabName: json['tab_name'] is String ? json['tab_name'] as String : null,
   );
 
   @override

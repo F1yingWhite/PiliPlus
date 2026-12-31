@@ -97,18 +97,25 @@ class SliverGridDelegateWithExtentAndRatio extends SliverGridDelegate {
     crossAxisExtentCache = constraints.crossAxisExtent;
     // Ensure a minimum count of 1, can be zero and result in an infinite extent
     // below when the window size is 0.
-    final crossAxisCount = max(
-      1,
-      (constraints.crossAxisExtent / (maxCrossAxisExtent + crossAxisSpacing))
-          .ceil(),
-    );
+    final denominator = maxCrossAxisExtent + crossAxisSpacing;
+    final ratio =
+        denominator > 0 &&
+            denominator.isFinite &&
+            constraints.crossAxisExtent.isFinite
+        ? constraints.crossAxisExtent / denominator
+        : 1.0;
+    final crossAxisCount = max(1, ratio.isFinite ? ratio.ceil() : 1);
     final double usableCrossAxisExtent = max(
       0.0,
       constraints.crossAxisExtent - crossAxisSpacing * (crossAxisCount - 1),
     );
     final double childCrossAxisExtent = usableCrossAxisExtent / crossAxisCount;
+    final double safeAspectRatio =
+        childAspectRatio > 0 && childAspectRatio.isFinite
+        ? childAspectRatio
+        : 1.0;
     final double childMainAxisExtent =
-        childCrossAxisExtent / childAspectRatio + mainAxisExtent;
+        childCrossAxisExtent / safeAspectRatio + mainAxisExtent;
     return layoutCache = SliverGridRegularTileLayout(
       crossAxisCount: crossAxisCount,
       mainAxisStride: childMainAxisExtent + mainAxisSpacing,
@@ -201,18 +208,25 @@ class SliverGridDelegateWithMaxCrossAxisExtent extends SliverGridDelegate {
     crossAxisExtentCache = constraints.crossAxisExtent;
     // Ensure a minimum count of 1, can be zero and result in an infinite extent
     // below when the window size is 0.
-    final crossAxisCount = max(
-      1,
-      (constraints.crossAxisExtent / (maxCrossAxisExtent + crossAxisSpacing))
-          .ceil(),
-    );
+    final denominator = maxCrossAxisExtent + crossAxisSpacing;
+    final ratio =
+        denominator > 0 &&
+            denominator.isFinite &&
+            constraints.crossAxisExtent.isFinite
+        ? constraints.crossAxisExtent / denominator
+        : 1.0;
+    final crossAxisCount = max(1, ratio.isFinite ? ratio.ceil() : 1);
     final double usableCrossAxisExtent = max(
       0.0,
       constraints.crossAxisExtent - crossAxisSpacing * (crossAxisCount - 1),
     );
     final double childCrossAxisExtent = usableCrossAxisExtent / crossAxisCount;
+    final double safeAspectRatio =
+        childAspectRatio > 0 && childAspectRatio.isFinite
+        ? childAspectRatio
+        : 1.0;
     final double childMainAxisExtent =
-        mainAxisExtent ?? childCrossAxisExtent / childAspectRatio;
+        mainAxisExtent ?? childCrossAxisExtent / safeAspectRatio;
     return layoutCache = SliverGridRegularTileLayout(
       crossAxisCount: crossAxisCount,
       mainAxisStride: childMainAxisExtent + mainAxisSpacing,

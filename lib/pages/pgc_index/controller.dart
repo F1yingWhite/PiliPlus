@@ -30,6 +30,7 @@ class PgcIndexController
       type: 0,
       indexType: indexType,
     );
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (response.order?.isNotEmpty == true) {
         indexParams['order'] = response.order!.first.field;

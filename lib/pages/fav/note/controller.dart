@@ -33,20 +33,30 @@ class FavNoteController
         : FavHttp.noteList(page: page);
   }
 
+  bool _isRemoving = false;
+
   @override
   Future<void> onRemove() async {
+    if (_isRemoving) return;
     final removeList = allChecked.toSet();
-    final res = await FavHttp.delNote(
-      isPublish: isPublish,
-      noteIds: removeList
-          .map((item) => isPublish ? item.cvid : item.noteId)
-          .join(','),
-    );
-    if (res.isSuccess) {
-      afterDelete(removeList);
-      SmartDialog.showToast('删除成功');
-    } else {
-      res.toast();
+    if (removeList.isEmpty) return;
+    _isRemoving = true;
+    try {
+      final res = await FavHttp.delNote(
+        isPublish: isPublish,
+        noteIds: removeList
+            .map((item) => isPublish ? item.cvid : item.noteId)
+            .join(','),
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        afterDelete(removeList);
+        SmartDialog.showToast('删除成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isRemoving = false;
     }
   }
 

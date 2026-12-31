@@ -77,6 +77,9 @@ class MethodChannelNativeDeviceOrientation
     extends NativeDeviceOrientationPlatform {
   MethodChannelNativeDeviceOrientation();
 
+  static const MethodChannel _methodChannel = MethodChannel(
+    'com.piliplus.harmony/device',
+  );
   static const EventChannel _eventChannel = EventChannel(
     'com.piliplus.harmony/orientation',
   );
@@ -84,6 +87,7 @@ class MethodChannelNativeDeviceOrientation
   StreamController<OrientationParams>? _controller;
   StreamSubscription<Object?>? _nativeSubscription;
   DeviceOrientation _lastOrientation = DeviceOrientation.portraitUp;
+  bool _hasNativeOrientation = false;
   bool _checkIsAutoRotate = false;
   int? _angleDegrees;
   bool _paused = false;
@@ -124,10 +128,12 @@ class MethodChannelNativeDeviceOrientation
             final orientation = _parseOrientation(event['orientation']);
             if (orientation != null) {
               _lastOrientation = orientation;
+              _hasNativeOrientation = true;
+              final rawAuto = event['isAutoRotate'];
               _controller?.add(
                 OrientationParams(
                   orientation: orientation,
-                  isAutoRotate: event['isAutoRotate'] as bool?,
+                  isAutoRotate: rawAuto is bool ? rawAuto : null,
                 ),
               );
             }
@@ -135,6 +141,7 @@ class MethodChannelNativeDeviceOrientation
             final orientation = _parseOrientation(event);
             if (orientation != null) {
               _lastOrientation = orientation;
+              _hasNativeOrientation = true;
               _controller?.add(OrientationParams(orientation: orientation));
             }
           }
@@ -144,17 +151,24 @@ class MethodChannelNativeDeviceOrientation
           // host has not registered an orientation EventChannel.
           _nativeSubscription?.cancel();
           _nativeSubscription = null;
+          _hasNativeOrientation = false;
+        },
+        onDone: () {
+          _nativeSubscription = null;
+          _hasNativeOrientation = false;
         },
         cancelOnError: true,
       );
     } catch (_) {
       _nativeSubscription = null;
+      _hasNativeOrientation = false;
     }
   }
 
   void _stopNativeStream() {
     _nativeSubscription?.cancel();
     _nativeSubscription = null;
+    _hasNativeOrientation = false;
   }
 
   @override
@@ -169,7 +183,9 @@ class MethodChannelNativeDeviceOrientation
         _angleDegrees != angleDegrees;
     _checkIsAutoRotate = checkIsAutoRotate;
     _angleDegrees = angleDegrees;
-    _lastOrientation = defaultOrientation;
+    if (_nativeSubscription == null) {
+      _lastOrientation = defaultOrientation;
+    }
     _controller ??= StreamController<OrientationParams>.broadcast(
       onListen: _startNativeStream,
       onCancel: _stopNativeStream,
@@ -187,7 +203,20 @@ class MethodChannelNativeDeviceOrientation
   Future<DeviceOrientation> orientation({
     bool useSensor = false,
     DeviceOrientation defaultOrientation = DeviceOrientation.portraitUp,
-  }) async => _lastOrientation;
+  }) async {
+    if (_nativeSubscription != null && _hasNativeOrientation) {
+      return _lastOrientation;
+    }
+    try {
+      final raw = await _methodChannel.invokeMethod<Object?>('getOrientation');
+      final parsed = _parseOrientation(raw);
+      if (parsed != null) {
+        _lastOrientation = parsed;
+        return parsed;
+      }
+    } catch (_) {}
+    return defaultOrientation;
+  }
 
   @override
   Future<void> pause() async {

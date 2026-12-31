@@ -32,6 +32,7 @@ abstract class FollowTypeController
 
   Future<void> queryUserName() async {
     final res = await MemberHttp.memberCardInfo(mid: mid);
+    if (isClosed) return;
     name.value = res.dataOrNull?.card?.name;
   }
 

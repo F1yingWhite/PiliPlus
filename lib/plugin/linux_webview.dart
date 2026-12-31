@@ -141,7 +141,9 @@ class _LinuxWebviewState extends State<LinuxWebview> {
       return const Center(child: Text('网页加载失败'));
     }
     if (!_ready) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: RepaintBoundary(child: CircularProgressIndicator()),
+      );
     }
     return LinuxWebViewWidget(
       LinuxWebViewWidgetCreationParams(controller: _controller!),

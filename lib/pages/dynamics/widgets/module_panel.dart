@@ -11,9 +11,7 @@ import 'package:PiliPlus/pages/dynamics/widgets/live_panel_sub.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/live_rcmd_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/video_panel.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
-import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,7 +51,7 @@ Widget module(
         spacing: 4,
         children: [
           const Icon(FontAwesomeIcons.ghost, size: 14),
-          Text(major!.none!.tips!),
+          Text(major?.none?.tips ?? '已失效'),
         ],
       );
     // 图文
@@ -78,11 +76,13 @@ Widget module(
       );
     // 转发
     case 'DYNAMIC_TYPE_FORWARD':
+      final orig = item.orig;
+      if (orig == null) return const SizedBox.shrink();
       return forwardPanel(
         context,
         theme: theme,
         isSave: isSave,
-        orig: item.orig!,
+        orig: orig,
         isDetail: isDetail,
         floor: floor + 1,
       );
@@ -138,14 +138,11 @@ Widget module(
               spacing: 10,
               children: [
                 if (common.cover?.isNotEmpty ?? false)
-                  ClipRRect(
+                  NetworkImgLayer(
+                    width: 45,
+                    height: 45,
+                    src: common.cover,
                     borderRadius: const BorderRadius.all(Radius.circular(6)),
-                    child: CachedNetworkImage(
-                      width: 45,
-                      height: 45,
-                      fit: BoxFit.cover,
-                      imageUrl: ImageUtils.safeThumbnailUrl(common.cover),
-                    ),
                   ),
                 Expanded(
                   child: Column(
@@ -177,7 +174,8 @@ Widget module(
         ),
       );
     case 'DYNAMIC_TYPE_MUSIC':
-      final music = major!.music!;
+      final music = major?.music;
+      if (music == null) return const SizedBox.shrink();
       final borderRadius = floor == 1 ? null : Style.mdRadius;
       final Color bgColor = floor == 1
           ? theme.dividerColor.withValues(alpha: 0.08)
@@ -187,11 +185,13 @@ Widget module(
         borderRadius: borderRadius,
         child: InkWell(
           borderRadius: borderRadius,
-          onTap: () => AudioPage.toAudioPage(
-            oid: music.id!,
-            itemType: 3,
-            from: PlaylistSource.AUDIO_CARD,
-          ),
+          onTap: music.id == null
+              ? null
+              : () => AudioPage.toAudioPage(
+                  oid: music.id!,
+                  itemType: 3,
+                  from: PlaylistSource.AUDIO_CARD,
+                ),
           child: Padding(
             padding: const EdgeInsets.only(
               left: 12,
@@ -215,7 +215,7 @@ Widget module(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        music.title!,
+                        music.title ?? '',
                         style: TextStyle(
                           color: theme.colorScheme.primary,
                         ),
@@ -223,15 +223,16 @@ Widget module(
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        music.label!,
-                        style: TextStyle(
-                          color: theme.colorScheme.outline,
-                          fontSize: theme.textTheme.labelMedium!.fontSize,
+                      if (music.label != null)
+                        Text(
+                          music.label!,
+                          style: TextStyle(
+                            color: theme.colorScheme.outline,
+                            fontSize: theme.textTheme.labelMedium!.fontSize,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     ],
                   ),
                 ),
@@ -241,26 +242,30 @@ Widget module(
         ),
       );
     case 'DYNAMIC_TYPE_MEDIALIST':
+      final medialist = major?.medialist;
+      if (medialist == null) return const SizedBox.shrink();
+      final heroTag =
+          '${item.idStr ?? ''}_${identityHashCode(item)}_${medialist.cover}';
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (floor == 1) const SizedBox(width: 12),
-          if (major?.medialist?.cover?.isNotEmpty == true) ...[
+          if (medialist.cover?.isNotEmpty == true) ...[
             Stack(
               clipBehavior: Clip.none,
               children: [
                 Hero(
-                  tag: major!.medialist!.cover!,
+                  tag: heroTag,
                   child: NetworkImgLayer(
                     width: 180,
                     height: 110,
-                    src: major.medialist!.cover,
+                    src: medialist.cover,
                   ),
                 ),
                 PBadge(
                   right: 6,
                   top: 6,
-                  text: major.medialist!.badge?.text,
+                  text: medialist.badge?.text,
                 ),
               ],
             ),
@@ -275,16 +280,16 @@ Widget module(
                 children: [
                   const SizedBox(height: 4),
                   Text(
-                    major!.medialist!.title!,
+                    medialist.title ?? '',
                     style: TextStyle(
                       fontSize: theme.textTheme.titleMedium!.fontSize,
                       fontWeight: theme.bold,
                     ),
                   ),
-                  if (major.medialist?.subTitle != null) ...[
+                  if (medialist.subTitle != null) ...[
                     const Spacer(),
                     Text(
-                      major.medialist!.subTitle!,
+                      medialist.subTitle!,
                       style: TextStyle(
                         fontSize: theme.textTheme.labelLarge!.fontSize,
                         color: theme.colorScheme.outline,

@@ -26,9 +26,23 @@ Widget moreTextButton({
   if (padding != null) {
     child = Padding(padding: padding, child: child);
   }
-  return GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: child,
+  return Semantics(
+    button: true,
+    label: text,
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Align(
+            alignment: Alignment.center,
+            widthFactor: 1,
+            child: child,
+          ),
+        ),
+      ),
+    ),
   );
 }

@@ -23,11 +23,13 @@ class SearchArticleController
     jump2Article();
   }
 
+  static final RegExp _cvRegExp = RegExp(
+    r'^cv(id)?(\d+)$',
+    caseSensitive: false,
+  );
+
   void jump2Article() {
-    String? cvid = RegExp(
-      r'^cv(id)?(\d+)$',
-      caseSensitive: false,
-    ).matchAsPrefix(keyword)?.group(2);
+    String? cvid = _cvRegExp.matchAsPrefix(keyword)?.group(2);
     if (cvid != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => ArticlePage.toArticlePage(id: cvid, type: .read),

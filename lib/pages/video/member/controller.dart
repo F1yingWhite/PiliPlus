@@ -30,7 +30,9 @@ class HorizontalMemberPageController
   }
 
   Future<void> getUserInfo() async {
-    final res = await MemberHttp.memberInfo(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberInfo(mid: reqMid);
+    if (isClosed || reqMid != mid) return;
     userState.value = res;
     if (res.isSuccess) {
       getMemberStat();
@@ -39,7 +41,9 @@ class HorizontalMemberPageController
   }
 
   Future<void> getMemberStat() async {
-    final res = await MemberHttp.memberStat(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberStat(mid: reqMid);
+    if (isClosed || reqMid != mid) return;
     if (res case Success(:final response)) {
       userStat.addAll(response);
     }
@@ -49,7 +53,9 @@ class HorizontalMemberPageController
     if (!Accounts.main.isLogin) {
       return;
     }
-    final res = await MemberHttp.memberView(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberView(mid: reqMid);
+    if (isClosed || reqMid != mid) return;
     if (res case Success(:final response)) {
       userStat.addAll(response);
     }
@@ -59,20 +65,22 @@ class HorizontalMemberPageController
   bool customHandleResponse(bool isRefresh, Success response) {
     SpaceArchiveData data = response.response;
     count = data.count;
-    if (isRefresh) {
-      if (isLoadPrevious) {
-        hasPrev = data.hasPrev ?? false;
-      } else {
-        hasNext = data.hasNext ?? false;
-      }
+    if (page == 1) {
+      hasPrev = data.hasPrev ?? false;
+      hasNext = data.hasNext ?? false;
+    } else if (isLoadPrevious) {
+      hasPrev = data.hasPrev ?? false;
+    } else {
+      hasNext = data.hasNext ?? false;
     }
+    isEnd = !hasNext;
     if (isLoadPrevious) {
-      if (loadingState.value case Success(:final response)) {
-        (data.item ??= <SpaceArchiveItem>[]).addAll(response!);
+      if (loadingState.value case Success(:final response?)) {
+        (data.item ??= <SpaceArchiveItem>[]).addAll(response);
       }
     } else if (!isRefresh) {
-      if (loadingState.value case Success(:final response)) {
-        (data.item ??= <SpaceArchiveItem>[]).insertAll(0, response!);
+      if (loadingState.value case Success(:final response?)) {
+        (data.item ??= <SpaceArchiveItem>[]).insertAll(0, response);
       }
     }
     firstAid = data.item?.firstOrNull?.param;
@@ -112,10 +120,15 @@ class HorizontalMemberPageController
       );
 
   @override
-  Future<void> onRefresh() {
+  Future<void> onRefresh() async {
     assert(hasPrev);
+    if (isLoading) return;
     isLoadPrevious = true;
-    return queryData();
+    try {
+      await queryData();
+    } finally {
+      isLoadPrevious = false;
+    }
   }
 
   @override

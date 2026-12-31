@@ -1,4 +1,5 @@
 import 'dart:async' show StreamSubscription;
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
@@ -40,8 +41,8 @@ class _SectionPanelState extends State<SectionPanel> {
   int? _seasonId;
   int get _index => _pgcController.pvIndex;
   bool get _isSection => _pgcController.episodeType == .section;
-  late List<Section> _sections;
-  late List<EpisodeItem> _episodes;
+  List<Section> _sections = const [];
+  List<EpisodeItem> _episodes = const [];
 
   late final _pgcController = widget.pgcController;
   late final _videoDetailCtr = _pgcController.videoDetailCtr;
@@ -86,11 +87,20 @@ class _SectionPanelState extends State<SectionPanel> {
     _sectionScrollController = ScrollController(keepScrollOffset: false);
     _sectionListController = ListController();
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _sectionListController.jumpToItem(
-        alignment: 0.25,
-        index: _sectionIndex,
-        scrollController: _sectionScrollController,
-      ),
+      (_) {
+        if (!mounted ||
+            _sections.isEmpty ||
+            !_sectionScrollController.hasClients ||
+            !_sectionListController.isAttached) {
+          return;
+        }
+        final targetIndex = _sectionIndex.clamp(0, _sections.length - 1);
+        _sectionListController.jumpToItem(
+          alignment: 0.25,
+          index: targetIndex,
+          scrollController: _sectionScrollController,
+        );
+      },
     );
     if (_index > 0) {
       WidgetsBinding.instance.addPostFrameCallback(_jumpToCurrent);
@@ -98,6 +108,7 @@ class _SectionPanelState extends State<SectionPanel> {
   }
 
   void _jumpToCurrent([_, bool anim = false]) {
+    if (!mounted || _episodes.isEmpty || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     final scrollOffset = calcPageItemOffsetSeparated(
       index: _index,
@@ -120,10 +131,19 @@ class _SectionPanelState extends State<SectionPanel> {
   (bool seasonChanged, bool dispose) _initIfNeeded() {
     if (_seasonId == _pgcController.seasonId) return const (false, false);
     final item = _pgcController.pgcItem;
-    if (!item.hasSections) return const (true, true);
+    final sections = item.sections;
+    if (sections == null || sections.isEmpty) {
+      _sections = const [];
+      _episodes = const [];
+      return const (true, true);
+    }
     _seasonId = _pgcController.seasonId;
-    _sections = item.sections!;
-    _episodes = _sections[_sectionIndex].episodes!;
+    _sections = sections;
+    final clampedIndex = _sectionIndex.clamp(0, _sections.length - 1);
+    if (_pgcController.sectionIndex != clampedIndex) {
+      _pgcController.sectionIndex = clampedIndex;
+    }
+    _episodes = _sections[clampedIndex].episodes ?? const [];
     return const (true, false);
   }
 
@@ -139,9 +159,13 @@ class _SectionPanelState extends State<SectionPanel> {
   }
 
   void _updateSection(int sectionIndex) {
-    if (_sectionIndex == sectionIndex) return;
+    if (_sectionIndex == sectionIndex ||
+        sectionIndex < 0 ||
+        sectionIndex >= _sections.length) {
+      return;
+    }
     _pgcController.sectionIndex = sectionIndex;
-    _episodes = _sections[sectionIndex].episodes!;
+    _episodes = _sections[sectionIndex].episodes ?? const [];
     setState(() {});
     final episode = _episodes.getOrNull(_index);
     if (episode?.cid == _pgcController.cid.rawValue) {
@@ -149,13 +173,16 @@ class _SectionPanelState extends State<SectionPanel> {
     } else {
       _scrollController.jumpToTop();
     }
-    _sectionListController.animateToItem(
-      alignment: 0.25,
-      index: () => _sectionIndex,
-      scrollController: _sectionScrollController,
-      duration: (_) => const Duration(milliseconds: 500),
-      curve: (_) => Curves.easeInOut,
-    );
+    if (_sectionScrollController.hasClients &&
+        _sectionListController.isAttached) {
+      _sectionListController.animateToItem(
+        alignment: 0.25,
+        index: () => _sectionIndex,
+        scrollController: _sectionScrollController,
+        duration: (_) => const Duration(milliseconds: 500),
+        curve: (_) => Curves.easeInOut,
+      );
+    }
   }
 
   Widget _buildSection(int index) {
@@ -185,11 +212,17 @@ class _SectionPanelState extends State<SectionPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (_sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final textScaler = MediaQuery.textScalerOf(context);
+    final tabHeight = math.max(30.0, textScaler.scale(14) + 16);
+    final cardHeight = 82.0 + 4.0 + math.max(39.0, textScaler.scale(35) + 6);
     return Column(
       children: [
         const SizedBox(height: 6),
         SizedBox(
-          height: 30,
+          height: tabHeight,
           child: CustomScrollView(
             scrollDirection: .horizontal,
             controller: _sectionScrollController,
@@ -208,7 +241,7 @@ class _SectionPanelState extends State<SectionPanel> {
         ),
         const SizedBox(height: 4),
         SizedBox(
-          height: 125,
+          height: cardHeight,
           child: ListView.separated(
             padding: .zero,
             scrollDirection: .horizontal,

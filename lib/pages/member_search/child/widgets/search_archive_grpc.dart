@@ -105,10 +105,11 @@ class SearchArchiveGrpc extends StatelessWidget {
           ),
           Positioned(
             bottom: 0,
-            right: 12,
-            width: 29,
-            height: 29,
+            right: 4,
+            width: 40,
+            height: 40,
             child: PopupMenuButton(
+              tooltip: '功能菜单',
               padding: EdgeInsets.zero,
               icon: Icon(
                 Icons.more_vert_outlined,

@@ -48,6 +48,8 @@ export class BiliPipPlugin implements FlutterPlugin, MethodCallHandler {
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.methodChannel?.setMethodCallHandler(null);
     this.eventChannel?.setStreamHandler(null);
+    this.methodChannel = null;
+    this.eventChannel = null;
     this.eventSink = null;
   }
 
@@ -65,7 +67,9 @@ export class BiliPipPlugin implements FlutterPlugin, MethodCallHandler {
     if (call.method === 'updatePipState' || call.method === 'stopPip') {
       if (call.method === 'stopPip' && this.eventSink !== null) {
         const evt: Record<string, Object> = { 'event': 'closed' };
-        this.eventSink.success(evt);
+        try {
+          this.eventSink.success(evt);
+        } catch (_) {}
       }
       result.success(null);
       return;

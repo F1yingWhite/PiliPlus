@@ -67,15 +67,22 @@ class _RenderVoteLayout extends RenderBox
 
     final width = math.min(maxWidth, kMaxWidth);
     if (isPortrait) {
-      final childC = constraints.copyWith(maxWidth: width);
+      final childC = constraints.copyWith(
+        minWidth: math.min(constraints.minWidth, width),
+        maxWidth: width,
+      );
 
       final left = this.left..layout(childC, parentUsesSize: true);
       final leftHeight = left.size.height;
       setOffset(left, .zero);
 
+      final remainHeight = math.max(0.0, childC.maxHeight - leftHeight);
       final right = this.right
         ..layout(
-          childC.copyWith(maxHeight: childC.maxHeight - leftHeight),
+          childC.copyWith(
+            minHeight: math.min(childC.minHeight, remainHeight),
+            maxHeight: remainHeight,
+          ),
           parentUsesSize: true,
         );
       setOffset(right, Offset(0.0, leftHeight));
@@ -87,7 +94,10 @@ class _RenderVoteLayout extends RenderBox
     } else {
       const spacing = 12.0;
       final childWidth = (width - spacing) / 2;
-      final childC = constraints.copyWith(maxWidth: childWidth);
+      final childC = constraints.copyWith(
+        minWidth: math.min(constraints.minWidth, childWidth),
+        maxWidth: childWidth,
+      );
 
       final left = this.left..layout(childC, parentUsesSize: true);
       setOffset(left, .zero);

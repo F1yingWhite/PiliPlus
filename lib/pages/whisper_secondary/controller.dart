@@ -25,6 +25,7 @@ class WhisperSecController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     offset = null;
     return super.onRefresh();
   }

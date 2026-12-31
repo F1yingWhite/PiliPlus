@@ -52,7 +52,7 @@ class _SubDetailPageState extends State<SubDetailPage>
     super.initState();
     controller = Get.put(
       SubDetailController(),
-      tag: Utils.makeHeroTag(Get.parameters['id']),
+      tag: Utils.makeHeroTag(Get.arguments?['id']),
     );
   }
 
@@ -64,7 +64,6 @@ class _SubDetailPageState extends State<SubDetailPage>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Material(
       color: theme.colorScheme.surface,
       child: refreshIndicator(
@@ -72,6 +71,7 @@ class _SubDetailPageState extends State<SubDetailPage>
         child: CustomScrollView(
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             _appBar(),
             ViewSliverSafeArea.all(
@@ -92,9 +92,10 @@ class _SubDetailPageState extends State<SubDetailPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     controller.onLoadMore();
                   }
                   return SubVideoCardH(
@@ -112,51 +113,33 @@ class _SubDetailPageState extends State<SubDetailPage>
   }
 
   Widget _appBar() {
-    final info = controller.subInfo;
-    if (info != null) return _buildAppBar(info);
-    return Obx(() {
-      return switch (controller.loadingState.value) {
-        Loading() || Error() => const SliverAppBar(),
-        Success() => _buildAppBar(controller.subInfo!),
-      };
-    });
-  }
-
-  Widget _buildAppBar(SubItemModel info) {
     final style = TextStyle(
       height: 1,
       fontSize: 12.5,
       color: theme.colorScheme.outline,
     );
-    Widget cover = NetworkImgLayer(
-      width: 176,
-      height: 110,
-      src: info.cover,
-    );
-    if (controller.heroTag != null) {
-      cover = Hero(
-        tag: controller.heroTag!,
-        child: cover,
-      );
-    }
     return SliverAppBar.medium(
       expandedHeight: kToolbarHeight + 132,
       pinned: true,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            info.title!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium,
-          ),
-          Text(
-            '共${info.mediaCount}条视频',
-            style: theme.textTheme.labelMedium,
-          ),
-        ],
-      ),
+      title: Obx(() {
+        final info = controller.subInfo.value;
+        if (info == null) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              info.title ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+            Text(
+              '共${info.mediaCount}条视频',
+              style: theme.textTheme.labelMedium,
+            ),
+          ],
+        );
+      }),
       flexibleSpace: FlexibleSpaceBar(
         background: DecoratedBox(
           decoration: BoxDecoration(
@@ -173,46 +156,65 @@ class _SubDetailPageState extends State<SubDetailPage>
             minTop: kToolbarHeight + 10,
             minRight: 12,
             minBottom: 12,
-            child: Row(
-              spacing: 12,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          info.title!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: theme.bold,
+            child: Obx(() {
+              final info = controller.subInfo.value;
+              if (info == null) return const SizedBox.shrink();
+              Widget cover = NetworkImgLayer(
+                width: 176,
+                height: 110,
+                src: info.cover,
+              );
+              if (controller.heroTag != null) {
+                cover = Hero(
+                  tag: controller.heroTag!,
+                  child: cover,
+                );
+              }
+              return Row(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  cover,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            info.title ?? '',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: theme.bold,
+                            ),
                           ),
                         ),
-                      ),
-                      GestureDetector(
-                        onTap: () =>
-                            Get.toNamed('/member?mid=${info.upper!.mid}'),
-                        child: Text(
-                          info.upper!.name!,
-                          style: TextStyle(color: theme.colorScheme.primary),
+                        if (info.upper case final upper?)
+                          GestureDetector(
+                            onTap: upper.mid != null
+                                ? () => Get.toNamed('/member?mid=${upper.mid}')
+                                : null,
+                            child: Text(
+                              upper.name ?? '',
+                              style: TextStyle(
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 4),
+                        Text('共${info.mediaCount}条视频', style: style),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${NumUtils.numFormat(info.viewCount ?? info.cntInfo?.play)}次播放',
+                          style: style,
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text('共${info.mediaCount}条视频', style: style),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${NumUtils.numFormat(info.viewCount ?? info.cntInfo?.play)}次播放',
-                        style: style,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              );
+            }),
           ),
         ),
       ),

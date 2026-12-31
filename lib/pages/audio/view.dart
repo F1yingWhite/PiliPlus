@@ -158,9 +158,9 @@ class _AudioPageState extends State<AudioPage> {
                   return const SizedBox.shrink();
                 }),
               const SizedBox(height: 25),
-              _buildProgressBar(),
-              _buildDuration(),
-              _buildControls(),
+              RepaintBoundary(child: _buildProgressBar()),
+              RepaintBoundary(child: _buildDuration()),
+              RepaintBoundary(child: _buildControls()),
             ],
           ),
         ),
@@ -223,6 +223,7 @@ class _AudioPageState extends State<AudioPage> {
     const kTileHeight = 45.0;
     final scrollController = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scrollController.hasClients) return;
       final positon = scrollController.position;
       final (double offset, double remain) = calcFixedItemOffset(
         topPadding: 0,
@@ -248,11 +249,12 @@ class _AudioPageState extends State<AudioPage> {
         final colorScheme = theme.colorScheme;
         Widget child = CustomScrollView(
           controller: scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
-              sliver: SliverFixedExtentList.builder(
-                itemExtent: kTileHeight,
+              sliver: SliverList.builder(
                 itemCount: playlist.length,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (_, index) {
                   final isCurr = index == _offlineController.index;
                   final item = playlist[index];
@@ -323,6 +325,7 @@ class _AudioPageState extends State<AudioPage> {
                     trailing: isCurr
                         ? null
                         : iconButton(
+                            tooltip: '移除',
                             icon: const Icon(Icons.clear),
                             onPressed: () {
                               if (index < _offlineController.index!) {
@@ -332,7 +335,7 @@ class _AudioPageState extends State<AudioPage> {
                               context.refresh();
                             },
                             iconColor: colorScheme.outline,
-                            size: 28,
+                            size: 40,
                             iconSize: 18,
                           ),
                   );
@@ -393,6 +396,7 @@ class _AudioPageState extends State<AudioPage> {
     const kTileHeight = 45.0;
     final scrollController = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scrollController.hasClients) return;
       final positon = scrollController.position;
       final currItem = playlist[_onlineController.index!];
       final (double offset, double remain) = calcFixedItemOffset(
@@ -424,6 +428,7 @@ class _AudioPageState extends State<AudioPage> {
         final colorScheme = theme.colorScheme;
         Widget child = CustomScrollView(
           controller: scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           physics: _onlineController.reachStart
               ? null
               : const AlwaysScrollableScrollPhysics(),
@@ -431,8 +436,9 @@ class _AudioPageState extends State<AudioPage> {
             ViewSliverSafeArea.bottom(
               sliver: SliverList.builder(
                 itemCount: playlist.length,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (_, index) {
-                  if (index == playlist.length - 1) {
+                  if (index >= playlist.length - 3) {
                     _onlineController.loadNext(context);
                   }
                   final isCurr = index == _onlineController.index;
@@ -460,6 +466,7 @@ class _AudioPageState extends State<AudioPage> {
                       trailing: isCurr
                           ? null
                           : iconButton(
+                              tooltip: '移除',
                               icon: const Icon(Icons.clear),
                               onPressed: () {
                                 if (index < _onlineController.index!) {
@@ -469,7 +476,7 @@ class _AudioPageState extends State<AudioPage> {
                                 context.refresh();
                               },
                               iconColor: colorScheme.outline,
-                              size: 28,
+                              size: 40,
                               iconSize: 18,
                             ),
                       children: item.parts.map((e) {
@@ -569,6 +576,7 @@ class _AudioPageState extends State<AudioPage> {
                     trailing: isCurr
                         ? null
                         : iconButton(
+                            tooltip: '移除',
                             icon: const Icon(Icons.clear),
                             onPressed: () {
                               if (index < _onlineController.index!) {
@@ -578,7 +586,7 @@ class _AudioPageState extends State<AudioPage> {
                               context.refresh();
                             },
                             iconColor: colorScheme.outline,
-                            size: 28,
+                            size: 40,
                             iconSize: 18,
                           ),
                   );
@@ -746,7 +754,10 @@ class _AudioPageState extends State<AudioPage> {
               shape: .circle,
               color: isCurr
                   ? colorScheme.primary.withValues(alpha: 0.15)
-                  : colorScheme.onInverseSurface.withValues(alpha: 0.8),
+                  : (colorScheme.surface == Colors.black
+                            ? colorScheme.surfaceContainerHigh
+                            : colorScheme.onInverseSurface)
+                        .withValues(alpha: 0.8),
             ),
             child: SizedBox.square(
               dimension: 40,
@@ -796,18 +807,20 @@ class _AudioPageState extends State<AudioPage> {
                   ),
                 ),
               ),
-              if (_controller.isUgc)
+              if (_controller.isUgc &&
+                  (_isOnline || _offlineController.audioItem.rawValue != null))
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.warning_amber_rounded, size: 20),
                   title: const Text('举报', style: TextStyle(fontSize: 14)),
                   onTap: () {
                     Get.back();
-                    PageUtils.reportVideo(
-                      _isOnline
-                          ? _onlineController.oid
-                          : _offlineController.audioItem.rawValue!.avid,
-                    );
+                    final Object? aid = _isOnline
+                        ? _onlineController.oid
+                        : _offlineController.audioItem.rawValue?.avid;
+                    if (aid != null) {
+                      PageUtils.reportVideo(aid);
+                    }
                   },
                 ),
               if (_controller.player case final player?) ...[
@@ -1052,6 +1065,7 @@ class _AudioPageState extends State<AudioPage> {
       children: [
         Obx(
           () => IconButton(
+            tooltip: '播放设置',
             onPressed: _showPlaySettings,
             icon: Icon(
               size: 26,
@@ -1060,21 +1074,33 @@ class _AudioPageState extends State<AudioPage> {
           ),
         ),
         IconButton(
+          tooltip: '上一首',
           onPressed: _controller.playPrev,
           icon: const Icon(
             size: 40,
             Icons.skip_previous_rounded,
           ),
         ),
-        IconButton(
-          onPressed: _controller.playOrPause,
-          icon: AnimatedIcon(
+        AnimatedBuilder(
+          animation: _controller.animController,
+          builder: (context, child) {
+            final isPlaying =
+                _controller.animController.status == AnimationStatus.forward ||
+                _controller.animController.status == AnimationStatus.completed;
+            return IconButton(
+              tooltip: isPlaying ? '暂停' : '播放',
+              onPressed: _controller.playOrPause,
+              icon: child!,
+            );
+          },
+          child: AnimatedIcon(
             size: 40,
             icon: AnimatedIcons.play_pause,
             progress: _controller.animController,
           ),
         ),
         IconButton(
+          tooltip: '下一首',
           onPressed: _controller.playNext,
           icon: const Icon(
             size: 40,
@@ -1082,6 +1108,7 @@ class _AudioPageState extends State<AudioPage> {
           ),
         ),
         IconButton(
+          tooltip: '播放列表',
           onPressed: _isOnline ? _showOnlinePlaylist : _showOfflinePlaylist,
           icon: const Icon(size: 26, Icons.menu_rounded),
         ),
@@ -1234,8 +1261,12 @@ class _AudioPageState extends State<AudioPage> {
                                 height: 22,
                                 type: .avatar,
                               ),
-                            Text(
-                              audioItem.owner.name,
+                            Flexible(
+                              child: Text(
+                                audioItem.owner.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
@@ -1249,27 +1280,29 @@ class _AudioPageState extends State<AudioPage> {
                           Icons.headphones_outlined,
                           color: colorScheme.outline,
                         ),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text:
-                                    ' ${NumUtils.numFormat(audioItem.stat.view)}   '
-                                    '${DateFormatUtils.dateFormat(audioItem.arc.publish.toInt(), long: DateFormatUtils.longFormatD)}   ',
-                              ),
-                              TextSpan(
-                                text: audioItem.arc.displayedOid,
-                                style: TextStyle(color: colorScheme.secondary),
-                                recognizer: NoDeadlineTapGestureRecognizer()
-                                  ..onTap = () => Utils.copyText(
-                                    audioItem.arc.displayedOid,
-                                  ),
-                              ),
-                            ],
-                          ),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colorScheme.outline,
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text:
+                                      ' ${NumUtils.numFormat(audioItem.stat.view)}   '
+                                      '${DateFormatUtils.dateFormat(audioItem.arc.publish.toInt(), long: DateFormatUtils.longFormatD)}   ',
+                                ),
+                                TextSpan(
+                                  text: audioItem.arc.displayedOid,
+                                  style: TextStyle(color: colorScheme.secondary),
+                                  recognizer: NoDeadlineTapGestureRecognizer()
+                                    ..onTap = () => Utils.copyText(
+                                      audioItem.arc.displayedOid,
+                                    ),
+                                ),
+                              ],
+                            ),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colorScheme.outline,
+                            ),
                           ),
                         ),
                       ],

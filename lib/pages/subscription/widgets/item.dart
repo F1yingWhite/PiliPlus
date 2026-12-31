@@ -77,7 +77,7 @@ class SubItem extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  item.title!,
+                  item.title ?? '',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.start,
@@ -87,7 +87,7 @@ class SubItem extends StatelessWidget {
                 ),
               ),
               Text(
-                'UP主: ${item.upper!.name!}',
+                'UP主: ${item.upper?.name ?? ''}',
                 textAlign: TextAlign.start,
                 style: style,
                 maxLines: 1,
@@ -104,9 +104,10 @@ class SubItem extends StatelessWidget {
           Positioned(
             bottom: 0,
             right: 0,
-            height: 35,
-            width: 35,
+            height: 40,
+            width: 40,
             child: IconButton(
+              tooltip: '取消订阅',
               onPressed: cancelSub,
               style: TextButton.styleFrom(
                 foregroundColor: theme.colorScheme.outline,
@@ -126,17 +127,19 @@ Future<void>? onPushSub(String label, String heroTag, SubItemModel item) {
     SmartDialog.showToast('该$label已失效');
     return null;
   }
+  final id = item.id;
+  if (id == null) return null;
   if (item.type == 11) {
     return Get.toNamed(
       '/favDetail',
       parameters: {
-        'mediaId': item.id!.toString(),
+        'mediaId': id.toString(),
         'heroTag': heroTag,
       },
     );
   } else {
     return SubDetailPage.toSubDetailPage(
-      item.id!,
+      id,
       heroTag: heroTag,
       subInfo: item,
     );

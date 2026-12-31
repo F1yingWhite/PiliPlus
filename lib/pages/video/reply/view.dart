@@ -79,6 +79,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
           body: CustomScrollView(
             controller: widget.isNested ? null : controller.scrollController,
             physics: ReloadScrollPhysics(controller: controller),
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             key: const PageStorageKey(_VideoReplyPanelState),
             slivers: [
               SliverFloatingHeaderWidget(
@@ -129,7 +130,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                   feedBack();
                   controller.onReply(
                     null,
-                    oid: controller.videoCtr.aid,
+                    oid: controller.oid,
                     replyType: controller.replyType,
                     mentionItem: controller.mentionItem,
                   );
@@ -163,6 +164,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
             count++;
           }
           return SliverList.builder(
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               if (hasVote) {
                 if (index == 0) {
@@ -188,7 +190,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                   onToggleTop: (item) => controller.onToggleTop(
                     item,
                     index,
-                    controller.videoCtr.aid,
+                    controller.oid,
                     controller.replyType,
                   ),
                 );

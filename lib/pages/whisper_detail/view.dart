@@ -157,12 +157,14 @@ class _WhisperDetailPageState
         response != null && response.isNotEmpty
             ? ChatListView.separated(
                 maxExtent: _kMaxExtent,
+                addAutomaticKeepAlives: false,
                 itemCount: response.length,
                 padding: const .all(kChatListPadding),
                 physics: platformAlwaysClampingPhysics,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 controller: _whisperDetailController.scrollController,
                 itemBuilder: (context, int index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _whisperDetailController.onLoadMore();
                   }
                   final item = response[index];
@@ -170,8 +172,11 @@ class _WhisperDetailPageState
                       item.senderUid.toInt() ==
                       _whisperDetailController.account.mid;
                   return ChatItem(
+                    key: ValueKey(item.msgKey),
                     item: item,
                     eInfos: _whisperDetailController.eInfos,
+                    emojiMap: _whisperDetailController.emojiMap,
+                    textRegex: _whisperDetailController.textRegex,
                     onLongPress: () => onLongPress(index, item, isOwner),
                     onSecondaryTapUp: PlatformUtils.isDesktop
                         ? (e) =>
@@ -201,7 +206,10 @@ class _WhisperDetailPageState
             height: 42,
             onTap: () => _whisperDetailController.sendMsg(
               message: '${item.msgKey}',
-              onClearText: editController.clear,
+              onClearText: () {
+                if (!mounted) return;
+                editController.clear();
+              },
               msgType: .EN_MSG_TYPE_DRAW_BACK,
               index: index,
             ),
@@ -224,7 +232,7 @@ class _WhisperDetailPageState
       (reasonType, reasonDesc, banUid) => _whisperDetailController.onReport(
         item,
         reasonType,
-        reasonDesc ?? ReportOptions.imMsgReport['']![reasonType]!,
+        reasonDesc ?? ReportOptions.imMsgReport['']?[reasonType] ?? '',
       ),
     );
   }
@@ -242,7 +250,10 @@ class _WhisperDetailPageState
                   Get.back();
                   _whisperDetailController.sendMsg(
                     message: '${item.msgKey}',
-                    onClearText: editController.clear,
+                    onClearText: () {
+                      if (!mounted) return;
+                      editController.clear();
+                    },
                     msgType: .EN_MSG_TYPE_DRAW_BACK,
                     index: index,
                   );
@@ -311,6 +322,7 @@ class _WhisperDetailPageState
                     _whisperDetailController.sendMsg(
                       message: editController.rawText,
                       onClearText: () {
+                        if (!mounted) return;
                         editController.clear();
                         this.enablePublish.value = false;
                       },
@@ -322,13 +334,15 @@ class _WhisperDetailPageState
                         imageQuality: 100,
                         requestFullMetadata: false,
                       );
-                      if (pickedFile != null) {
-                        final path = pickedFile.path;
+                      if (!mounted || pickedFile == null) return;
+                      final path = pickedFile.path;
+                      try {
                         SmartDialog.showLoading(msg: '正在上传图片');
                         final result = await MsgHttp.uploadBfs(
                           path: path,
                           biz: 'im',
                         );
+                        if (!mounted) return;
                         if (result case Success(:final response)) {
                           final mimeType =
                               lookupMimeType(
@@ -347,7 +361,10 @@ class _WhisperDetailPageState
                           await _whisperDetailController
                               .sendMsg(
                                 picMsg: picMsg,
-                                onClearText: editController.clear,
+                                onClearText: () {
+                                  if (!mounted) return;
+                                  editController.clear();
+                                },
                               )
                               .whenComplete(() {
                                 if (PlatformUtils.isMobile) {
@@ -355,10 +372,12 @@ class _WhisperDetailPageState
                                 }
                               });
                         } else {
-                          SmartDialog.dismiss();
                           result.toast();
-                          return;
                         }
+                      } catch (e) {
+                        SmartDialog.showToast(e.toString());
+                      } finally {
+                        SmartDialog.dismiss(status: SmartStatus.loading);
                       }
                     } catch (e) {
                       SmartDialog.showToast(e.toString());
@@ -384,7 +403,14 @@ class _WhisperDetailPageState
 
   @override
   Future<void> onCustomPublish({List? pictures}) {
-    throw UnimplementedError();
+    return _whisperDetailController.sendMsg(
+      message: editController.rawText,
+      onClearText: () {
+        if (!mounted) return;
+        editController.clear();
+        enablePublish.value = false;
+      },
+    );
   }
 
   @override

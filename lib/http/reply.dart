@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -32,8 +34,7 @@ abstract final class ReplyHttp {
             queryParameters: {
               'oid': oid,
               'type': type,
-              'pagination_str':
-                  '{"offset":"${nextOffset.replaceAll('"', '\\"')}"}',
+              'pagination_str': jsonEncode({'offset': nextOffset}),
               'mode': sort + 2, //2:按时间排序；3：按热度排序
             },
             options: !isLogin ? options : null,
@@ -49,10 +50,10 @@ abstract final class ReplyHttp {
             },
             options: !isLogin ? options : null,
           );
-    if (res.data['code'] == 0) {
-      return Success(ReplyData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(ReplyData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -76,14 +77,16 @@ abstract final class ReplyHttp {
       },
       options: !isLogin ? options : null,
     );
-    if (res.data['code'] == 0) {
-      ReplyReplyData replyData = ReplyReplyData.fromJson(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      ReplyReplyData replyData = ReplyReplyData.fromJson(resData);
       return Success(replyData);
     } else {
       return Error(
-        isCheck
-            ? '${res.data['code']}${res.data['message']}'
-            : res.data['message'],
+        res.data is Map
+            ? (isCheck
+                  ? '${res.data['code']}${res.data['message']}'
+                  : res.data['message']?.toString())
+            : null,
       );
     }
   }
@@ -105,10 +108,10 @@ abstract final class ReplyHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -130,10 +133,10 @@ abstract final class ReplyHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -146,11 +149,12 @@ abstract final class ReplyHttp {
         'business': business ?? 'reply',
         'web_location': '333.1245',
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(EmoteModelData.fromJson(res.data['data']).packages);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(EmoteModelData.fromJson(resData).packages);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -171,10 +175,10 @@ abstract final class ReplyHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -202,10 +206,10 @@ abstract final class ReplyHttp {
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
 
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -221,14 +225,14 @@ abstract final class ReplyHttp {
         'web_location': 333.1369,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        return Success(ReplyInteractData.fromJson(res.data['data']));
+        return Success(ReplyInteractData.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -247,13 +251,16 @@ abstract final class ReplyHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      if (res.data['data']?['action_toast'] case final String toast) {
+    if (res.data case {'code': 0}) {
+      if (res.data['data'] case {'action_toast': final String toast}) {
         SmartDialog.showToast(toast);
       }
       return const Success(null);
     } else {
-      SmartDialog.showToast(res.data['message'].toString());
+      final msg = res.data is Map ? res.data['message']?.toString() : null;
+      if (msg != null) {
+        SmartDialog.showToast(msg);
+      }
       return const Error(null);
     }
   }

@@ -21,10 +21,14 @@ abstract final class FanHttp {
         'order_type': orderType,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowData.fromJson(resData));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? errorMsg[res.data['code']] ?? res.data['message']?.toString()
+            : null,
+      );
     }
   }
 }

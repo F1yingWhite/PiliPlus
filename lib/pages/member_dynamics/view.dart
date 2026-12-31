@@ -34,7 +34,7 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
   @override
   void initState() {
     super.initState();
-    mid = widget.mid ?? int.parse(Get.parameters['mid']!);
+    mid = widget.mid ?? int.tryParse(Get.parameters['mid'] ?? '') ?? -1;
     final String heroTag = Utils.makeHeroTag(mid);
     _memberDynamicController = Get.put(
       MemberDynamicsController(mid),
@@ -58,6 +58,7 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
     onRefresh: _memberDynamicController.onRefresh,
     child: CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         ViewSliverSafeArea.bottom(
           sliver: buildPage(
@@ -82,9 +83,11 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
                       delegate: SliverChildBuilderDelegate(
                         (context, index) => _itemBuilder(response, index),
                         childCount: response.length,
+                        addAutomaticKeepAlives: false,
                       ),
                     )
                   : SliverList.builder(
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) =>
                           _itemBuilder(response, index),
                       itemCount: response.length,
@@ -98,7 +101,7 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
   }
 
   Widget _itemBuilder(List<DynamicItemModel> list, int index) {
-    if (index == list.length - 1) {
+    if (index >= list.length - 4) {
       _memberDynamicController.onLoadMore();
     }
     return DynamicPanel(

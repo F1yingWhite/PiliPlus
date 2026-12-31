@@ -13,10 +13,17 @@ import 'package:protobuf/protobuf.dart' show GeneratedMessage;
 abstract final class GrpcReq {
   static const _isolateSize = 256 * 1024;
   static const _gzipMinLength = 64;
+  static final RegExp _wsRegExp = RegExp(r'\s+');
 
   static final options = Options(
     contentType: 'application/grpc',
     responseType: ResponseType.bytes,
+  );
+
+  static final _silentOptions = Options(
+    contentType: 'application/grpc',
+    responseType: ResponseType.bytes,
+    extra: const {'silent': true},
   );
 
   static Uint8List compressProtobuf(Uint8List proto) {
@@ -30,14 +37,32 @@ abstract final class GrpcReq {
       ..setAll(5, proto);
   }
 
+  static String? _headerValue(Headers headers, String name) =>
+      headers[name]?.lastOrNull;
+
   static Uint8List decompressProtobuf(Uint8List data) {
-    final length = ByteData.sublistView(data, 1, 5).getInt32(0, Endian.big);
+    if (data.isEmpty) return Uint8List(0);
+    if (data.length < 5) {
+      throw FormatException(
+        'Truncated gRPC frame header: expected at least 5 bytes, got ${data.length}',
+      );
+    }
+    final length = ByteData.sublistView(data, 1, 5).getUint32(0, Endian.big);
+    if (5 + length > data.length) {
+      throw FormatException(
+        'Truncated gRPC frame payload: expected ${5 + length} bytes, got ${data.length}',
+      );
+    }
 
     if (data[0] == 1) {
-      return Request.gzip.convert(Uint8List.sublistView(data, 5, length + 5))
-          as Uint8List;
-    } else {
+      final decoded = Request.gzip.convert(
+        Uint8List.sublistView(data, 5, length + 5),
+      );
+      return decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
+    } else if (data[0] == 0) {
       return Uint8List.sublistView(data, 5, length + 5);
+    } else {
+      throw FormatException('Unsupported gRPC compression flag: ${data[0]}');
     }
   }
 
@@ -56,51 +81,96 @@ abstract final class GrpcReq {
     GeneratedMessage request,
     T Function(Uint8List) grpcParser, {
     bool isolate = false,
+    bool silent = false,
+    CancelToken? cancelToken,
   }) async {
     final response = await Request().post<Uint8List>(
       HttpString.appBaseUrl + url,
       data: compressProtobuf(request.writeToBuffer()),
-      options: options,
+      options: silent ? _silentOptions : options,
+      cancelToken: cancelToken,
     );
 
     if (response.data case final Map map) {
-      return Error(map['message']);
+      return Error(map['message']?.toString());
     }
 
-    if (response.headers.value('Grpc-Status') == '0') {
+    if (_headerValue(response.headers, 'Grpc-Status') == '0') {
       final data = response.data;
+      final Uint8List bytes;
       if (data is Uint8List) {
-        return isolate && data.length > _isolateSize
-            ? compute(_parse, (data, grpcParser))
-            : _parse((data, grpcParser));
+        bytes = data;
+      } else if (data is List<int>) {
+        bytes = Uint8List.fromList(data);
       } else {
         return Error('grpc: ${data.runtimeType} is not Uint8List');
       }
+      if (isolate && bytes.length > _isolateSize) {
+        try {
+          return await compute(_parse, (bytes, grpcParser));
+        } catch (_) {
+          return _parse((bytes, grpcParser));
+        }
+      }
+      return _parse((bytes, grpcParser));
     } else {
       try {
         int? code;
-        String msg = response.headers.value('Grpc-Status-Details-Bin') ?? '';
+        String msg =
+            _headerValue(response.headers, 'Grpc-Status-Details-Bin')?.trim() ??
+            '';
         if (msg.isNotEmpty) {
-          final padding = -msg.length & 3;
-          if (padding != 0) {
-            msg += '=' * padding;
-          }
-          final msgBytes = base64Decode(msg);
+          Uint8List? msgBytes;
           try {
+            var normalized = msg
+                .replaceAll(_wsRegExp, '')
+                .replaceAll('-', '+')
+                .replaceAll('_', '/');
+            final padding = -normalized.length & 3;
+            if (padding != 0) {
+              normalized += '=' * padding;
+            }
+            msgBytes = base64Decode(normalized);
             final grpcMsg = Status.fromBuffer(msgBytes);
-            final details = grpcMsg.details
-                .map((e) => Status.fromBuffer(e.value))
-                .toList();
+            final details = <Status>[];
+            for (final e in grpcMsg.details) {
+              try {
+                details.add(Status.fromBuffer(e.value));
+              } catch (_) {}
+            }
             code = details.firstOrNull?.code;
+            code ??= grpcMsg.code != 0 ? grpcMsg.code : null;
             // UNKNOWN : -400 : msg
-            final errMsg = details.map((e) => e.message).join('\n');
+            var errMsg = details
+                .map((e) => e.message)
+                .where((m) => m.isNotEmpty)
+                .join('\n');
+            if (errMsg.isEmpty) {
+              errMsg = grpcMsg.message;
+            }
             msg = kDebugMode
                 ? 'CODE: ${grpcMsg.code}(${grpcMsg.message})\n'
                       'MSG: $errMsg'
                 : errMsg;
           } catch (e) {
-            msg = utf8.decode(msgBytes, allowMalformed: true);
+            msg = msgBytes != null
+                ? utf8.decode(msgBytes, allowMalformed: true)
+                : '';
           }
+        }
+        if (msg.isEmpty) {
+          final grpcMessage = _headerValue(response.headers, 'Grpc-Message');
+          if (grpcMessage != null && grpcMessage.isNotEmpty) {
+            try {
+              msg = Uri.decodeComponent(grpcMessage);
+            } catch (_) {
+              msg = grpcMessage;
+            }
+          }
+        }
+        if (msg.isEmpty) {
+          msg =
+              'gRPC error (${_headerValue(response.headers, 'Grpc-Status') ?? response.statusCode})';
         }
         return Error(msg, code: code);
       } catch (e) {

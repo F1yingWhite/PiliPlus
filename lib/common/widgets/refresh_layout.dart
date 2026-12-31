@@ -116,6 +116,16 @@ class RefreshInficatorLayout extends SingleChildRenderObjectWidget {
       position: position,
     );
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderRefreshInficatorLayout renderObject,
+  ) {
+    renderObject
+      ..scale = scale
+      ..position = position;
+  }
 }
 
 const _kHalfIndicatorSize = kIndicatorSize / 2;
@@ -137,9 +147,23 @@ class _RenderRefreshInficatorLayout extends RenderProxyBox {
     _position.addListener(_positionListener);
   }
 
-  final Animation<double> _scale;
+  Animation<double> _scale;
+  set scale(Animation<double> value) {
+    if (_scale == value) return;
+    _scale.removeListener(_scaleListener);
+    _scale = value;
+    _scale.addListener(_scaleListener);
+    scaleFactor = _scale.value;
+  }
 
-  final Animation<double> _position;
+  Animation<double> _position;
+  set position(Animation<double> value) {
+    if (_position == value) return;
+    _position.removeListener(_positionListener);
+    _position = value;
+    _position.addListener(_positionListener);
+    heightFactor = _position.value;
+  }
 
   double _dy = -kIndicatorSize;
   void _updateDy() {
@@ -152,9 +176,8 @@ class _RenderRefreshInficatorLayout extends RenderProxyBox {
     if (_heightFactor == value) return;
     _heightFactor = value;
     _updateDy();
-    if (value > 0.0) {
-      markNeedsPaint();
-    }
+    _updateTransform();
+    markNeedsPaint();
   }
 
   final Matrix4 _transform = Matrix4.diagonal3Values(1.0, 1.0, 1.0);
@@ -172,10 +195,8 @@ class _RenderRefreshInficatorLayout extends RenderProxyBox {
   set scaleFactor(double value) {
     if (_scaleFactor == value) return;
     _scaleFactor = value;
-    if (value > 0.0) {
-      _updateTransform();
-      markNeedsPaint();
-    }
+    _updateTransform();
+    markNeedsPaint();
   }
 
   void _scaleListener() {

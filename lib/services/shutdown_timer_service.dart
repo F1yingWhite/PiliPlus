@@ -77,6 +77,8 @@ class ShutdownTimerService {
   }
 
   void _handleShutdown() {
+    _deadline = null;
+    _shutdownTimer = null;
     switch (_shutdownType) {
       case .pause:
         late final player = PlPlayerController.instance;
@@ -90,6 +92,8 @@ class ShutdownTimerService {
             (onPause ?? player?.pause)?.call();
             SmartDialog.showToast('定时时间已到，已暂停');
           }
+        } else {
+          _durationInMinutes = 0;
         }
       case .exit:
         if (_waitUntilCompleted) {
@@ -102,6 +106,7 @@ class ShutdownTimerService {
             return;
           }
         }
+        _durationInMinutes = 0;
         _syncProgressAndExit();
     }
   }
@@ -113,6 +118,8 @@ class ShutdownTimerService {
         _durationInMinutes = 0;
         SmartDialog.showToast('定时时间已到，已暂停');
       case .exit:
+        _isWaiting = false;
+        _durationInMinutes = 0;
         _syncProgressAndExit();
     }
   }
@@ -125,7 +132,10 @@ class ShutdownTimerService {
         isManual: true,
       );
       if (res != null) {
-        res.whenComplete(DeviceUtils.exitApp);
+        res
+            .timeout(const Duration(seconds: 3), onTimeout: () {})
+            .catchError((_) {})
+            .whenComplete(DeviceUtils.exitApp);
         return;
       }
     }
@@ -247,12 +257,27 @@ class ShutdownTimerService {
     final child = ShutdownPanel(
       builder: (context, countdown, onCountdown, setState) {
         final theme = Theme.of(context);
+        final isPureBlack = theme.colorScheme.surface == Colors.black;
         return Padding(
           padding: const .all(12),
           child: Material(
             clipBehavior: .hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const .all(.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surface,
+            shape: isPureBlack
+                ? RoundedRectangleBorder(
+                    borderRadius: const .all(.circular(12)),
+                    side: BorderSide(
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.22,
+                      ),
+                      width: 0.6,
+                    ),
+                  )
+                : const RoundedRectangleBorder(
+                    borderRadius: .all(.circular(12)),
+                  ),
             child: ListView(
               padding: const .symmetric(vertical: 14),
               children: [

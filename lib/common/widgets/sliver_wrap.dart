@@ -176,7 +176,7 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       };
       totalWidth += childWidth + _spacing;
 
-      if (totalWidth <= crossAxisExtent) {
+      if (widths.isEmpty || totalWidth <= crossAxisExtent) {
         widths.add(childWidth);
       } else {
         break;
@@ -227,6 +227,13 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       if (!_buildNextRow(startIndex, childConstraints)) {
         break;
       }
+    }
+
+    if (_rows.isEmpty) {
+      collectGarbage(calculateLeadingGarbage(firstIndex: 0), 0);
+      geometry = SliverGeometry.zero;
+      childManager.didFinishLayout();
+      return;
     }
 
     assert(firstNeededRow >= 0);

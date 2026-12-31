@@ -23,6 +23,7 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
   List<DisplayMode> modes = <DisplayMode>[];
   DisplayMode? active;
   DisplayMode? preferred;
+  Timer? _refreshTimer;
 
   Box setting = GStorage.setting;
 
@@ -32,13 +33,29 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
     init();
   }
 
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    super.dispose();
+  }
+
+  void _scheduleFetchAll() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(const Duration(milliseconds: 100), fetchAll);
+  }
+
   // 获取所有的mode
   Future<void> fetchAll() async {
-    preferred = await FlutterDisplayMode.preferred;
-    active = await FlutterDisplayMode.active;
-    setting.put(SettingBoxKey.displayMode, preferred.toString());
-    if (mounted) {
+    if (!mounted) return;
+    try {
+      preferred = await FlutterDisplayMode.preferred;
+      active = await FlutterDisplayMode.active;
+      if (!mounted) return;
+      setting.put(SettingBoxKey.displayMode, preferred.toString());
       setState(() {});
+    } catch (e) {
+      if (kDebugMode) debugPrint(e.toString());
     }
   }
 
@@ -49,6 +66,7 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
     } on PlatformException catch (e) {
       if (kDebugMode) debugPrint(e.toString());
     }
+    if (!mounted || modes.isEmpty) return;
 
     final value = setting.get(SettingBoxKey.displayMode);
     if (value != null) {
@@ -57,9 +75,12 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
 
     preferred ??= DisplayMode.auto;
 
-    FlutterDisplayMode.setPreferredMode(preferred!).whenComplete(() {
-      Timer(const Duration(milliseconds: 100), fetchAll);
-    });
+    try {
+      await FlutterDisplayMode.setPreferredMode(preferred!);
+    } catch (e) {
+      if (kDebugMode) debugPrint(e.toString());
+    }
+    if (mounted) _scheduleFetchAll();
   }
 
   @override
@@ -80,13 +101,18 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
           ),
           Expanded(
             child: RadioGroup(
-              onChanged: (newMode) {
-                FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
-                  () => Timer(const Duration(milliseconds: 100), fetchAll),
-                );
+              onChanged: (newMode) async {
+                if (newMode == null) return;
+                try {
+                  await FlutterDisplayMode.setPreferredMode(newMode);
+                } catch (e) {
+                  if (kDebugMode) debugPrint(e.toString());
+                }
+                if (mounted) _scheduleFetchAll();
               },
               groupValue: preferred,
               child: CustomScrollView(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 slivers: [
                   ViewSliverSafeArea.bottom(
                     sliver: SliverList.builder(

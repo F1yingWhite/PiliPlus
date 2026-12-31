@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/fav/fav_article/item.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 
 class FavArticleData {
   List<FavArticleItemModel>? items;
@@ -10,9 +11,12 @@ class FavArticleData {
   });
 
   factory FavArticleData.fromJson(Map<String, dynamic> json) => FavArticleData(
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => FavArticleItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    hasMore: json['has_more'] as bool?,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(FavArticleItemModel.fromJson)
+              .toList()
+        : null,
+    hasMore: safeToBool(json['has_more']),
   );
 }

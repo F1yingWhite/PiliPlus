@@ -104,7 +104,7 @@ class SavePanel extends StatefulWidget {
       shareDirect(upMid: upMid, item: item);
       return;
     }
-    Get.key.currentState!.push(
+    Get.key.currentState?.push(
       PublishRoute(
         pageBuilder: (context, animation, secondaryAnimation) {
           return SavePanel(upMid: upMid, item: item);
@@ -127,6 +127,7 @@ class _SavePanelState extends State<SavePanel>
   final boundaryKey = GlobalKey();
 
   bool showBottom = true;
+  bool _isSaving = false;
 
   // item
   Object get _item => widget.item;
@@ -162,7 +163,9 @@ class _SavePanelState extends State<SavePanel>
       uri = _parseDyn(i);
       if (kDebugMode) debugPrint(uri);
     } else if (_item case final Iterable<ReplyInfo> i) {
-      _parseReply(i.first);
+      if (i.isNotEmpty) {
+        _parseReply(i.first);
+      }
     }
     if (widget.directShare) {
       _runDirectShare();
@@ -234,9 +237,12 @@ class _SavePanelState extends State<SavePanel>
       final maxDim = math.max(size.width, size.height);
       final pixelRatio = maxDim > 0 ? (4096.0 / maxDim).clamp(0.5, 3.0) : 3.0;
       final image = await boundary.toImage(pixelRatio: pixelRatio);
-      final byteData = await image.toByteData(format: .png);
-      image.dispose();
-      pngBytes = byteData?.buffer.asUint8List();
+      try {
+        final byteData = await image.toByteData(format: .png);
+        pngBytes = byteData?.buffer.asUint8List();
+      } finally {
+        image.dispose();
+      }
     } catch (e) {
       shareError = e;
       if (kDebugMode) debugPrint('direct share reply: $e');
@@ -456,25 +462,47 @@ class _SavePanelState extends State<SavePanel>
   }
 
   Future<void> _onSaveOrSharePic([bool isShare = false]) async {
-    if (!isShare &&
-        PlatformUtils.isMobile &&
-        !await ImageUtils.checkPermissionDependOnSdkInt()) {
-      return;
-    }
-    SmartDialog.showLoading();
+    if (_isSaving) return;
+    _isSaving = true;
     try {
-      final boundary =
-          boundaryKey.currentContext!.findRenderObject()
-              as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 3);
-      final byteData = await image.toByteData(format: .png);
-      image.dispose();
-      final pngBytes = byteData!.buffer.asUint8List();
+      if (!isShare &&
+          PlatformUtils.isMobile &&
+          !await ImageUtils.checkPermissionDependOnSdkInt()) {
+        return;
+      }
+      if (!mounted) return;
+      SmartDialog.showLoading();
+      Uint8List? pngBytes;
+      try {
+        final boundary =
+            boundaryKey.currentContext?.findRenderObject()
+                as RenderRepaintBoundary?;
+        if (boundary == null) {
+          return;
+        }
+        final size = boundary.size;
+        final maxDim = math.max(size.width, size.height);
+        final pixelRatio = maxDim > 0 ? (4096.0 / maxDim).clamp(0.5, 3.0) : 3.0;
+        final image = await boundary.toImage(pixelRatio: pixelRatio);
+        try {
+          final byteData = await image.toByteData(format: .png);
+          if (byteData == null) {
+            return;
+          }
+          pngBytes = byteData.buffer.asUint8List();
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        SmartDialog.dismiss(status: SmartStatus.loading);
+      }
+      if (!mounted) {
+        return;
+      }
       final picName =
           "${Constants.appName}_${itemType}_${DateFormatUtils.only0_9.format(DateTime.now())}";
       if (isShare) {
         Get.back();
-        SmartDialog.dismiss();
         if (PlatformUtils.isOhos) {
           await ShareUtils.shareImageBytes(
             pngBytes,
@@ -483,7 +511,7 @@ class _SavePanelState extends State<SavePanel>
             description: _resolveShareDescription(),
           );
         } else {
-          SharePlus.instance.share(
+          await SharePlus.instance.share(
             ShareParams(
               files: [
                 XFile.fromData(
@@ -501,15 +529,16 @@ class _SavePanelState extends State<SavePanel>
           bytes: pngBytes,
           fileName: picName,
         );
-        if (result != null) {
-          if (result.isSuccess) {
-            Get.back();
-          }
+        if (!mounted) return;
+        if (result != null && result.isSuccess) {
+          Get.back();
         }
       }
     } catch (e) {
       if (kDebugMode) debugPrint('on save/share reply: $e');
-      SmartDialog.dismiss();
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    } finally {
+      _isSaving = false;
     }
   }
 
@@ -536,6 +565,7 @@ class _SavePanelState extends State<SavePanel>
           isSave: true,
         );
       case Iterable<ReplyInfo> chain:
+        if (chain.isEmpty) return const SizedBox.shrink();
         final first = chain.first;
         final List<Widget> children;
         if (first.parent == .ZERO) {
@@ -556,6 +586,8 @@ class _SavePanelState extends State<SavePanel>
         throw UnsupportedError(_item.toString());
     }
 
+    final isPureBlack = colorScheme.surface == Colors.black;
+
     final card = Container(
       padding: const .symmetric(horizontal: 12),
       constraints: const BoxConstraints(maxWidth: 525),
@@ -565,6 +597,11 @@ class _SavePanelState extends State<SavePanel>
           decoration: BoxDecoration(
             color: colorScheme.surface,
             borderRadius: const .all(.circular(12)),
+            border: isPureBlack
+                ? Border.all(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                  )
+                : null,
           ),
           child: AnimatedHeight(
             vsync: this,
@@ -578,12 +615,22 @@ class _SavePanelState extends State<SavePanel>
                 IgnorePointer(child: child),
                 if (cover?.isNotEmpty == true && title?.isNotEmpty == true)
                   Container(
-                    height: 81,
+                    height: coverSize + 16,
                     margin: const .symmetric(horizontal: 12),
                     padding: const .all(8),
                     decoration: BoxDecoration(
-                      color: colorScheme.onInverseSurface,
+                      color: isPureBlack
+                          ? colorScheme.surfaceContainerHigh
+                          : colorScheme.onInverseSurface,
                       borderRadius: const .all(.circular(8)),
+                      border: isPureBlack
+                          ? Border.all(
+                              color: colorScheme.outlineVariant.withValues(
+                                alpha: 0.22,
+                              ),
+                              width: 0.5,
+                            )
+                          : null,
                     ),
                     child: Row(
                       spacing: 10,
@@ -751,7 +798,9 @@ class _SavePanelState extends State<SavePanel>
                     tooltip: '关闭',
                     icon: const Icon(Icons.clear),
                     onPressed: Get.back,
-                    bgColor: colorScheme.onInverseSurface,
+                    bgColor: isPureBlack
+                        ? colorScheme.surfaceContainerHigh
+                        : colorScheme.onInverseSurface,
                     iconColor: colorScheme.onSurfaceVariant,
                   ),
                   iconButton(

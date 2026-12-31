@@ -26,44 +26,76 @@ class HistorySearchController
   }
 
   final account = Accounts.history;
+  final Set<String> _deletingKeys = {};
+  bool _isRemoving = false;
 
   Future<void> onDelHistory(int index, kid, String business) async {
-    final res = await UserHttp.delHistory(
-      '${business}_$kid',
-      account: account,
-    );
-    if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
-      SmartDialog.showToast('已删除');
-    } else {
-      res.toast();
+    final key = '${business}_$kid';
+    if (!_deletingKeys.add(key)) return;
+    try {
+      final res = await UserHttp.delHistory(
+        key,
+        account: account,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          if (index >= 0 &&
+              index < list.length &&
+              list[index].kid == kid &&
+              list[index].history.business == business) {
+            list.removeAt(index);
+          } else {
+            list.removeWhere(
+              (item) => item.kid == kid && item.history.business == business,
+            );
+          }
+          loadingState.refresh();
+        }
+        SmartDialog.showToast('已删除');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _deletingKeys.remove(key);
     }
   }
 
   @override
   void onRemove() {
+    final context = Get.context;
+    if (context == null || _isRemoving) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('提示'),
       content: const Text('确认删除所选历史记录吗？'),
       onConfirm: () async {
+        if (_isRemoving) return;
+        final removeList = allChecked
+            .where((item) => item.history.business != null && item.kid != null)
+            .toSet();
+        if (removeList.isEmpty) return;
+        _isRemoving = true;
         SmartDialog.showLoading(msg: '请求中');
-        final removeList = allChecked.toSet();
-        final response = await UserHttp.delHistory(
-          removeList
-              .map((item) => '${item.history.business!}_${item.kid!}')
-              .join(','),
-          account: account,
-        );
-        if (response.isSuccess) {
-          afterDelete(removeList);
-          SmartDialog.showToast('已删除');
-        } else {
-          response.toast();
+        try {
+          final response = await UserHttp.delHistory(
+            removeList
+                .map((item) => '${item.history.business!}_${item.kid!}')
+                .join(','),
+            account: account,
+          );
+          if (isClosed) return;
+          if (response.isSuccess) {
+            afterDelete(removeList);
+            SmartDialog.showToast('已删除');
+          } else {
+            response.toast();
+          }
+        } finally {
+          _isRemoving = false;
+          SmartDialog.dismiss(status: SmartStatus.loading);
         }
-        SmartDialog.dismiss();
       },
     );
   }

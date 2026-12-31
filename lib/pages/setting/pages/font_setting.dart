@@ -31,8 +31,8 @@ class _FontSettingPageState extends State<FontSettingPage> {
   static final _normalFontWeight = FontWeight.normal.index;
 
   // ignore: deprecated_member_use
-  int _selectedWeight = Pref.appFontWeight.index;
-  double _selectedScale = Pref.defaultTextScale;
+  int _selectedWeight = Pref.appFontWeight.index.clamp(0, 8);
+  double _selectedScale = Pref.defaultTextScale.clamp(0.85, 1.6);
 
   final Map<String, Uint8List> _customFonts = {};
 
@@ -52,8 +52,13 @@ class _FontSettingPageState extends State<FontSettingPage> {
       final index = _fonts.indexWhere((e) => e == _selectedFont);
       if (index != -1) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (scrollController.hasClients) {
-            scrollController.jumpTo(index * _tileHeight);
+          if (mounted && scrollController.hasClients) {
+            scrollController.jumpTo(
+              (index * _tileHeight).clamp(
+                0.0,
+                scrollController.position.maxScrollExtent,
+              ),
+            );
           }
         });
       }
@@ -73,7 +78,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
       if (_appFont.isCustom) {
         final bytes = _customFonts[_selectedFont];
         assert(bytes != null);
-        FontUtils.fontFile.writeAsBytes(bytes!);
+        await FontUtils.fontFile.writeAsBytes(bytes!);
       } else {
         FontUtils.removeFontIfExists();
       }
@@ -86,6 +91,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
       SettingBoxKey.defaultTextScale: _selectedScale,
     });
 
+    if (!mounted) return;
     Get
       ..back()
       ..updateMyAppTheme();
@@ -107,7 +113,9 @@ class _FontSettingPageState extends State<FontSettingPage> {
 
   Color? _tileColor(String? value) {
     if (value == _selectedFont) {
-      return colorScheme.onInverseSurface;
+      return colorScheme.surface == Colors.black
+          ? colorScheme.surfaceContainerHigh
+          : colorScheme.onInverseSurface;
     }
     return null;
   }
@@ -223,10 +231,14 @@ class _FontSettingPageState extends State<FontSettingPage> {
                           context: context,
                           onPressed: () async {
                             SmartDialog.showLoading();
-                            final font = await FontUtils.pickFonts();
-                            SmartDialog.dismiss();
+                            final Map<String, Uint8List>? font;
+                            try {
+                              font = await FontUtils.pickFonts();
+                            } finally {
+                              SmartDialog.dismiss();
+                            }
                             if (!mounted) return;
-                            if (font != null) {
+                            if (font != null && font.isNotEmpty) {
                               _customFonts.addAll(font);
                               _appFont = (
                                 fontFamily: font.keys.first,
@@ -247,6 +259,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
                   type: .transparency,
                   child: CustomScrollView(
                     controller: scrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: [
                       SliverToBoxAdapter(
                         child: ListTile(

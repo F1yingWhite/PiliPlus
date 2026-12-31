@@ -15,7 +15,6 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/models_new/popular/popular_series_one/config.dart';
 import 'package:PiliPlus/pages/common/play_all_btn_mixin.dart';
 import 'package:PiliPlus/pages/popular_series/controller.dart';
-import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/scroll_offset_helper.dart'
@@ -49,7 +48,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         title: Obx(() {
           final config = _controller.config.value;
           if (config != null) {
-            return Text(config.name!);
+            return Text(config.name ?? '每周必看');
           }
           return const Text('每周必看');
         }),
@@ -58,6 +57,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: ReloadScrollPhysics(controller: _controller),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(() => _buildBody(_controller.loadingState.value)),
@@ -69,8 +69,9 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         minRight: kFloatingActionButtonMargin,
         minBottom: kFloatingActionButtonMargin,
         child: Obx(() {
-          if (_controller.loadingState.value case Success(:final response)) {
-            return playAllBtn(() => toVideoPage(response!.first));
+          if (_controller.loadingState.value case Success(:final response)
+              when response != null && response.isNotEmpty) {
+            return playAllBtn(() => toVideoPage(response.first));
           }
           return const SizedBox.shrink();
         }),
@@ -83,10 +84,12 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
     int index = 0,
     bool isPlayAll = true,
   }) {
+    final cid = item.cid;
+    if (cid == null) return;
     final config = _controller.config.value;
     PageUtils.toVideoPage(
       bvid: item.bvid,
-      cid: item.cid!,
+      cid: cid,
       dimension: item.dimension,
       title: item.title,
       cover: item.cover,
@@ -111,6 +114,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         Widget sliver;
         if (response != null && response.isNotEmpty) {
           sliver = SliverGrid.builder(
+            addAutomaticKeepAlives: false,
             gridDelegate: gridDelegate,
             itemCount: response.length,
             itemBuilder: (context, index) {
@@ -146,25 +150,32 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
     Widget child = GestureDetector(
       behavior: .opaque,
       onTap: _showSeriesList,
-      child: Text.rich(
-        style: TextStyle(
-          height: 1,
-          fontSize: 14,
-          color: colorScheme.onSurfaceVariant,
-        ),
-        strutStyle: const StrutStyle(height: 1, leading: 0, fontSize: 14),
-        TextSpan(
-          children: [
-            TextSpan(text: config.label!),
-            WidgetSpan(
-              alignment: .middle,
-              child: Icon(
-                size: 18,
-                Icons.keyboard_arrow_down,
-                color: colorScheme.onSurfaceVariant,
-              ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: 1,
+          child: Text.rich(
+            style: TextStyle(
+              height: 1,
+              fontSize: 14,
+              color: colorScheme.onSurfaceVariant,
             ),
-          ],
+            strutStyle: const StrutStyle(height: 1, leading: 0, fontSize: 14),
+            TextSpan(
+              children: [
+                TextSpan(text: config.label ?? ''),
+                WidgetSpan(
+                  alignment: .middle,
+                  child: Icon(
+                    size: 18,
+                    Icons.keyboard_arrow_down,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -173,9 +184,13 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         spacing: 16,
         children: [
           child,
-          Text(
-            reminder,
-            style: TextStyle(color: colorScheme.outline),
+          Expanded(
+            child: Text(
+              reminder,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colorScheme.outline),
+            ),
           ),
         ],
       );
@@ -183,18 +198,19 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
     return SliverFloatingHeaderWidget(
       backgroundColor: colorScheme.surface,
       child: Padding(
-        padding: const .only(left: 14, bottom: 7),
+        padding: const .symmetric(horizontal: 14),
         child: child,
       ),
     );
   }
 
   void _showSeriesList() {
-    const kItemExtent = 44.0;
+    final seriesList = _controller.seriesList;
+    if (seriesList == null || seriesList.isEmpty) return;
+    final itemExtent = max(44.0, MediaQuery.textScalerOf(context).scale(44.0));
     const kPadding = 12.0;
     final number = _controller.number;
-    final seriesList = _controller.seriesList!;
-    final size = DeviceUtils.size;
+    final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.viewPaddingOf(context);
     final width = min(
       min(
@@ -202,15 +218,16 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         size.height - padding.vertical - 48,
       ),
       525.0,
-    );
+    ).clamp(240.0, 525.0);
     final currIndex = seriesList.indexWhere((e) => e.number == number);
     final controller = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!controller.hasClients || currIndex < 0) return;
       final position = controller.position;
       final offset = calcItemCenteredOffset(
         index: currIndex,
         itemCount: seriesList.length,
-        extent: kItemExtent,
+        extent: itemExtent,
         viewportDimension: position.viewportDimension,
         padding: kPadding,
       );
@@ -223,25 +240,31 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
         child: SizedBox.square(
           dimension: width,
           child: ListView.builder(
+            addAutomaticKeepAlives: false,
             controller: controller,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             padding: const .symmetric(vertical: kPadding),
             itemCount: seriesList.length,
-            itemExtent: kItemExtent,
+            itemExtent: itemExtent,
             itemBuilder: (context, index) {
               final item = seriesList[index];
               final isCurr = index == currIndex;
               return ListTile(
                 dense: true,
-                minTileHeight: kItemExtent,
+                minTileHeight: itemExtent,
                 enabled: !isCurr,
                 onTap: () {
+                  final itemNumber = item.number;
+                  if (itemNumber == null) return;
                   Get.back();
                   _controller
-                    ..number = item.number!
+                    ..number = itemNumber
                     ..onReload();
                 },
                 title: Text(
-                  item.name!,
+                  item.name ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 14),
                 ),
                 trailing: isCurr ? const Icon(Icons.check, size: 20) : null,

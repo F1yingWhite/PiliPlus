@@ -45,7 +45,7 @@ class _FavDetailPageState extends State<FavDetailPage>
   @override
   void initState() {
     super.initState();
-    mediaId = Get.parameters['mediaId']!;
+    mediaId = Get.parameters['mediaId'] ?? '';
     controller = Get.put(
       FavDetailController(),
       tag: Utils.makeHeroTag(mediaId),
@@ -80,6 +80,7 @@ class _FavDetailPageState extends State<FavDetailPage>
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 controller: controller.scrollController,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 slivers: [
                   _buildHeader(enableMultiSelect, theme),
                   ViewSliverSafeArea.horizontal(
@@ -128,18 +129,20 @@ class _FavDetailPageState extends State<FavDetailPage>
       pinned: true,
       title: enableMultiSelect
           ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  controller.folderInfo.value.title,
-                  style: theme.textTheme.titleMedium,
-                ),
-                Text(
-                  '共${controller.folderInfo.value.mediaCount}条视频',
-                  style: theme.textTheme.labelMedium,
-                ),
-              ],
+          : Obx(
+              () => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    controller.folderInfo.value.title,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    '共${controller.folderInfo.value.mediaCount}条视频',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ],
+              ),
             ),
       actions: enableMultiSelect ? _selectActions(theme) : _actions(theme),
       flexibleSpace: _flexibleSpace(theme),
@@ -156,7 +159,7 @@ class _FavDetailPageState extends State<FavDetailPage>
             '/favSearch',
             arguments: {
               'type': 0,
-              'mediaId': int.parse(mediaId),
+              'mediaId': controller.mediaId,
               'title': folderInfo.title,
               'count': folderInfo.mediaCount,
               'isOwner': controller.isOwner,
@@ -217,7 +220,9 @@ class _FavDetailPageState extends State<FavDetailPage>
                         '/createFav',
                         parameters: {'mediaId': mediaId},
                       )?.then((res) {
+                        if (!mounted || controller.isClosed) return;
                         if (res is FavFolderInfo) {
+                          res.upper ??= controller.folderInfo.value.upper;
                           controller.folderInfo.value = res;
                         }
                       }),
@@ -259,6 +264,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                           FavHttp.deleteFolder(mediaIds: mediaId).then((res) {
                             if (res.isSuccess) {
                               SmartDialog.showToast('删除成功');
+                              if (!mounted) return;
                               Get.back(result: true);
                             } else {
                               res.toast();
@@ -368,7 +374,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                           }
                           bool isFav = folderInfo.favState == 1;
                           return iconButton(
-                            size: 28,
+                            size: 40,
                             iconSize: 18,
                             tooltip: '${isFav ? '取消' : ''}收藏',
                             onPressed: () => controller.onFav(isFav),
@@ -377,6 +383,8 @@ class _FavDetailPageState extends State<FavDetailPage>
                                 : const Icon(Icons.favorite_border),
                             bgColor: isFav
                                 ? theme.colorScheme.secondaryContainer
+                                : theme.colorScheme.surface == Colors.black
+                                ? theme.colorScheme.surfaceContainerHigh
                                 : theme.colorScheme.onInverseSurface,
                             iconColor: isFav
                                 ? theme.colorScheme.onSecondaryContainer
@@ -402,17 +410,22 @@ class _FavDetailPageState extends State<FavDetailPage>
                               ),
                             ),
                           ),
-                          GestureDetector(
-                            onTap: () => Get.toNamed(
-                              '/member?mid=${folderInfo.upper!.mid}',
-                            ),
-                            child: Text(
-                              folderInfo.upper!.name!,
-                              style: TextStyle(
-                                color: theme.colorScheme.primary,
+                          if (folderInfo.upper case final upper?)
+                            GestureDetector(
+                              onTap: () {
+                                if (upper.mid != null) {
+                                  Get.toNamed('/member?mid=${upper.mid}');
+                                }
+                              },
+                              child: Text(
+                                upper.name ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                ),
                               ),
                             ),
-                          ),
                           const SizedBox(height: 4),
                           if (folderInfo.intro?.isNotEmpty == true) ...[
                             Text(
@@ -451,9 +464,12 @@ class _FavDetailPageState extends State<FavDetailPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length) {
+                  if (index >= response.length - 4) {
                     controller.onLoadMore();
+                  }
+                  if (index == response.length) {
                     return Container(
                       height: 60,
                       alignment: Alignment.center,

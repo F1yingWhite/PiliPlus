@@ -1,6 +1,8 @@
 import 'dart:collection';
+import 'dart:convert' show utf8;
 
 import 'package:PiliPlus/bili_stream/cdn_accelerator.dart';
+import 'package:PiliPlus/bili_stream/ohos_codec_capability.dart';
 import 'package:PiliPlus/bili_stream/player_unite_grpc.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -27,10 +29,51 @@ abstract final class BiliStreamEngine {
   static final LinkedHashSet<String> _grpcPathKeys = LinkedHashSet<String>();
   static final LinkedHashMap<String, Set<String>> _sessionTriedHosts =
       LinkedHashMap<String, Set<String>>();
+  static final LinkedHashMap<String, int> _sessionFailoverAttempts =
+      LinkedHashMap<String, int>();
 
-  static String _pathKey(String url) {
+  static final RegExp _httpUrlRe = RegExp(r'https?://[^\s,;]+');
+  static final RegExp _headerRe = RegExp(r'%(\d+)%');
+  static final RegExp _expiredSignatureRe = RegExp(
+    r'\b(?:403|410)\b|forbidden|gone',
+    caseSensitive: false,
+  );
+
+  static bool _networkHookRegistered = false;
+
+  static void _ensureNetworkHook() {
+    if (_networkHookRegistered) return;
+    _networkHookRegistered = true;
+    final prev = CdnAccelerator.instance.onNetworkChanged;
+    CdnAccelerator.instance.onNetworkChanged = () {
+      prev?.call();
+      clearFailoverState();
+    };
+  }
+
+  /// Clears per-session CDN failover history (called on network changes).
+  static void clearFailoverState() {
+    _sessionTriedHosts.clear();
+    _sessionFailoverAttempts.clear();
+  }
+
+  static bool _isExpiredSignatureError(String errorEvent) {
+    final withoutUrls = errorEvent.replaceAll(_httpUrlRe, '');
+    return _expiredSignatureRe.hasMatch(withoutUrls);
+  }
+
+  static String _pathKey(String url, {int depth = 0}) {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.path.isEmpty) return url;
+    if (uri == null) return url;
+    if (uri.path.isEmpty || uri.path == '/') {
+      if (depth < 4) {
+        final innerUrl = uri.queryParameters['url'];
+        if (innerUrl != null && innerUrl.isNotEmpty && innerUrl != url) {
+          return _pathKey(innerUrl, depth: depth + 1);
+        }
+      }
+      return url;
+    }
     return uri.path;
   }
 
@@ -82,6 +125,22 @@ abstract final class BiliStreamEngine {
     return _grpcPathKeys.contains(_pathKey(url));
   }
 
+  /// Returns whether [tryPrimaryStream] is eligible to send an App gRPC
+  /// `PlayViewUnite` request for the given parameters.
+  static bool canTryPrimaryStream({
+    String? language,
+    bool voiceBalance = false,
+  }) {
+    // AI dubbed language switching and loudness normalization metadata come from Web WBI.
+    if ((language != null && language.isNotEmpty) || voiceBalance) {
+      return false;
+    }
+    // Guest users rely on Web `try_look=1` for 1080p; logged-in App accounts get
+    // full quality & much lower risk-control rate via App gRPC PlayViewUnite.
+    final accessKey = Accounts.video.accessKey;
+    return accessKey != null && accessKey.isNotEmpty;
+  }
+
   /// Tries official App gRPC `PlayViewUnite` first when eligible (logged-in
   /// video account with `accessKey` and no Web-only AI dubbing language).
   /// Returns `null` to signal seamless fallback to upstream Web WBI `videoUrl`.
@@ -95,13 +154,10 @@ abstract final class BiliStreamEngine {
     String? language,
     bool voiceBalance = false,
   }) async {
-    // AI dubbed language switching and loudness normalization metadata come from Web WBI.
-    if ((language != null && language.isNotEmpty) || voiceBalance) return null;
-
-    // Guest users rely on Web `try_look=1` for 1080p; logged-in App accounts get
-    // full quality & much lower risk-control rate via App gRPC PlayViewUnite.
-    final accessKey = Accounts.video.accessKey;
-    if (accessKey == null || accessKey.isEmpty) return null;
+    OhosCodecCapability.warmUp();
+    if (!canTryPrimaryStream(language: language, voiceBalance: voiceBalance)) {
+      return null;
+    }
 
     final result = await PlayerUniteGrpc.fetch(
       avid: avid,
@@ -151,11 +207,16 @@ abstract final class BiliStreamEngine {
     bool isAudio = false,
     bool disableAudioCDN = false,
   }) {
+    _ensureNetworkHook();
+    OhosCodecCapability.warmUp();
+    final urlList = urls is List<String> ? urls : urls.toList(growable: false);
+    final isGrpc = urlList.any(isGrpcStreamUrl);
     return CdnAccelerator.instance.selectUrl(
-      urls,
+      urlList,
       defaultCDNService: defaultCDNService,
       isAudio: isAudio,
       disableAudioCDN: disableAudioCDN,
+      isGrpc: isGrpc,
     );
   }
 
@@ -164,6 +225,7 @@ abstract final class BiliStreamEngine {
     String selectedUrl, {
     Set<String> excludeHosts = const <String>{},
   }) {
+    _ensureNetworkHook();
     return CdnAccelerator.instance.backupUrlsFor(
       selectedUrl,
       excludeHosts: excludeHosts,
@@ -176,10 +238,21 @@ abstract final class BiliStreamEngine {
   /// cleanly across videos.
   static void applyMediaHeaders(NativePlayer player, DataSource dataSource) {
     if (dataSource is FileSource) return;
+    _ensureNetworkHook();
+    if (dataSource.videoSource.isNotEmpty) {
+      final vKey = _pathKey(dataSource.videoSource);
+      _sessionTriedHosts.remove(vKey);
+      _sessionFailoverAttempts.remove(vKey);
+    }
+    final audioSource = dataSource.audioSource;
+    if (audioSource != null && audioSource.isNotEmpty) {
+      final aKey = _pathKey(audioSource);
+      _sessionTriedHosts.remove(aKey);
+      _sessionFailoverAttempts.remove(aKey);
+    }
     final isGrpc =
         isGrpcStreamUrl(dataSource.videoSource) ||
-        (dataSource.audioSource != null &&
-            isGrpcStreamUrl(dataSource.audioSource!));
+        (audioSource != null && isGrpcStreamUrl(audioSource));
     if (isGrpc) {
       player.setMediaHeader(
         userAgent: PlayerUniteGrpc.mediaUserAgent,
@@ -206,19 +279,34 @@ abstract final class BiliStreamEngine {
     if (player == null || dataSource is FileSource || isLive) {
       return fallbackRefresh();
     }
+    _ensureNetworkHook();
+
+    if (_isExpiredSignatureError(errorEvent)) {
+      if (kDebugMode) {
+        debugPrint(
+          '[BiliStream] Expired/forbidden stream error, delegating to fallbackRefresh',
+        );
+      }
+      return fallbackRefresh();
+    }
 
     final currentList = player.current;
     if (currentList.isEmpty) return fallbackRefresh();
     final currentMedia = currentList.last;
 
     final sessionKey = _pathKey(dataSource.videoSource);
-    final tried =
-        _sessionTriedHosts.remove(sessionKey) ?? <String>{};
+    final tried = _sessionTriedHosts.remove(sessionKey) ?? <String>{};
     _sessionTriedHosts[sessionKey] = tried;
     while (_sessionTriedHosts.length > _maxTrackedSessions) {
       _sessionTriedHosts.remove(_sessionTriedHosts.keys.first);
     }
-    if (tried.length >= maxFailoversPerSession) {
+
+    final attempts = _sessionFailoverAttempts.remove(sessionKey) ?? 0;
+    _sessionFailoverAttempts[sessionKey] = attempts;
+    while (_sessionFailoverAttempts.length > _maxTrackedSessions) {
+      _sessionFailoverAttempts.remove(_sessionFailoverAttempts.keys.first);
+    }
+    if (attempts >= maxFailoversPerSession) {
       SmartDialog.showToast(
         '多条线路尝试失败，请稍后重试或切换画质',
         displayTime: const Duration(milliseconds: 1200),
@@ -227,7 +315,7 @@ abstract final class BiliStreamEngine {
     }
 
     // Extract failing URL from mpv error message if present.
-    final failedUrlMatch = RegExp(r'https?://[^\s,;]+').firstMatch(errorEvent);
+    final failedUrlMatch = _httpUrlRe.firstMatch(errorEvent);
     final failedUrlFromError = failedUrlMatch?.group(0);
     String? failedHostFromError;
     if (failedUrlFromError != null) {
@@ -246,12 +334,15 @@ abstract final class BiliStreamEngine {
       targetFailedHost: failedHostFromError,
     );
     if (rewrittenUri == null || rewrittenUri == currentUri) {
-      SmartDialog.showToast(
-        '视频链接打开失败，请稍后重试',
-        displayTime: const Duration(milliseconds: 900),
-      );
-      return null;
+      if (kDebugMode) {
+        debugPrint(
+          '[BiliStream] CDN failover mirrors exhausted for $sessionKey, delegating to fallbackRefresh',
+        );
+      }
+      return fallbackRefresh();
     }
+
+    _sessionFailoverAttempts[sessionKey] = attempts + 1;
 
     if (kDebugMode) {
       debugPrint('[BiliStream] Failover switched CDN for $sessionKey');
@@ -261,11 +352,14 @@ abstract final class BiliStreamEngine {
       displayTime: const Duration(milliseconds: 900),
     );
 
-    Map<String, dynamic>? nextExtras = currentMedia.extras;
+    var nextExtras = currentMedia.extras;
     if (nextExtras != null &&
         (nextExtras.containsKey('bili-video-backups') ||
             nextExtras.containsKey('bili-audio-backups'))) {
-      final updated = Map<String, dynamic>.from(nextExtras);
+      final updated = <String, String>{
+        for (final entry in nextExtras.entries)
+          entry.key: entry.value.toString(),
+      };
       final urls = _extractUrlsFromUri(rewrittenUri);
       if (urls.isNotEmpty) {
         final vBackups = backupUrlsFor(urls.first, excludeHosts: tried);
@@ -286,9 +380,11 @@ abstract final class BiliStreamEngine {
       nextExtras = updated;
     }
 
-    final nextMedia = Media(
-      rewrittenUri,
-      start: player.state.position,
+    final nextMedia = currentMedia.copyWith(
+      uri: rewrittenUri,
+      start: player.state.position > Duration.zero
+          ? player.state.position
+          : currentMedia.start,
       extras: nextExtras,
     );
     return player.open(nextMedia, play: true);
@@ -297,10 +393,9 @@ abstract final class BiliStreamEngine {
   static List<String> _extractUrlsFromUri(String mediaUri) {
     if (!mediaUri.startsWith('edl://')) return <String>[mediaUri];
     final out = <String>[];
-    final headerRe = RegExp(r'%(\d+)%');
     var idx = 0;
     while (idx < mediaUri.length) {
-      final m = headerRe.matchAsPrefix(mediaUri, idx);
+      final m = _headerRe.matchAsPrefix(mediaUri, idx);
       if (m != null) {
         final len = int.tryParse(m.group(1)!) ?? -1;
         final payloadStart = m.end;
@@ -338,12 +433,33 @@ abstract final class BiliStreamEngine {
       );
     }
 
-    final headerRe = RegExp(r'%(\d+)%');
+    String? effectiveTarget =
+        (targetFailedHost != null && targetFailedHost.isNotEmpty)
+        ? targetFailedHost.toLowerCase()
+        : null;
+    final urls = _extractUrlsFromUri(mediaUri);
+    if (effectiveTarget != null) {
+      final matchesAny = urls.any(
+        (u) => Uri.tryParse(u)?.host.toLowerCase() == effectiveTarget,
+      );
+      if (!matchesAny) {
+        effectiveTarget = null;
+      }
+    }
+    if (effectiveTarget == null) {
+      for (final u in urls) {
+        final host = Uri.tryParse(u)?.host.toLowerCase();
+        if (host != null && host.isNotEmpty) {
+          triedHosts.add(host);
+        }
+      }
+    }
+
     final sb = StringBuffer();
     var idx = 0;
     var changed = false;
     while (idx < mediaUri.length) {
-      final m = headerRe.matchAsPrefix(mediaUri, idx);
+      final m = _headerRe.matchAsPrefix(mediaUri, idx);
       if (m != null) {
         final len = int.tryParse(m.group(1)!) ?? -1;
         final payloadStart = m.end;
@@ -356,9 +472,9 @@ abstract final class BiliStreamEngine {
               : '';
           final shouldRewrite =
               isHttp &&
-              (targetFailedHost == null ||
-                  targetFailedHost.isEmpty ||
-                  host == targetFailedHost);
+              (effectiveTarget == null ||
+                  effectiveTarget.isEmpty ||
+                  host == effectiveTarget);
           if (shouldRewrite) {
             if (host.isNotEmpty) triedHosts.add(host);
             final next = CdnAccelerator.instance.nextFailoverUrl(
@@ -367,7 +483,8 @@ abstract final class BiliStreamEngine {
             );
             if (next != null && next != payload) {
               changed = true;
-              sb.write('%${next.length}%$next');
+              final byteLen = utf8.encode(next).length;
+              sb.write('%$byteLen%$next');
               idx = payloadStart + len;
               continue;
             }

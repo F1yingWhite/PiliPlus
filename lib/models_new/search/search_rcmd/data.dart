@@ -6,10 +6,11 @@ class SearchRcmdData {
   SearchRcmdData({this.list});
 
   factory SearchRcmdData.fromJson(Map<String, dynamic> json) => SearchRcmdData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map(
-          (e) => SearchTrendingItemModel.fromJson(e as Map<String, dynamic>),
-        )
-        .toList(),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SearchTrendingItemModel.fromJson)
+              .toList()
+        : null,
   );
 }

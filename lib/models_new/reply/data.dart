@@ -4,6 +4,7 @@ import 'package:PiliPlus/models_new/reply/reply.dart';
 import 'package:PiliPlus/models_new/reply/top.dart';
 import 'package:PiliPlus/models_new/reply/up_selection.dart';
 import 'package:PiliPlus/models_new/reply/upper.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class ReplyData {
   ReplyCursor? cursor;
@@ -39,33 +40,41 @@ class ReplyData {
   });
 
   factory ReplyData.fromJson(Map<String, dynamic> json) => ReplyData(
-    cursor: json['cursor'] == null
-        ? null
-        : ReplyCursor.fromJson(json['cursor'] as Map<String, dynamic>),
-    replies: (json['replies'] as List<dynamic>?)
-        ?.map((e) => ReplyItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    top: json['top'] == null
-        ? null
-        : Top.fromJson(json['top'] as Map<String, dynamic>),
-    topReplies: (json['top_replies'] as List<dynamic>?)
-        ?.map((e) => ReplyItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    upSelection: json['up_selection'] == null
-        ? null
-        : UpSelection.fromJson(json['up_selection'] as Map<String, dynamic>),
-    assist: json['assist'] as int?,
-    blacklist: json['blacklist'] as int?,
-    vote: json['vote'] as int?,
-    upper: json['upper'] == null
-        ? null
-        : Upper.fromJson(json['upper'] as Map<String, dynamic>),
-    control: json['control'] == null
-        ? null
-        : ReplyControl.fromJson(json['control'] as Map<String, dynamic>),
-    note: json['note'] as int?,
-    esportsGradeCard: json['esports_grade_card'] as dynamic,
-    callbacks: json['callbacks'] as dynamic,
-    contextFeature: json['context_feature'] as String?,
+    cursor: json['cursor'] is Map<String, dynamic>
+        ? ReplyCursor.fromJson(json['cursor'] as Map<String, dynamic>)
+        : null,
+    replies: json['replies'] is List
+        ? (json['replies'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ReplyItemModel.fromJson)
+              .toList()
+        : null,
+    top: json['top'] is Map<String, dynamic>
+        ? Top.fromJson(json['top'] as Map<String, dynamic>)
+        : null,
+    topReplies: json['top_replies'] is List
+        ? (json['top_replies'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ReplyItemModel.fromJson)
+              .toList()
+        : null,
+    upSelection: json['up_selection'] is Map<String, dynamic>
+        ? UpSelection.fromJson(json['up_selection'] as Map<String, dynamic>)
+        : null,
+    assist: safeToInt(json['assist']),
+    blacklist: safeToInt(json['blacklist']),
+    vote: safeToInt(json['vote']),
+    upper: json['upper'] is Map<String, dynamic>
+        ? Upper.fromJson(json['upper'] as Map<String, dynamic>)
+        : null,
+    control: json['control'] is Map<String, dynamic>
+        ? ReplyControl.fromJson(json['control'] as Map<String, dynamic>)
+        : null,
+    note: safeToInt(json['note']),
+    esportsGradeCard: json['esports_grade_card'],
+    callbacks: json['callbacks'],
+    contextFeature: json['context_feature'] is String
+        ? json['context_feature'] as String
+        : null,
   );
 }

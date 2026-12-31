@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -25,14 +26,14 @@ class VideoController {
 
   VideoController._(this.player, {required this.configuration});
 
-  /// Creates and awaits readiness of a [VideoController] for [player].
-  static Future<VideoController> create(
-    Player player, {
-    VideoControllerConfiguration configuration =
-        const VideoControllerConfiguration(),
-  }) async {
+  static Future<void> _applyConfiguration(
+    Player player,
+    VideoControllerConfiguration configuration,
+  ) async {
     await player.ensureSessionReady();
-    if (configuration.hwdec != null && configuration.hwdec!.isNotEmpty) {
+    if (!configuration.enableHardwareAcceleration) {
+      await player.setProperty('hwdec', 'no');
+    } else if (configuration.hwdec != null && configuration.hwdec!.isNotEmpty) {
       await player.setProperty('hwdec', configuration.hwdec!);
     }
     if (configuration.width != null &&
@@ -41,6 +42,15 @@ class VideoController {
         configuration.height! > 0) {
       await player.resize(configuration.width!, configuration.height!);
     }
+  }
+
+  /// Creates and awaits readiness of a [VideoController] for [player].
+  static Future<VideoController> create(
+    Player player, {
+    VideoControllerConfiguration configuration =
+        const VideoControllerConfiguration(),
+  }) async {
+    await _applyConfiguration(player, configuration);
     return VideoController._(player, configuration: configuration);
   }
 
@@ -51,14 +61,9 @@ class VideoController {
         const VideoControllerConfiguration(),
   }) {
     final controller = VideoController._(player, configuration: configuration);
-    player.ensureSessionReady().then((_) async {
-      if (configuration.width != null &&
-          configuration.height != null &&
-          configuration.width! > 0 &&
-          configuration.height! > 0) {
-        await player.resize(configuration.width!, configuration.height!);
-      }
-    });
+    unawaited(
+      _applyConfiguration(player, configuration).catchError((Object _) {}),
+    );
     return controller;
   }
 

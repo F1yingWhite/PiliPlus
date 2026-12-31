@@ -2,8 +2,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:PiliPlus/bili_stream/player_unite_grpc.dart';
+import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
+import 'package:flutter/services.dart' show ServicesBinding;
 
 /// Dynamic Bilibili CDN accelerator & automatic failover router ported from
 /// BiliHarmony's `BiliAcceleratorCore` + `BiliAcceleratorRouting`.
@@ -22,6 +27,7 @@ class CdnAccelerator {
   CdnAccelerator({
     DateTime Function()? clock,
     this.enableBackgroundProbe = true,
+    this.onNetworkChanged,
   }) : _clock = clock ?? DateTime.now;
 
   static final CdnAccelerator instance = CdnAccelerator();
@@ -54,6 +60,10 @@ class CdnAccelerator {
     r'\.mcdn\.bilivideo\.(?:cn|com|net)$',
     caseSensitive: false,
   );
+  static final RegExp _pcdnHostRe = RegExp(
+    r'\.pcdn\.bilivideo\.(?:cn|com|net)$',
+    caseSensitive: false,
+  );
 
   static const List<String> _knownP2pSuffixes = <String>[
     '.szbdyd.com',
@@ -69,6 +79,9 @@ class CdnAccelerator {
   final DateTime Function() _clock;
   final bool enableBackgroundProbe;
 
+  /// Optional callback invoked when network connectivity changes.
+  void Function()? onNetworkChanged;
+
   /// Host -> timestamp when it last failed.
   final Map<String, DateTime> _failedHosts = <String, DateTime>{};
 
@@ -81,13 +94,66 @@ class CdnAccelerator {
 
   DateTime? _lastProbeAt;
   bool _probing = false;
+  int _probeGen = 0;
+  HttpClient? _activeProbeClient;
+  bool _connectivityWatched = false;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+
+  void _cancelActiveProbe() {
+    _probeGen++;
+    _activeProbeClient?.close(force: true);
+    _activeProbeClient = null;
+    _probing = false;
+  }
 
   void resetState() {
     _failedHosts.clear();
     _hostLatencyMs.clear();
     _trackCandidates.clear();
     _lastProbeAt = null;
-    _probing = false;
+    _cancelActiveProbe();
+  }
+
+  void dispose() {
+    _cancelActiveProbe();
+    unawaited(_connectivitySub?.cancel());
+    _connectivitySub = null;
+    _connectivityWatched = false;
+  }
+
+  void _ensureConnectivityWatch() {
+    if (_connectivityWatched || !enableBackgroundProbe) return;
+    try {
+      // Ensure ServicesBinding is initialized before subscribing to platform EventChannel
+      // (avoids async FlutterError in pure-Dart unit tests without WidgetsFlutterBinding).
+      ServicesBinding.instance;
+    } catch (_) {
+      return;
+    }
+    _connectivityWatched = true;
+    try {
+      _connectivitySub = Connectivity().onConnectivityChanged.skip(1).listen(
+        (results) {
+          if (results.length == 1 &&
+              results.first == ConnectivityResult.none) {
+            return;
+          }
+          _failedHosts.clear();
+          _hostLatencyMs.clear();
+          _lastProbeAt = null;
+          _cancelActiveProbe();
+          onNetworkChanged?.call();
+          if (kDebugMode) {
+            debugPrint(
+              '[BiliStream] Network changed, cleared CDN cooldown & probe cache',
+            );
+          }
+        },
+        onError: (_) {},
+      );
+    } catch (_) {
+      // Connectivity plugin unavailable in pure unit tests.
+    }
   }
 
   static bool isBiliCdnHost(String hostname) {
@@ -103,6 +169,8 @@ class CdnAccelerator {
 
   static bool isMcdnHost(String hostname) => _mcdnHostRe.hasMatch(hostname);
 
+  static bool isPcdnHost(String hostname) => _pcdnHostRe.hasMatch(hostname);
+
   static bool isKnownP2pHost(String hostname) {
     final h = hostname.toLowerCase();
     if (_knownP2pHosts.contains(h)) return true;
@@ -117,12 +185,17 @@ class CdnAccelerator {
   static bool isBadHostOrUrl(Uri uri) {
     final h = uri.host.toLowerCase();
     if (h.isEmpty) return true;
-    if (_ipRe.hasMatch(h) || _xyMcdnRe.hasMatch(h) || isMcdnHost(h)) {
+    if (h.contains(':') ||
+        _ipRe.hasMatch(h) ||
+        _xyMcdnRe.hasMatch(h) ||
+        isMcdnHost(h) ||
+        isPcdnHost(h)) {
       return true;
     }
     if (isKnownP2pHost(h)) return true;
     if (uri.hasPort && uri.port != 80 && uri.port != 443) return true;
-    if (uri.queryParameters['os']?.toLowerCase() == 'mcdn') return true;
+    final osParam = uri.queryParameters['os']?.toLowerCase();
+    if (osParam == 'mcdn' || osParam == 'pcdn') return true;
     return false;
   }
 
@@ -175,9 +248,16 @@ class CdnAccelerator {
     bool disableAudioCDN = false,
     Set<String> excludeHosts = const <String>{},
     bool allowCooldownFallback = true,
+    bool isGrpc = false,
+    bool triggerProbe = true,
   }) {
+    _ensureConnectivityWatch();
     final urls = rawUrls.where((u) => u.isNotEmpty).toList(growable: false);
     if (urls.isEmpty) return '';
+
+    final normalizedExclude = excludeHosts.isEmpty
+        ? const <String>{}
+        : excludeHosts.map((h) => h.toLowerCase()).toSet();
 
     final preferredHost = _resolvePreferredHost(
       defaultCDNService,
@@ -192,7 +272,7 @@ class CdnAccelerator {
         final uri = Uri.tryParse(u);
         if (uri != null &&
             isAkamaiHost(uri.host) &&
-            !_isExcluded(uri.host, excludeHosts)) {
+            !_isExcluded(uri.host, normalizedExclude)) {
           _rememberCandidates(u, urls);
           return u;
         }
@@ -212,12 +292,18 @@ class CdnAccelerator {
       if (uri.host.toLowerCase().endsWith('.szbdyd.com')) {
         final src = uri.queryParameters['xy_usource'];
         if (src != null && src.isNotEmpty && isBiliCdnHost(src)) {
-          final host = _isExcluded(src, excludeHosts)
-              ? _pickBestMirror(
-                  excludeHosts: excludeHosts,
+          final srcUri = Uri.tryParse('https://$src');
+          final isHealthySrc =
+              srcUri != null &&
+              srcUri.host.toLowerCase() == src.toLowerCase() &&
+              !isBadHostOrUrl(srcUri) &&
+              !_isExcluded(srcUri.host, normalizedExclude);
+          final host = isHealthySrc
+              ? srcUri.host.toLowerCase()
+              : _pickBestMirror(
+                  excludeHosts: normalizedExclude,
                   allowCooldownFallback: allowCooldownFallback,
-                )
-              : src.toLowerCase();
+                );
           if (host.isNotEmpty) {
             szbdydRewritten ??= _replaceHost(uri, host);
           }
@@ -229,7 +315,7 @@ class CdnAccelerator {
         uposTemplate ??= raw;
       }
 
-      if (!isBadHostOrUrl(uri) && !_isExcluded(uri.host, excludeHosts)) {
+      if (!isBadHostOrUrl(uri) && !_isExcluded(uri.host, normalizedExclude)) {
         healthyCandidate ??= raw;
       } else if (uri.path.startsWith('/v1/resource/')) {
         mcdnV1 ??= raw;
@@ -238,46 +324,61 @@ class CdnAccelerator {
 
     String chosen;
     if (preferredHost != null &&
-        !_isExcluded(preferredHost, excludeHosts) &&
+        !_isExcluded(preferredHost, normalizedExclude) &&
         uposTemplate != null) {
       // Honor explicit user CDN mirror unless that host is currently unhealthy.
       chosen = _replaceHost(Uri.parse(uposTemplate), preferredHost);
     } else if (healthyCandidate != null &&
-        (preferredHost == null || _isExcluded(preferredHost, excludeHosts))) {
-      // If we have a healthy API-issued URL, still prefer a verified faster UPOS
-      // mirror if it is rewritable and we already learned a faster healthy host.
+        (preferredHost == null ||
+            _isExcluded(preferredHost, normalizedExclude))) {
+      // Only override a healthy API-issued UPOS host when a measured mirror is
+      // meaningfully faster (< apiLatency - 25ms, or API host unmeasured with
+      // mirror < 120ms).
       final parsed = Uri.parse(healthyCandidate);
       if (isUposRewritable(parsed) && _hostLatencyMs.isNotEmpty) {
         final best = _pickBestMirror(
-          excludeHosts: excludeHosts,
+          excludeHosts: normalizedExclude,
           allowCooldownFallback: allowCooldownFallback,
         );
-        chosen = best.isNotEmpty ? _replaceHost(parsed, best) : healthyCandidate;
+        final apiHost = parsed.host.toLowerCase();
+        final apiLatency = _hostLatencyMs[apiHost];
+        final bestLatency = best.isNotEmpty ? _hostLatencyMs[best] : null;
+        final shouldOverride =
+            best.isNotEmpty &&
+            best != apiHost &&
+            bestLatency != null &&
+            ((apiLatency != null && bestLatency < apiLatency - 25) ||
+                (apiLatency == null && bestLatency < 120));
+        chosen = shouldOverride
+            ? _replaceHost(parsed, best)
+            : healthyCandidate;
       } else {
         chosen = healthyCandidate;
       }
     } else if (uposTemplate != null) {
       final best = _pickBestMirror(
-        excludeHosts: excludeHosts,
+        excludeHosts: normalizedExclude,
         allowCooldownFallback: allowCooldownFallback,
       );
       if (best.isEmpty) return '';
       chosen = _replaceHost(Uri.parse(uposTemplate), best);
     } else if (szbdydRewritten != null) {
       chosen = szbdydRewritten;
-    } else if (mcdnV1 != null && !_isExcluded(defaultProxyHost, excludeHosts)) {
+    } else if (mcdnV1 != null &&
+        !_isExcluded(defaultProxyHost, normalizedExclude)) {
       chosen = Uri(
         scheme: 'https',
         host: defaultProxyHost,
         queryParameters: {'url': mcdnV1},
       ).toString();
     } else {
+      if (!allowCooldownFallback) return '';
       chosen = urls.first;
     }
 
     _rememberCandidates(chosen, urls);
-    if (enableBackgroundProbe && uposTemplate != null) {
-      _maybeProbeInBackground(Uri.parse(uposTemplate));
+    if (triggerProbe && enableBackgroundProbe && uposTemplate != null) {
+      _maybeProbeInBackground(Uri.parse(uposTemplate), isGrpc: isGrpc);
     }
     return chosen;
   }
@@ -304,6 +405,7 @@ class CdnAccelerator {
         originalCandidates,
         excludeHosts: excluded,
         allowCooldownFallback: false,
+        triggerProbe: false,
       );
       if (candidate.isNotEmpty &&
           candidate != failedUrl &&
@@ -471,7 +573,16 @@ class CdnAccelerator {
     }
   }
 
-  void _maybeProbeInBackground(Uri templateUri) {
+  static bool _isCdnSpeedTestEnabled() {
+    try {
+      return Pref.cdnSpeedTest;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  void _maybeProbeInBackground(Uri templateUri, {required bool isGrpc}) {
+    if (!_isCdnSpeedTestEnabled()) return;
     if (_probing) return;
     final now = _clock();
     if (_lastProbeAt != null && now.difference(_lastProbeAt!) < probeInterval) {
@@ -479,40 +590,109 @@ class CdnAccelerator {
     }
     _probing = true;
     _lastProbeAt = now;
-    unawaited(_probeMirrors(templateUri));
+    unawaited(_probeMirrors(templateUri, isGrpc: isGrpc));
   }
 
-  Future<void> _probeMirrors(Uri templateUri) async {
-    final client = HttpClient()..connectionTimeout = probeTimeout;
+  static const int _maxProbeResponseBytes = 32 * 1024;
+  static const Duration _probeStartDelay = Duration(milliseconds: 1500);
+
+  Future<void> _consumeProbeBody(HttpClientResponse res, int maxBytes) {
+    final completer = Completer<void>();
+    var received = 0;
+    StreamSubscription<List<int>>? sub;
+    sub = res.listen(
+      (chunk) {
+        if (completer.isCompleted) return;
+        received += chunk.length;
+        if (received >= maxBytes) {
+          completer.complete();
+          final cancelFuture = sub?.cancel();
+          if (cancelFuture != null) {
+            unawaited(cancelFuture.catchError((_) {}));
+          }
+        }
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+      cancelOnError: true,
+    );
+    return completer.future.timeout(
+      probeTimeout,
+      onTimeout: () {
+        final cancelFuture = sub?.cancel();
+        if (cancelFuture != null) {
+          unawaited(cancelFuture.catchError((_) {}));
+        }
+        throw TimeoutException('CDN probe body timeout');
+      },
+    );
+  }
+
+  Future<void> _probeMirrors(Uri templateUri, {required bool isGrpc}) async {
+    final gen = _probeGen;
+    HttpClient? client;
     try {
-      final targets = candidatePool
-          .where((h) => !isHostInCooldown(h))
-          .take(3)
-          .toList(growable: false);
+      // Delay background probes so player.open() first-frame buffering has
+      // zero bandwidth contention while _probing stays true.
+      await Future<void>.delayed(_probeStartDelay);
+      if (gen != _probeGen) return;
+      client = HttpClient()..connectionTimeout = probeTimeout;
+      _activeProbeClient = client;
+      final targets = <String>{};
+      final apiHost = templateUri.host.toLowerCase();
+      if (apiHost.isNotEmpty &&
+          !isBadHostOrUrl(templateUri) &&
+          !isAkamaiHost(apiHost) &&
+          !isHostInCooldown(apiHost)) {
+        targets.add(apiHost);
+      }
+      var mirrorsAdded = 0;
+      for (final host in candidatePool) {
+        if (mirrorsAdded >= 4) break;
+        if (targets.contains(host) || isHostInCooldown(host)) continue;
+        targets.add(host);
+        mirrorsAdded++;
+      }
       await Future.wait(
         targets.map((host) async {
+          if (gen != _probeGen) return;
           final sw = Stopwatch()..start();
           try {
             final probeUrl = Uri.parse(_replaceHost(templateUri, host));
-            final req = await client.getUrl(probeUrl).timeout(probeTimeout);
-            req.headers
-              ..set(HttpHeaders.rangeHeader, 'bytes=0-32767')
-              ..set(HttpHeaders.refererHeader, 'https://www.bilibili.com/')
-              ..set(
+            final req = await client!.getUrl(probeUrl).timeout(probeTimeout);
+            req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-32767');
+            if (isGrpc) {
+              req.headers.set(
                 HttpHeaders.userAgentHeader,
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                PlayerUniteGrpc.mediaUserAgent,
               );
+            } else {
+              req.headers
+                ..set(HttpHeaders.refererHeader, 'https://www.bilibili.com/')
+                ..set(HttpHeaders.userAgentHeader, BrowserUa.pc);
+            }
             final res = await req.close().timeout(probeTimeout);
             if (res.statusCode == 200 || res.statusCode == 206) {
-              await res.drain<void>().timeout(probeTimeout);
+              await _consumeProbeBody(res, _maxProbeResponseBytes);
+              if (gen != _probeGen) return;
               recordHostSuccess(host, latencyMs: sw.elapsedMilliseconds);
-            } else if (res.statusCode >= 500) {
-              // Only blacklist on 5xx server failures; 403 during background
-              // probe indicates signature/header mismatch rather than a dead CDN.
-              await res.drain<void>().timeout(probeTimeout);
-              recordHostFailure(host);
             } else {
-              await res.drain<void>().timeout(probeTimeout);
+              final sub = res.listen((_) {}, onError: (_) {});
+              unawaited(sub.cancel().catchError((_) {}));
+              if (res.statusCode >= 500) {
+                if (gen != _probeGen) return;
+                // Only blacklist on 5xx server failures; 403 during background
+                // probe indicates signature/header mismatch rather than a dead CDN.
+                recordHostFailure(host);
+              }
             }
           } catch (_) {
             // Probe timeout or transient error: leave cooldown untouched unless playback fails.
@@ -520,8 +700,13 @@ class CdnAccelerator {
         }),
       );
     } finally {
-      client.close(force: true);
-      _probing = false;
+      client?.close(force: true);
+      if (gen == _probeGen) {
+        if (identical(_activeProbeClient, client)) {
+          _activeProbeClient = null;
+        }
+        _probing = false;
+      }
     }
   }
 }

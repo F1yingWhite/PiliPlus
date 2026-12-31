@@ -17,6 +17,7 @@ class MedalWall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    final list = response.list ?? const [];
     return AlertDialog(
       clipBehavior: .hardEdge,
       title: const Text('粉丝勋章墙'),
@@ -38,7 +39,7 @@ class MedalWall extends StatelessWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: const .only(top: 5),
-              child: Center(child: Text(response.name!)),
+              child: Center(child: Text(response.name ?? '')),
             ),
           ),
           SliverToBoxAdapter(
@@ -51,7 +52,7 @@ class MedalWall extends StatelessWidget {
                     children: [
                       const TextSpan(text: '共拥有 '),
                       TextSpan(
-                        text: response.count.toString(),
+                        text: (response.count ?? 0).toString(),
                         style: TextStyle(
                           fontSize: 13,
                           color: colorScheme.primary,
@@ -65,17 +66,20 @@ class MedalWall extends StatelessWidget {
             ),
           ),
           SliverList.builder(
-            itemCount: response.list!.length,
+            addAutomaticKeepAlives: false,
+            itemCount: list.length,
             itemBuilder: (context, index) {
-              final item = response.list![index];
-              final uinfoMedal = item.uinfoMedal!;
+              final item = list[index];
+              final uinfoMedal = item.uinfoMedal;
               final isLiving = item.liveStatus == 1;
+              final link = item.link;
+              final ruid = uinfoMedal?.ruid;
               return ListTile(
                 onTap: () {
-                  if (isLiving) {
-                    PiliScheme.routePushFromUrl(item.link!);
-                  } else {
-                    PageUtils.toDupNamed('/member?mid=${uinfoMedal.ruid}');
+                  if (isLiving && link != null && link.isNotEmpty) {
+                    PiliScheme.routePushFromUrl(link);
+                  } else if (ruid != null) {
+                    PageUtils.toDupNamed('/member?mid=$ruid');
                   }
                 },
                 visualDensity: .comfortable,
@@ -87,17 +91,15 @@ class MedalWall extends StatelessWidget {
                     2 => 1,
                     _ => null,
                   },
-                  onTap: isLiving
-                      ? () => PageUtils.toDupNamed(
-                          '/member?mid=${uinfoMedal.ruid}',
-                        )
+                  onTap: isLiving && ruid != null
+                      ? () => PageUtils.toDupNamed('/member?mid=$ruid')
                       : null,
                 ),
                 title: Row(
                   children: [
                     Flexible(
                       child: Text(
-                        item.targetName!,
+                        item.targetName ?? '',
                         maxLines: 1,
                         overflow: .ellipsis,
                         style: const TextStyle(height: 1, fontSize: 14),
@@ -113,13 +115,18 @@ class MedalWall extends StatelessWidget {
                           color: colorScheme.primary,
                         ),
                       ),
-                    Padding(
-                      padding: const .only(left: 8),
-                      child: MedalWidget.fromMedalInfo(medal: uinfoMedal),
-                    ),
+                    if (uinfoMedal != null &&
+                        uinfoMedal.name != null &&
+                        uinfoMedal.level != null &&
+                        uinfoMedal.v2MedalColorStart != null &&
+                        uinfoMedal.v2MedalColorText != null)
+                      Padding(
+                        padding: const .only(left: 8),
+                        child: MedalWidget.fromMedalInfo(medal: uinfoMedal),
+                      ),
                   ],
                 ),
-                trailing: item.medalInfo!.wearingStatus == 1
+                trailing: item.medalInfo?.wearingStatus == 1
                     ? Container(
                         padding: const .symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(

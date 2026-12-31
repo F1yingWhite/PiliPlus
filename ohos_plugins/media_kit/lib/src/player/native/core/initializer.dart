@@ -16,7 +16,7 @@ abstract final class Initializer {
     Future<void>? Function(Pointer<generated.mpv_event>) callback, {
     Map<String, String> options = const <String, String>{},
   }) async {
-    scheduleMicrotask(() {
+    scheduleMicrotask(() async {
       final ev = calloc<generated.mpv_event>();
       if (ev == nullptr) return;
       try {
@@ -24,7 +24,8 @@ abstract final class Initializer {
         ev.ref.error = -3;
         ev.ref.reply_userdata = 0;
         ev.ref.data = nullptr;
-        callback(ev);
+        await callback(ev);
+      } catch (_) {
       } finally {
         calloc.free(ev);
       }

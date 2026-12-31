@@ -31,16 +31,15 @@ class _RcmdPageState extends State<RcmdPage>
   Widget build(BuildContext context) {
     super.build(context);
     final colorScheme = ColorScheme.of(context);
-    final child = Container(
-      clipBehavior: .hardEdge,
-      margin: const .symmetric(horizontal: Style.safeSpace),
-      decoration: const BoxDecoration(borderRadius: Style.mdRadius),
+    final child = Padding(
+      padding: const .symmetric(horizontal: Style.safeSpace),
       child: refreshIndicator(
         key: controller.refreshKey,
         onRefresh: controller.onRefresh,
         child: CustomScrollView(
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             SliverPadding(
               padding: const .only(top: Style.cardSpace, bottom: 100),
@@ -73,13 +72,24 @@ class _RcmdPageState extends State<RcmdPage>
     return child;
   }
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Pref.recommendCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
-  );
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mainAxisExtent = MediaQuery.textScalerOf(context).scale(90);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Pref.recommendCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
+  }
 
   Widget _buildBody(
     ColorScheme colorScheme,
@@ -87,70 +97,73 @@ class _RcmdPageState extends State<RcmdPage>
   ) {
     return switch (loadingState) {
       Loading() => _buildSkeleton,
-      Success(:final response) =>
-        response != null && response.isNotEmpty
-            ? SliverGrid.builder(
-                gridDelegate: gridDelegate,
-                itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
-                    controller.onLoadMore();
-                  }
-                  if (controller.lastRefreshAt != null) {
-                    if (controller.lastRefreshAt == index) {
-                      return GestureDetector(
-                        onTap: () => controller
-                          ..animateToTop()
-                          ..showRefresh(),
-                        child: Card(
-                          child: Container(
-                            alignment: Alignment.center,
-                            padding: const .symmetric(horizontal: 10),
-                            child: Text(
-                              '上次看到这里\n点击刷新',
-                              textAlign: .center,
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                    final actualIndex = index > controller.lastRefreshAt!
-                        ? index - 1
-                        : index;
-                    return VideoCardV(
-                      videoItem: response[actualIndex],
-                      onRemove: () {
-                        if (controller.lastRefreshAt != null &&
-                            actualIndex < controller.lastRefreshAt!) {
-                          controller.lastRefreshAt =
-                              controller.lastRefreshAt! - 1;
-                        }
-                        controller.loadingState
-                          ..value.data!.removeAt(actualIndex)
-                          ..refresh();
-                      },
-                    );
-                  } else {
-                    return VideoCardV(
-                      videoItem: response[index],
-                      onRemove: () => controller.loadingState
-                        ..value.data!.removeAt(index)
-                        ..refresh(),
-                    );
-                  }
-                },
-                itemCount: controller.lastRefreshAt != null
-                    ? response.length + 1
-                    : response.length,
-              )
-            : HttpError(onReload: controller.onReload),
+      Success(:final response) => _buildSuccess(colorScheme, response),
       Error(:final errMsg) => HttpError(
         errMsg: errMsg,
         onReload: controller.onReload,
       ),
     };
+  }
+
+  Widget _buildSuccess(ColorScheme colorScheme, List<dynamic>? response) {
+    if (response == null || response.isEmpty) {
+      return HttpError(onReload: controller.onReload);
+    }
+    final tipIdx = controller.lastRefreshAt;
+    final hasTip = tipIdx != null && tipIdx > 0 && tipIdx < response.length;
+    return SliverGrid.builder(
+      gridDelegate: gridDelegate,
+      addAutomaticKeepAlives: false,
+      itemBuilder: (context, index) {
+        if (index >= response.length - 4) {
+          controller.onLoadMore();
+        }
+        if (hasTip && index == tipIdx) {
+          return GestureDetector(
+            onTap: () => controller
+              ..animateToTop()
+              ..showRefresh(),
+            child: Card(
+              child: Container(
+                alignment: Alignment.center,
+                padding: const .symmetric(horizontal: 10),
+                child: Text(
+                  '上次看到这里\n点击刷新',
+                  textAlign: .center,
+                  style: TextStyle(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        final actualIndex = hasTip && index > tipIdx ? index - 1 : index;
+        final item = response[actualIndex];
+        return VideoCardV(
+          videoItem: item,
+          onRemove: () {
+            final list = controller.loadingState.value.dataOrNull;
+            if (list == null) return;
+            final idx = list.indexOf(item);
+            if (idx == -1) return;
+            list.removeAt(idx);
+            final currentTip = controller.lastRefreshAt;
+            if (currentTip != null) {
+              if (idx < currentTip) {
+                final nextTip = currentTip - 1;
+                controller.lastRefreshAt =
+                    nextTip > 0 && nextTip < list.length ? nextTip : null;
+              } else if (currentTip >= list.length) {
+                controller.lastRefreshAt = null;
+              }
+            }
+            controller.loadingState.refresh();
+          },
+        );
+      },
+      itemCount: hasTip ? response.length + 1 : response.length,
+    );
   }
 
   Widget get _buildSkeleton => SliverGrid(

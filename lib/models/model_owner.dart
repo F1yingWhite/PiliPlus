@@ -23,8 +23,8 @@ class Owner implements BaseOwner {
 
   Owner.fromJson(Map<String, dynamic> json) {
     mid = safeToInt(json["mid"]);
-    name = json["name"];
-    face = json['face'];
+    name = json["name"] is String ? json["name"] as String : null;
+    face = json['face'] is String ? json['face'] as String : null;
   }
 
   Map<String, dynamic> toJson() => {

@@ -9,11 +9,17 @@ class Playurl {
   });
 
   Playurl.fromJson(Map<String, dynamic> json) {
-    final liveQn = (json['g_qn_desc'] as List<dynamic>?)
-        ?.map((e) => LiveQuality.fromJson(e as Map<String, dynamic>))
-        .toList();
-    stream = (json['stream'] as List<dynamic>)
-        .map((e) => Stream.fromJson(e as Map<String, dynamic>, liveQn))
-        .toList();
+    final liveQn = json['g_qn_desc'] is List
+        ? (json['g_qn_desc'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LiveQuality.fromJson)
+              .toList()
+        : null;
+    stream = json['stream'] is List
+        ? (json['stream'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((e) => Stream.fromJson(e, liveQn))
+              .toList()
+        : <Stream>[];
   }
 }

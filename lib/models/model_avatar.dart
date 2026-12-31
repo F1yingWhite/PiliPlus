@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_owner.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Avatar extends Owner {
   Pendant? pendant;
@@ -6,11 +7,15 @@ class Avatar extends Owner {
   Vip? vip;
 
   Avatar.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    if (json['pendant'] != null) pendant = Pendant.fromJson(json['pendant']);
-    if (json['official_verify'] != null) {
+    if (json['pendant'] is Map<String, dynamic>) {
+      pendant = Pendant.fromJson(json['pendant']);
+    }
+    if (json['official_verify'] is Map<String, dynamic>) {
       officialVerify = BaseOfficialVerify.fromJson(json['official_verify']);
     }
-    if (json['vip'] != null) vip = Vip.fromJson(json['vip']);
+    if (json['vip'] is Map<String, dynamic>) {
+      vip = Vip.fromJson(json['vip']);
+    }
   }
 }
 
@@ -27,7 +32,7 @@ class BaseOfficialVerify {
   String? desc;
 
   BaseOfficialVerify.fromJson(Map<String, dynamic> json) {
-    type = json['type'];
+    type = safeToInt(json['type']);
     desc = json['desc'];
   }
 }
@@ -38,9 +43,11 @@ class Vip {
   Label? label;
 
   Vip.fromJson(Map<String, dynamic> json) {
-    type = json['type'] ?? json['vipType'];
-    status = json['status'] ?? json['vipStatus'] ?? 0;
-    if (json['label'] != null) label = Label.fromJson(json['label']);
+    type = safeToInt(json['type']) ?? safeToInt(json['vipType']);
+    status = safeToInt(json['status']) ?? safeToInt(json['vipStatus']) ?? 0;
+    if (json['label'] is Map<String, dynamic>) {
+      label = Label.fromJson(json['label']);
+    }
   }
 }
 

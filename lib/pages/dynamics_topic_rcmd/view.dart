@@ -28,6 +28,7 @@ class _DynTopicRcmdPageState extends State<DynTopicRcmdPage> {
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(() => _buildBody(_controller.loadingState.value)),
@@ -45,6 +46,7 @@ class _DynTopicRcmdPageState extends State<DynTopicRcmdPage> {
         response != null && response.isNotEmpty
             ? SliverList.builder(
                 itemCount: response.length,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
                   return DynTopicItem(
                     item: response[index],

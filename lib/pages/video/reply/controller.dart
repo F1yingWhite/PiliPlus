@@ -56,9 +56,10 @@ class VideoReplyController extends ReplyController<MainListReply>
   void onAnimRootReply(ReplyInfo rootReply) {
     if (args[secondRpIdKey] case final int secondRpId) {
       clearTargetRootRpId();
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => replyReply(rootReply, secondRpId),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed) return;
+        replyReply(rootReply, secondRpId);
+      });
     } else {
       super.onAnimRootReply(rootReply);
     }

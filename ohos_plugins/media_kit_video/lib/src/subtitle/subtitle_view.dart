@@ -48,7 +48,7 @@ class SubtitleView extends StatefulWidget {
     required this.controller,
     this.configuration = const SubtitleViewConfiguration(),
     this.enableDragSubtitle = false,
-    this.onUpdatePadding = null,
+    this.onUpdatePadding,
   });
 
   @override
@@ -70,7 +70,8 @@ class _SubtitleViewState extends State<SubtitleView> {
   @override
   void didUpdateWidget(covariant SubtitleView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.controller.player != widget.controller.player) {
       _subscription?.cancel();
       _subtitle = widget.controller.player.state.subtitle;
       _subscribe();
@@ -82,11 +83,14 @@ class _SubtitleViewState extends State<SubtitleView> {
 
   void _subscribe() {
     _subscription = widget.controller.player.stream.subtitle.listen((lines) {
-      if (mounted) {
-        setState(() {
-          _subtitle = lines;
-        });
+      if (!mounted) return;
+      if (!widget.configuration.visible) {
+        _subtitle = lines;
+        return;
       }
+      setState(() {
+        _subtitle = lines;
+      });
     });
   }
 
@@ -163,8 +167,13 @@ class _SubtitleViewState extends State<SubtitleView> {
               200.0,
             ),
           );
-          _dragBottomDelta = 0.0;
+          setState(() => _dragBottomDelta = 0.0);
           widget.onUpdatePadding?.call(updated);
+        },
+        onVerticalDragCancel: () {
+          setState(() {
+            _dragBottomDelta = 0.0;
+          });
         },
         child: textWidget,
       );

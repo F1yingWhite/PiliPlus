@@ -16,6 +16,7 @@ import 'package:PiliPlus/pages/download/downloading/view.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/ohos/avmux_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -25,7 +26,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
-class DetailItem extends StatelessWidget {
+class DetailItem extends StatefulWidget {
   const DetailItem({
     super.key,
     required this.entry,
@@ -51,16 +52,44 @@ class DetailItem extends StatelessWidget {
   final bool? checked;
   final ValueChanged<BiliDownloadEntryInfo>? onSelect;
 
+  @override
+  State<DetailItem> createState() => _DetailItemState();
+}
+
+class _DetailItemState extends State<DetailItem> {
+  Timer? _progressTimer;
+
+  BiliDownloadEntryInfo get entry => widget.entry;
+  ChangeNotifier? get progress => widget.progress;
+  DownloadService get downloadService => widget.downloadService;
+  VoidCallback? get onDelete => widget.onDelete;
+  bool get showTitle => widget.showTitle;
+  bool get isCurr => widget.isCurr;
+  MultiSelectBase get controller => widget.controller;
+  bool? get checked => widget.checked;
+  ValueChanged<BiliDownloadEntryInfo>? get onSelect => widget.onSelect;
+
+  @override
+  void dispose() {
+    _progressTimer?.cancel();
+    _progressTimer = null;
+    super.dispose();
+  }
+
   void showSegmentsDetail(BuildContext context) => showDialog(
     context: context,
     builder: (context) => SimpleDialog(
       clipBehavior: .hardEdge,
       contentPadding: const .symmetric(vertical: 10),
       children: entry.segments!
+          .where((item) => item.segment.length >= 2)
           .map(
             (item) => ListTile(
               dense: true,
-              title: Text(SegmentType.values.byName(item.category).title),
+              title: Text(
+                SegmentType.values.asNameMap()[item.category]?.title ??
+                    item.category,
+              ),
               contentPadding: const .only(left: 16, right: 8),
               subtitle: Text(
                 '${DurationUtils.formatDuration(item.segment.first / 1000)} 至 ${DurationUtils.formatDuration(item.segment[1] / 1000)}',
@@ -125,6 +154,14 @@ class DetailItem extends StatelessWidget {
                     child: const Text('空降片段'),
                   ),
                 if (entry.isCompleted) ...[
+                  if (PlatformUtils.isOhos && !entry.audioOnly)
+                    DialogOption(
+                      onPressed: () {
+                        Get.back();
+                        OhosAvMuxHelper.showExportSheet(entry);
+                      },
+                      child: const Text('导出 MP4'),
+                    ),
                   if (entry.ep != null)
                     DialogOption(
                       onPressed: () => _onUpdate(
@@ -170,34 +207,30 @@ class DetailItem extends StatelessWidget {
       path.join(entry.entryDirPath, PathUtils.coverName),
     );
 
-    final Widget cover;
     double? cacheWidth, cacheHeight;
     if (entry.pageData?.isCacheWidth ?? false) {
       cacheWidth = 160;
     } else {
       cacheHeight = 110;
     }
-    if (coverUri.existsSync()) {
-      cover = ClipRRect(
-        borderRadius: Style.mdRadius,
-        child: Image.file(
-          coverUri,
-          width: 160,
-          height: 100,
-          fit: .cover,
-          gaplessPlayback: true,
-          cacheWidth: cacheWidth?.cacheSize(context),
-          cacheHeight: cacheHeight?.cacheSize(context),
-        ),
-      );
-    } else {
-      cover = NetworkImgLayer(
-        src: entry.cover,
+    final Widget cover = ClipRRect(
+      borderRadius: Style.mdRadius,
+      child: Image.file(
+        coverUri,
         width: 160,
         height: 100,
-        isCacheWidth: entry.pageData?.isCacheWidth ?? true,
-      );
-    }
+        fit: .cover,
+        gaplessPlayback: true,
+        cacheWidth: cacheWidth?.cacheSize(context),
+        cacheHeight: cacheHeight?.cacheSize(context),
+        errorBuilder: (_, _, _) => NetworkImgLayer(
+          src: entry.cover,
+          width: 160,
+          height: 100,
+          isCacheWidth: entry.pageData?.isCacheWidth ?? true,
+        ),
+      ),
+    );
 
     return Material(
       type: .transparency,
@@ -216,9 +249,10 @@ class DetailItem extends StatelessWidget {
               entry.toAudioPage();
               return;
             }
+            if (cid == null) return;
             await PageUtils.toVideoPage(
               aid: entry.avid,
-              cid: cid!,
+              cid: cid,
               cover: entry.cover,
               title: entry.showTitle,
               dimension: entry.pageData?.dimension,
@@ -227,12 +261,17 @@ class DetailItem extends StatelessWidget {
                 'entry': entry,
               },
             );
-            if (context.mounted) {
-              Timer(const Duration(milliseconds: 400), () {
-                if (context.mounted) {
+            if (mounted && progress != null) {
+              _progressTimer?.cancel();
+              _progressTimer = Timer(const Duration(milliseconds: 400), () {
+                _progressTimer = null;
+                if (!mounted) return;
+                final notifier = widget.progress;
+                if (notifier == null) return;
+                try {
                   // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                  progress?.notifyListeners();
-                }
+                  notifier.notifyListeners();
+                } catch (_) {}
               });
             }
           } else {
@@ -265,10 +304,10 @@ class DetailItem extends StatelessWidget {
                     ListenableBuilder(
                       listenable: progress!,
                       builder: (_, _) {
-                        final progress = GStorage.watchProgress.get(
+                        final watchProgress = GStorage.watchProgress.get(
                           cid.toString(),
                         );
-                        if (progress != null) {
+                        if (watchProgress != null && entry.totalTimeMilli > 0) {
                           return Positioned(
                             left: 0,
                             right: 0,
@@ -280,10 +319,12 @@ class DetailItem extends StatelessWidget {
                                   padding: const .only(right: 6, bottom: 3),
                                   child: PBadge(
                                     isStack: false,
-                                    text: progress >= entry.totalTimeMilli - 400
+                                    text:
+                                        watchProgress >=
+                                            entry.totalTimeMilli - 400
                                         ? '已看完'
                                         : '${DurationUtils.formatDuration(
-                                                progress ~/ 1000,
+                                                watchProgress ~/ 1000,
                                               )}/'
                                               '${DurationUtils.formatDuration(
                                                 entry.totalTimeMilli ~/ 1000,
@@ -295,23 +336,28 @@ class DetailItem extends StatelessWidget {
                                   color: theme.colorScheme.primary,
                                   backgroundColor:
                                       theme.colorScheme.secondaryContainer,
-                                  progress: progress / entry.totalTimeMilli,
+                                  progress:
+                                      (watchProgress / entry.totalTimeMilli)
+                                          .clamp(0.0, 1.0),
                                 ),
                               ],
                             ),
                           );
                         }
-                        return PBadge(
-                          text: DurationUtils.formatDuration(
-                            entry.totalTimeMilli ~/ 1000,
-                          ),
-                          right: 6.0,
-                          bottom: 7.0,
-                          type: .gray,
-                        );
+                        if (entry.totalTimeMilli > 0) {
+                          return PBadge(
+                            text: DurationUtils.formatDuration(
+                              entry.totalTimeMilli ~/ 1000,
+                            ),
+                            right: 6.0,
+                            bottom: 7.0,
+                            type: .gray,
+                          );
+                        }
+                        return const SizedBox.shrink();
                       },
                     )
-                  else if (entry.totalTimeMilli != 0)
+                  else if (entry.totalTimeMilli > 0)
                     PBadge(
                       text: DurationUtils.formatDuration(
                         entry.totalTimeMilli ~/ 1000,
@@ -320,12 +366,13 @@ class DetailItem extends StatelessWidget {
                       bottom: 7,
                       type: .gray,
                     ),
-                  Positioned.fill(
-                    child: selectMask(
-                      theme.colorScheme,
-                      checked ?? entry.checked,
+                  if (enableMultiSelect || (checked ?? entry.checked))
+                    Positioned.fill(
+                      child: selectMask(
+                        theme.colorScheme,
+                        checked ?? entry.checked,
+                      ),
                     ),
-                  ),
                 ],
               ),
               Expanded(
@@ -378,9 +425,12 @@ class DetailItem extends StatelessWidget {
                     if (entry.isCompleted) ...[
                       Positioned(
                         left: 0,
+                        right: 28,
                         bottom: 0,
                         child: Text(
                           '${entry.totalBytes.formatSize}${entry.ownerName != null ? '  ${entry.ownerName}' : ''}',
+                          maxLines: 1,
+                          overflow: .ellipsis,
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.6,
@@ -465,34 +515,46 @@ class DetailItem extends StatelessWidget {
       crossAxisAlignment: .start,
       children: [
         Row(
+          spacing: 6,
           mainAxisAlignment: .spaceBetween,
           children: [
-            Text(
-              statusMsg,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1,
-                color: color,
+            Flexible(
+              child: Text(
+                statusMsg,
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1,
+                  color: color,
+                ),
               ),
             ),
-            Text(
-              progressStr,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1,
-                color: color,
+            if (progressStr.isNotEmpty)
+              Flexible(
+                child: Text(
+                  progressStr,
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1,
+                    color: color,
+                  ),
+                ),
               ),
-            ),
           ],
         ),
-        LinearProgressIndicator(
-          // ignore: deprecated_member_use
-          year2023: true,
-          minHeight: 2.5,
-          borderRadius: Style.mdRadius,
-          color: color,
-          backgroundColor: highlightColor,
-          value: progress,
+        RepaintBoundary(
+          child: LinearProgressIndicator(
+            // ignore: deprecated_member_use
+            year2023: true,
+            minHeight: 2.5,
+            borderRadius: Style.mdRadius,
+            color: color,
+            backgroundColor: highlightColor,
+            value: progress,
+          ),
         ),
       ],
     );

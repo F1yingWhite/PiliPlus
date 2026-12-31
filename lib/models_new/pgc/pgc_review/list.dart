@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/pgc/pgc_review/author.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_review/stat.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PgcReviewItemModel {
   Author? author;
@@ -7,7 +8,7 @@ class PgcReviewItemModel {
   String? content;
   String? pushTimeStr;
   int? reviewId;
-  late int score;
+  int score;
   Stat? stat;
   int? articleId;
 
@@ -24,17 +25,19 @@ class PgcReviewItemModel {
 
   factory PgcReviewItemModel.fromJson(Map<String, dynamic> json) =>
       PgcReviewItemModel(
-        articleId: json['article_id'],
-        author: json['author'] == null
-            ? null
-            : Author.fromJson(json['author'] as Map<String, dynamic>),
-        title: json['title'] as String?,
-        content: json['content'] as String?,
-        pushTimeStr: json['push_time_str'] as String?,
-        reviewId: json['review_id'] as int?,
-        score: json['score'] == null ? 0 : json['score'] ~/ 2,
-        stat: json['stat'] == null
-            ? null
-            : Stat.fromJson(json['stat'] as Map<String, dynamic>),
+        articleId: safeToInt(json['article_id']),
+        author: json['author'] is Map<String, dynamic>
+            ? Author.fromJson(json['author'] as Map<String, dynamic>)
+            : null,
+        title: json['title'] is String ? json['title'] as String : null,
+        content: json['content'] is String ? json['content'] as String : null,
+        pushTimeStr: json['push_time_str'] is String
+            ? json['push_time_str'] as String
+            : null,
+        reviewId: safeToInt(json['review_id']),
+        score: (safeToInt(json['score']) ?? 0) ~/ 2,
+        stat: json['stat'] is Map<String, dynamic>
+            ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+            : null,
       );
 }

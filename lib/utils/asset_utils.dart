@@ -44,25 +44,30 @@ abstract final class AssetUtils {
     final parsedSrc = tryGetPath(src);
     if (parsedSrc != null) {
       final srcDir = Directory(parsedSrc);
-      if (srcDir.existsSync()) {
+      // ignore: avoid_slow_async_io
+      if (await srcDir.exists()) {
         return srcDir.absolute.path;
       }
     }
 
     final dstDir = Directory(dst);
-    if (!dstDir.existsSync()) {
+    // ignore: avoid_slow_async_io
+    if (!await dstDir.exists()) {
       await dstDir.create(recursive: true);
     }
 
     for (final file in files) {
       final targetFile = File(path.join(dst, file));
-      if (targetFile.existsSync()) {
+      // ignore: avoid_slow_async_io
+      if (await targetFile.exists()) {
         continue;
       }
 
       try {
         final data = await rootBundle.load('$src/$file');
-        await targetFile.writeAsBytes(data.buffer.asUint8List());
+        await targetFile.writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        );
       } catch (_) {}
     }
     return dst;

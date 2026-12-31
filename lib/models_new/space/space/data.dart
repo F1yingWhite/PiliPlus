@@ -18,6 +18,7 @@ import 'package:PiliPlus/models_new/space/space/setting.dart';
 import 'package:PiliPlus/models_new/space/space/tab.dart';
 import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/models_new/space/space/ugc_season.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceData {
   int? relation;
@@ -76,71 +77,79 @@ class SpaceData {
   });
 
   SpaceData.fromJson(Map<String, dynamic> json) {
-    relation = json['relation'] as int?;
-    guestRelation = json['guest_relation'] as int?;
-    medal = json['medal'] as int?;
-    defaultTab = json['default_tab'] as String?;
-    setting = json['setting'] == null
-        ? null
-        : SpaceSetting.fromJson(json['setting'] as Map<String, dynamic>);
-    tab = json['tab'] == null
-        ? null
-        : SpaceTab.fromJson(json['tab'] as Map<String, dynamic>);
-    card = json['card'] == null
-        ? null
-        : SpaceCard.fromJson(json['card'] as Map<String, dynamic>);
-    images = json['images'] == null
-        ? null
-        : SpaceImages.fromJson(json['images'] as Map<String, dynamic>);
-    live = json['live'] == null
-        ? null
-        : Live.fromJson(json['live'] as Map<String, dynamic>);
-    elec = json['elec'] == null
-        ? null
-        : Elec.fromJson(json['elec'] as Map<String, dynamic>);
-    archive = json['archive'] == null
-        ? null
-        : Archive.fromJson(json['archive'] as Map<String, dynamic>);
-    series = json['series'] == null
-        ? null
-        : SpaceSeries.fromJson(json['series'] as Map<String, dynamic>);
-    article = json['article'] == null
-        ? null
-        : Article.fromJson(json['article'] as Map<String, dynamic>);
-    season = json['season'] == null
-        ? null
-        : SpaceSeason.fromJson(json['season'] as Map<String, dynamic>);
-    coinArchive = json['coin_archive'] == null
-        ? null
-        : CoinArchive.fromJson(json['coin_archive'] as Map<String, dynamic>);
-    likeArchive = json['like_archive'] == null
-        ? null
-        : LikeArchive.fromJson(json['like_archive'] as Map<String, dynamic>);
-    audios = json['audios'] == null
-        ? null
-        : Audios.fromJson(json['audios'] as Map<String, dynamic>);
-    favourite2 = json['favourite2'] == null
-        ? null
-        : Favourite2.fromJson(json['favourite2'] as Map<String, dynamic>);
-    comic = json['comic'] == null
-        ? null
-        : Comic.fromJson(json['comic'] as Map<String, dynamic>);
-    ugcSeason = json['ugc_season'] == null
-        ? null
-        : UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>);
-    cheese = json['cheese'] == null
-        ? null
-        : Cheese.fromJson(json['cheese'] as Map<String, dynamic>);
-    guard = json['guard'] == null
-        ? null
-        : Guard.fromJson(json['guard'] as Map<String, dynamic>);
-    tab2 = (json['tab2'] as List<dynamic>?)
-        ?.map((e) => SpaceTab2.fromJson(e as Map<String, dynamic>))
-        .toList();
-    relSpecial = (json['rel_special'] as num?)?.toInt();
-    reservationCardList = (json['reservation_card_list'] as List<dynamic>?)
-        ?.map((e) => ReservationCardItem.fromJson(e))
-        .toList();
+    relation = safeToInt(json['relation']);
+    guestRelation = safeToInt(json['guest_relation']);
+    medal = safeToInt(json['medal']);
+    defaultTab = json['default_tab'] is String
+        ? json['default_tab'] as String
+        : null;
+    setting = json['setting'] is Map<String, dynamic>
+        ? SpaceSetting.fromJson(json['setting'] as Map<String, dynamic>)
+        : null;
+    tab = json['tab'] is Map<String, dynamic>
+        ? SpaceTab.fromJson(json['tab'] as Map<String, dynamic>)
+        : null;
+    card = json['card'] is Map<String, dynamic>
+        ? SpaceCard.fromJson(json['card'] as Map<String, dynamic>)
+        : null;
+    images = json['images'] is Map<String, dynamic>
+        ? SpaceImages.fromJson(json['images'] as Map<String, dynamic>)
+        : null;
+    live = json['live'] is Map<String, dynamic>
+        ? Live.fromJson(json['live'] as Map<String, dynamic>)
+        : null;
+    elec = json['elec'] is Map<String, dynamic>
+        ? Elec.fromJson(json['elec'] as Map<String, dynamic>)
+        : null;
+    archive = json['archive'] is Map<String, dynamic>
+        ? Archive.fromJson(json['archive'] as Map<String, dynamic>)
+        : null;
+    series = json['series'] is Map<String, dynamic>
+        ? SpaceSeries.fromJson(json['series'] as Map<String, dynamic>)
+        : null;
+    article = json['article'] is Map<String, dynamic>
+        ? Article.fromJson(json['article'] as Map<String, dynamic>)
+        : null;
+    season = json['season'] is Map<String, dynamic>
+        ? SpaceSeason.fromJson(json['season'] as Map<String, dynamic>)
+        : null;
+    coinArchive = json['coin_archive'] is Map<String, dynamic>
+        ? CoinArchive.fromJson(json['coin_archive'] as Map<String, dynamic>)
+        : null;
+    likeArchive = json['like_archive'] is Map<String, dynamic>
+        ? LikeArchive.fromJson(json['like_archive'] as Map<String, dynamic>)
+        : null;
+    audios = json['audios'] is Map<String, dynamic>
+        ? Audios.fromJson(json['audios'] as Map<String, dynamic>)
+        : null;
+    favourite2 = json['favourite2'] is Map<String, dynamic>
+        ? Favourite2.fromJson(json['favourite2'] as Map<String, dynamic>)
+        : null;
+    comic = json['comic'] is Map<String, dynamic>
+        ? Comic.fromJson(json['comic'] as Map<String, dynamic>)
+        : null;
+    ugcSeason = json['ugc_season'] is Map<String, dynamic>
+        ? UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>)
+        : null;
+    cheese = json['cheese'] is Map<String, dynamic>
+        ? Cheese.fromJson(json['cheese'] as Map<String, dynamic>)
+        : null;
+    guard = json['guard'] is Map<String, dynamic>
+        ? Guard.fromJson(json['guard'] as Map<String, dynamic>)
+        : null;
+    tab2 = json['tab2'] is List
+        ? (json['tab2'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceTab2.fromJson)
+              .toList()
+        : null;
+    relSpecial = safeToInt(json['rel_special']);
+    reservationCardList = json['reservation_card_list'] is List
+        ? (json['reservation_card_list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ReservationCardItem.fromJson)
+              .toList()
+        : null;
     hasItem =
         archive?.item?.isNotEmpty == true ||
         favourite2?.item?.isNotEmpty == true ||

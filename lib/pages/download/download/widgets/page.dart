@@ -160,9 +160,10 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                       right: 6.0,
                       top: 6.0,
                     ),
-                  Positioned.fill(
-                    child: selectMask(colorScheme, seasonInfo.checked),
-                  ),
+                  if (enableMultiSelect || seasonInfo.checked)
+                    Positioned.fill(
+                      child: selectMask(colorScheme, seasonInfo.checked),
+                    ),
                 ],
               ),
               Expanded(
@@ -183,15 +184,20 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                       ),
                     ),
                     Row(
+                      spacing: 4,
                       crossAxisAlignment: .end,
                       mainAxisAlignment: .spaceBetween,
                       children: [
-                        Text(
-                          '${pageInfo.entries.fold(0, (p, n) => p + n.totalBytes).formatSize}  ${pageInfo.entries.first.ownerName ?? ""}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.6,
-                            color: colorScheme.outline,
+                        Expanded(
+                          child: Text(
+                            '${pageInfo.entries.fold(0, (p, n) => p + n.totalBytes).formatSize}  ${pageInfo.entries.first.ownerName ?? ""}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.6,
+                              color: colorScheme.outline,
+                            ),
                           ),
                         ),
                         pageInfo.entries.first.moreBtn(colorScheme),

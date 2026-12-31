@@ -34,6 +34,7 @@ class _FavArticlePageState extends State<FavArticlePage>
       child: CustomScrollView(
         controller: _favArticleController.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -52,20 +53,24 @@ class _FavArticlePageState extends State<FavArticlePage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _favArticleController.onLoadMore();
                   }
                   final item = response[index];
                   return FavArticleItem(
                     item: item,
-                    onDelete: () => showConfirmDialog(
-                      context: context,
-                      title: const Text('确定取消收藏？'),
-                      onConfirm: () =>
-                          _favArticleController.onRemove(index, item.opusId!),
-                    ),
+                    onDelete: () {
+                      final opusId = item.opusId;
+                      if (opusId == null) return;
+                      showConfirmDialog(
+                        context: context,
+                        title: const Text('确定取消收藏？'),
+                        onConfirm: () => _favArticleController.onRemove(opusId),
+                      );
+                    },
                   );
                 },
                 itemCount: response.length,

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/pgc/pgc_review/list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PgcReviewData {
   List<PgcReviewItemModel>? list;
@@ -8,10 +9,13 @@ class PgcReviewData {
   PgcReviewData({this.list, this.next, this.count});
 
   factory PgcReviewData.fromJson(Map<String, dynamic> json) => PgcReviewData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => PgcReviewItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    next: json['next'] as String?,
-    count: json['count'] ?? json['total'],
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PgcReviewItemModel.fromJson)
+              .toList()
+        : null,
+    next: json['next'] is String ? json['next'] as String : null,
+    count: safeToInt(json['count']) ?? safeToInt(json['total']),
   );
 }

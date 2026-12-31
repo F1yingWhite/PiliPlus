@@ -7,9 +7,12 @@ class Content {
   Content({this.count, this.dynList});
 
   factory Content.fromJson(Map<String, dynamic> json) => Content(
-    count: json['count'] as String?,
-    dynList: (json['dyn_list'] as List<dynamic>?)
-        ?.map((e) => DynList.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    count: json['count'] is String ? json['count'] as String : null,
+    dynList: json['dyn_list'] is List
+        ? (json['dyn_list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(DynList.fromJson)
+              .toList()
+        : null,
   );
 }

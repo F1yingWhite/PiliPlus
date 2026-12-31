@@ -4,6 +4,7 @@ import 'package:PiliPlus/models_new/history/history.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:material_ui/material_ui.dart'
     show ColorScheme, Widget, Positioned;
 
@@ -54,7 +55,9 @@ class HistoryItemModel with MultiSelectData {
       bottom: 8.0,
       type: .gray,
     );
-    if (progress != null && progress != 0) {
+    if (progress != null &&
+        progress != 0 &&
+        (progress == -1 || (duration != null && duration! > 0))) {
       yield Positioned(
         left: 0,
         right: 0,
@@ -62,7 +65,9 @@ class HistoryItemModel with MultiSelectData {
         child: VideoProgressIndicator(
           color: colorScheme.primary,
           backgroundColor: colorScheme.secondaryContainer,
-          progress: progress == -1 ? 1 : progress! / duration!,
+          progress: progress == -1
+              ? 1.0
+              : (progress! / duration!).clamp(0.0, 1.0),
         ),
       );
     }
@@ -105,24 +110,30 @@ class HistoryItemModel with MultiSelectData {
 
   factory HistoryItemModel.fromJson(Map<String, dynamic> json) =>
       HistoryItemModel(
-        title: json['title'] as String?,
-        cover: json['cover'] as String?,
-        covers: (json['covers'] as List?)?.fromCast(),
-        uri: json['uri'] as String?,
-        history: json['history'] == null
-            ? History()
-            : History.fromJson(json['history'] as Map<String, dynamic>),
-        videos: json['videos'] as int?,
-        authorName: json['author_name'] as String?,
-        authorMid: json['author_mid'] as int?,
-        viewAt: json['view_at'] as int?,
-        progress: json['progress'] as int?,
-        badge: json['badge'] as String?,
-        showTitle: json['show_title'] as String?,
-        duration: json['duration'] as int?,
-        isFav: json['is_fav'] as int?,
-        kid: json['kid'] as int?,
-        tagName: json['tag_name'] as String?,
-        liveStatus: json['live_status'] as int?,
+        title: json['title'] is String ? json['title'] as String : null,
+        cover: json['cover'] is String ? json['cover'] as String : null,
+        covers: json['covers'] is List
+            ? (json['covers'] as List).fromCast<String>()
+            : null,
+        uri: json['uri'] is String ? json['uri'] as String : null,
+        history: json['history'] is Map<String, dynamic>
+            ? History.fromJson(json['history'] as Map<String, dynamic>)
+            : History(),
+        videos: safeToInt(json['videos']),
+        authorName: json['author_name'] is String
+            ? json['author_name'] as String
+            : null,
+        authorMid: safeToInt(json['author_mid']),
+        viewAt: safeToInt(json['view_at']),
+        progress: safeToInt(json['progress']),
+        badge: json['badge'] is String ? json['badge'] as String : null,
+        showTitle: json['show_title'] is String
+            ? json['show_title'] as String
+            : null,
+        duration: safeToInt(json['duration']),
+        isFav: safeToInt(json['is_fav']),
+        kid: safeToInt(json['kid']),
+        tagName: json['tag_name'] is String ? json['tag_name'] as String : null,
+        liveStatus: safeToInt(json['live_status']),
       );
 }

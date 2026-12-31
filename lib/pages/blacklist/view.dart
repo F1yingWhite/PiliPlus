@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -43,6 +45,9 @@ class BlackListPage extends StatefulWidget {
 
 class _BlackListPageState extends State<BlackListPage>
     with SingleTickerProviderStateMixin {
+  static final _lineSplitReg = RegExp(r'\r?\n');
+  static final _uidReg = RegExp(r'[0-9\r\n]');
+
   late final TabController _tabController;
   final _blackListController = Get.put(BlackListController());
 
@@ -95,6 +100,7 @@ class _BlackListPageState extends State<BlackListPage>
       child: CustomScrollView(
         key: const PageStorageKey(_BlockType.online),
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.all(
             sliver: Obx(
@@ -109,7 +115,7 @@ class _BlackListPageState extends State<BlackListPage>
   void _onAddMid(String text) {
     if (text.isEmpty) return;
     // 按换行拆成 List<String>，同时兼容 \r\n 和 \n
-    final lines = text.split(RegExp(r'\r?\n'));
+    final lines = text.split(_lineSplitReg);
 
     for (final line in lines) {
       final value = line.trim();
@@ -143,7 +149,7 @@ class _BlackListPageState extends State<BlackListPage>
         keyboardType: .multiline,
         onChanged: (value) => text = value,
         inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[0-9\r\n]')),
+          FilteringTextInputFormatter.allow(_uidReg),
         ],
         decoration: const InputDecoration(
           labelText: 'UID',
@@ -162,14 +168,22 @@ class _BlackListPageState extends State<BlackListPage>
       onExport: () =>
           Utils.jsonEncoder.convert(_blackListController.blackMids.toList()),
       onImport: (json) {
-        final mids = Set<int>.from(json);
-        _blackListController.blackMids.addAll(mids);
-        setState(() {});
+        _blackListController.blackMids.addAll(json.whereType<int>());
+        if (mounted) {
+          setState(() {});
+        }
       },
     );
   }
 
   Widget get _local {
+    final mids = _blackListController.blackMids.toList(growable: false);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final chipExtent = math.max(40.0, textScaler.scale(32.0) + 8.0);
+    final chipTopPadding = math.max(
+      0.0,
+      (chipExtent - textScaler.scale(14.0)) / 2,
+    );
     return ScaffoldLayout(
       fab: ViewSafeArea.fab(
         minRight: kFloatingActionButtonMargin,
@@ -179,11 +193,13 @@ class _BlackListPageState extends State<BlackListPage>
           mainAxisSize: .min,
           children: [
             FloatingActionButton(
+              heroTag: 'blacklist_io',
               tooltip: '导入/导出',
               onPressed: _showImportExportDialog,
               child: const Icon(Icons.swap_vert, size: 26),
             ),
             FloatingActionButton(
+              heroTag: 'blacklist_add',
               tooltip: '添加',
               onPressed: _showAddMidDialog,
               child: const Icon(Icons.add),
@@ -194,6 +210,7 @@ class _BlackListPageState extends State<BlackListPage>
       body: CustomScrollView(
         key: const PageStorageKey(_BlockType.local),
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.all(
             minBottom: 180,
@@ -202,13 +219,13 @@ class _BlackListPageState extends State<BlackListPage>
               sliver: SliverFixedWrap(
                 spacing: 8,
                 runSpacing: 8,
-                mainAxisExtent: 30,
+                mainAxisExtent: chipExtent,
                 delegate: SliverChildBuilderDelegate(
                   addAutomaticKeepAlives: false,
                   addRepaintBoundaries: false,
-                  childCount: _blackListController.blackMids.length,
+                  childCount: mids.length,
                   (context, index) {
-                    final mid = _blackListController.blackMids.elementAt(index);
+                    final mid = mids[index];
                     return SearchText(
                       text: mid.toString(),
                       onTap: (mid) => Get.toNamed('/member?mid=$mid'),
@@ -224,7 +241,7 @@ class _BlackListPageState extends State<BlackListPage>
                       maxLines: 1,
                       fontSize: 14,
                       overflow: .ellipsis,
-                      padding: const .fromLTRB(11, 8, 11, 0),
+                      padding: EdgeInsets.fromLTRB(11, chipTopPadding, 11, 0),
                     );
                   },
                 ),
@@ -249,9 +266,10 @@ class _BlackListPageState extends State<BlackListPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: response.length,
                 itemBuilder: (BuildContext context, int index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _blackListController.onLoadMore();
                   }
                   final item = response[index];
@@ -265,7 +283,7 @@ class _BlackListPageState extends State<BlackListPage>
                       src: item.face,
                     ),
                     title: Text(
-                      item.uname!,
+                      item.uname ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14),
@@ -282,7 +300,7 @@ class _BlackListPageState extends State<BlackListPage>
                         final removed = await _blackListController.onRemove(
                           context,
                           index,
-                          item.uname,
+                          item.uname ?? '',
                           item.mid,
                         );
                         if (mounted && removed) {

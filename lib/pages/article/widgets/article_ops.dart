@@ -5,6 +5,7 @@ import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,6 +25,9 @@ class ArticleOpus extends StatelessWidget {
       return const SliverToBoxAdapter();
     }
 
+    final capOhosDpr =
+        PlatformUtils.isOhos && MediaQuery.devicePixelRatioOf(context) > 2.25;
+
     return SliverListReverse.separated(
       reverse: reverse,
       itemCount: _ops.length,
@@ -36,38 +40,57 @@ class ArticleOpus extends StatelessWidget {
             case Insert(:final card):
               if (card != null) {
                 if (card.url?.isNotEmpty == true) {
+                  Widget image = CachedNetworkImage(
+                    gaplessPlayback: true,
+                    imageUrl: ImageUtils.thumbnailUrl(
+                      card.url,
+                      quality: 60,
+                    ),
+                  );
+                  if (capOhosDpr) {
+                    image = MediaQuery(
+                      data: const MediaQueryData(devicePixelRatio: 2.25),
+                      child: image,
+                    );
+                  }
                   final child = GestureDetector(
                     onTap: () {
                       switch (item.attributes?.clazz) {
                         case 'article-card card':
-                          if (card.id != null) {
-                            ArticlePage.toArticlePage(
-                              id: card.id!.substring(2),
-                              type: .read,
-                            );
+                          final id = card.id;
+                          if (id != null) {
+                            final articleId = id.startsWith('cv')
+                                ? id.substring(2)
+                                : id;
+                            if (articleId.isNotEmpty) {
+                              ArticlePage.toArticlePage(
+                                id: articleId,
+                                type: .read,
+                              );
+                            }
                           }
                         case 'video-card card':
                           if (card.id != null) {
                             PiliScheme.videoPush(null, card.id);
                           }
                         case 'vote-card card':
-                          if (card.id != null) {
-                            showVoteDialog(context, int.parse(card.id!));
+                          if (card.id case final id?) {
+                            final voteId = int.tryParse(id);
+                            if (voteId != null) {
+                              showVoteDialog(context, voteId);
+                            }
                           }
                       }
                     },
                     child: ClipRRect(
                       borderRadius: Style.mdRadius,
-                      child: CachedNetworkImage(
-                        gaplessPlayback: true,
-                        imageUrl: ImageUtils.thumbnailUrl(
-                          card.url,
-                          quality: 60,
-                        ),
-                      ),
+                      child: image,
                     ),
                   );
-                  if (card.width != null && card.height != null) {
+                  if (card.width != null &&
+                      card.width! > 0 &&
+                      card.height != null &&
+                      card.height! > 0) {
                     return AspectRatio(
                       aspectRatio: card.width! / card.height!,
                       child: child,

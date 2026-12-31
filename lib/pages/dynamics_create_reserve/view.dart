@@ -114,6 +114,7 @@ class _CreateReservePageState extends State<CreateReservePage> {
                                 _controller.date.value,
                               ),
                             );
+                            if (!mounted) return;
                             if (newTime != null) {
                               final newEndtime = DateTime(
                                 newDate.year,

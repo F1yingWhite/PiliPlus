@@ -5,10 +5,12 @@ class M3ELoadingIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LoadingIndicator(
-      polygons: _indeterminatePolygons,
-      color: ColorScheme.of(context).secondaryFixedDim,
-      constraints: const BoxConstraints(minWidth: 60.0, minHeight: 60.0),
+    return RepaintBoundary(
+      child: LoadingIndicator(
+        polygons: _indeterminatePolygons,
+        color: ColorScheme.of(context).primary,
+        constraints: const BoxConstraints(minWidth: 60.0, minHeight: 60.0),
+      ),
     );
   }
 }

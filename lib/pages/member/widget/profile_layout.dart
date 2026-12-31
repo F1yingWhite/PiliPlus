@@ -125,7 +125,7 @@ class RenderProfileLayout extends RenderBox
       setOffset(avatar, _kAvatarOffsetV);
 
       final actionsC = BoxConstraints.tightFor(
-        width: maxWidth - _kActionsPaddingS,
+        width: math.max(0.0, maxWidth - _kActionsPaddingS),
       );
       final actionsSize =
           (actions..layout(actionsC, parentUsesSize: true)).size;
@@ -159,7 +159,7 @@ class RenderProfileLayout extends RenderBox
 
       double dx = _kPaddingH;
 
-      final remainWidth = maxWidth - _kPaddingHHS - kAvatarSize;
+      final remainWidth = math.max(0.0, maxWidth - _kPaddingHHS - kAvatarSize);
 
       final userInfoWidth = remainWidth * _kUserInfoRatio;
       final userInfoSize =

@@ -31,16 +31,25 @@ mixin BaseLaterController
       title: const Text('提示'),
       content: const Text('确认删除所选稍后再看吗？'),
       onConfirm: () async {
+        if (isClosed || loadingState.value.dataOrNull == null) return;
         final removeList = allChecked.toSet();
+        if (removeList.isEmpty) return;
         SmartDialog.showLoading(msg: '请求中');
-        final res = await UserHttp.toViewDel(
-          aids: removeList.map((item) => item.aid).join(','),
-        );
+        final LoadingState res;
+        try {
+          res = await UserHttp.toViewDel(
+            aids: removeList.map((item) => item.aid).join(','),
+          );
+        } finally {
+          SmartDialog.dismiss();
+        }
+        if (isClosed) return;
         if (res.isSuccess) {
           updateCount?.call(removeList.length);
           afterDelete(removeList);
+        } else {
+          res.toast();
         }
-        SmartDialog.dismiss();
       },
     );
   }
@@ -64,11 +73,15 @@ mixin BaseLaterController
             onPressed: () async {
               Get.back();
               final res = await UserHttp.toViewDel(aids: aid);
+              if (isClosed) return;
               if (res.isSuccess) {
-                loadingState
-                  ..value.data!.removeAt(index)
-                  ..refresh();
+                if (loadingState.value.dataOrNull case final data?) {
+                  data.removeWhere((e) => e.aid == aid);
+                  loadingState.refresh();
+                }
                 updateCount?.call(1);
+              } else {
+                res.toast();
               }
             },
             child: const Text('确认移除'),
@@ -135,14 +148,16 @@ class LaterController extends MultiSelectController<LaterData, LaterItemModel>
       content: Text(content),
       onConfirm: () async {
         final res = await UserHttp.toViewClear(cleanType);
+        if (isClosed) return;
         if (res.isSuccess) {
           onReload();
           final restTypes = List<LaterViewType>.from(LaterViewType.values)
             ..remove(laterViewType);
           for (final item in restTypes) {
-            try {
-              Get.find<LaterController>(tag: item.type.toString()).onReload();
-            } catch (_) {}
+            final tag = item.type.toString();
+            if (Get.isRegistered<LaterController>(tag: tag)) {
+              Get.find<LaterController>(tag: tag).onReload();
+            }
           }
           SmartDialog.showToast('已清空');
         } else {
@@ -182,8 +197,10 @@ class LaterController extends MultiSelectController<LaterData, LaterItemModel>
   }
 
   @override
-  ValueChanged<int>? get updateCount =>
-      (count) => baseCtr.counts[laterViewType.index] -= count;
+  ValueChanged<int>? get updateCount => (count) {
+    final next = baseCtr.counts[laterViewType.index] - count;
+    baseCtr.counts[laterViewType.index] = next < 0 ? 0 : next;
+  };
 
   @override
   Future<void> onReload() {

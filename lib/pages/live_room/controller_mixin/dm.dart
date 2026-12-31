@@ -21,6 +21,7 @@ mixin _LiveDMMixin
 
   Future<void> prefetchDM() async {
     final res = await LiveHttp.liveRoomDmPrefetch(roomId: roomId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (response != null && response.isNotEmpty) {
         messages.addAll(
@@ -37,7 +38,10 @@ mixin _LiveDMMixin
 
   void refreshMsgIfNeeded() {
     if (shouldRefresh) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => messages.refresh());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed) return;
+        messages.refresh();
+      });
     }
   }
 
@@ -50,6 +54,7 @@ mixin _LiveDMMixin
   }
 
   void _scrollToBottom([_]) {
+    if (isClosed) return;
     if (scrollController.hasClients) {
       scrollController.animateTo(
         scrollController.position.maxScrollExtent,
@@ -70,6 +75,7 @@ mixin _LiveDMMixin
   }
 
   void _jumpToBottom([_]) {
+    if (isClosed) return;
     if (scrollController.hasClients) {
       scrollController.jumpTo(scrollController.position.maxScrollExtent);
     }
@@ -90,6 +96,7 @@ mixin _LiveDMMixin
 
   @override
   void onClose() {
+    EasyThrottle.cancel('liveDm');
     messages.clear();
     savedDanmaku?.clear();
     savedDanmaku = null;

@@ -9,7 +9,11 @@ class VideoCardVSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = ColorScheme.of(context).onInverseSurface;
+    final color = Skeleton.blockColor(ColorScheme.of(context));
+    final barDecoration = BoxDecoration(
+      color: color,
+      borderRadius: const BorderRadius.all(Radius.circular(4)),
+    );
     final child = Column(
       crossAxisAlignment: .start,
       children: [
@@ -18,7 +22,9 @@ class VideoCardVSkeleton extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
-              borderRadius: const .vertical(top: Style.imgRadius),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(12),
+              ),
             ),
           ),
         ),
@@ -29,11 +35,11 @@ class VideoCardVSkeleton extends StatelessWidget {
               crossAxisAlignment: .start,
               mainAxisAlignment: .spaceBetween,
               children: [
-                Container(width: 200, height: 13, color: color),
+                Container(width: 200, height: 13, decoration: barDecoration),
                 Container(
                   height: 13,
                   width: 140,
-                  color: color,
+                  decoration: barDecoration,
                   margin: const .only(top: 5),
                 ),
                 const Spacer(),
@@ -42,12 +48,12 @@ class VideoCardVSkeleton extends StatelessWidget {
                   children: [
                     Container(
                       height: 11,
-                      color: color,
+                      decoration: barDecoration,
                       width: 40,
                     ),
                     Container(
                       height: 11,
-                      color: color,
+                      decoration: barDecoration,
                       width: 40,
                     ),
                   ],
@@ -55,7 +61,7 @@ class VideoCardVSkeleton extends StatelessWidget {
                 Container(
                   height: 11,
                   width: 75,
-                  color: color,
+                  decoration: barDecoration,
                   margin: const .only(top: 5),
                 ),
               ],

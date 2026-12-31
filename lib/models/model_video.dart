@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 abstract class BaseSimpleVideoItemModel {
   late String title;
   String? bvid;
@@ -28,15 +30,15 @@ abstract class BaseStat {
 
 class Stat extends BaseStat {
   Stat.fromJson(Map<String, dynamic> json) {
-    view = json["view"];
-    like = json["like"];
-    danmu = json['danmaku'];
+    view = safeToInt(json["view"]);
+    like = safeToInt(json["like"]);
+    danmu = safeToInt(json['danmaku']);
   }
 }
 
 class PlayStat extends BaseStat {
   PlayStat.fromJson(Map<String, dynamic> json) {
-    view = json['play'];
-    danmu = json['danmaku'];
+    view = safeToInt(json['play']);
+    danmu = safeToInt(json['danmaku']);
   }
 }

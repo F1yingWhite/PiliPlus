@@ -78,7 +78,9 @@ class DynBlockedLayout
     BuildContext context,
     _RenderDynBlockedLayout renderObject,
   ) {
-    renderObject.backgroundColor = backgroundColor;
+    renderObject
+      ..blockedType = blockedType
+      ..backgroundColor = backgroundColor;
   }
 
   @override
@@ -94,11 +96,17 @@ class _RenderDynBlockedLayout extends RenderBox
   RenderBox? get button => childForSlot(.button);
 
   _RenderDynBlockedLayout({
-    required this.blockedType,
+    required this._blockedType,
     required this._backgroundColor,
   });
 
-  final int? blockedType;
+  int? _blockedType;
+  int? get blockedType => _blockedType;
+  set blockedType(int? value) {
+    if (_blockedType == value) return;
+    _blockedType = value;
+    markNeedsLayout();
+  }
 
   Color _backgroundColor;
   set backgroundColor(Color value) {
@@ -143,7 +151,9 @@ class _RenderDynBlockedLayout extends RenderBox
 
         final subtitle = this.subtitle;
         Size subtitleSize = .zero;
-        late final subtitleC = BoxConstraints(maxWidth: maxWidth - _kPaddingS);
+        late final subtitleC = BoxConstraints(
+          maxWidth: math.max(0.0, maxWidth - _kPaddingS),
+        );
         if (subtitle != null) {
           subtitleSize =
               (subtitle..layout(subtitleC, parentUsesSize: true)).size;
@@ -209,7 +219,9 @@ class _RenderDynBlockedLayout extends RenderBox
 
         final title = this.title;
         Size titleSize = .zero;
-        final titlesC = BoxConstraints.tightFor(width: titleWidth);
+        final titlesC = BoxConstraints.tightFor(
+          width: math.max(0.0, titleWidth),
+        );
         if (title != null) {
           titleSize = (title..layout(titlesC, parentUsesSize: true)).size;
         }
@@ -226,7 +238,7 @@ class _RenderDynBlockedLayout extends RenderBox
         final height =
             math.max(
               math.max(iconSize.height, titlesHeight),
-              buttonSize.aspectRatio,
+              buttonSize.height,
             ) +
             _kPaddingS;
 

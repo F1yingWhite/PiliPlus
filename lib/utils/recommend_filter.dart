@@ -7,10 +7,16 @@ abstract final class RecommendFilter {
   static int minLikeRatioForRecommend = Pref.minLikeRatioForRecommend;
   static bool exemptFilterForFollowed = Pref.exemptFilterForFollowed;
   static bool applyFilterToRelatedVideos = Pref.applyFilterToRelatedVideos;
-  static RegExp rcmdRegExp = RegExp(
-    Pref.banWordForRecommend,
-    caseSensitive: false,
-  );
+  static RegExp _safeRegExp(String pattern) {
+    if (pattern.isEmpty) return RegExp('');
+    try {
+      return RegExp(pattern, caseSensitive: false);
+    } on FormatException {
+      return RegExp('');
+    }
+  }
+
+  static RegExp rcmdRegExp = _safeRegExp(Pref.banWordForRecommend);
   static bool enableFilter = rcmdRegExp.pattern.isNotEmpty;
 
   // (web/app)rcmd

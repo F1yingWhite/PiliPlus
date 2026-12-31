@@ -140,11 +140,17 @@ class RenderCroppedImage extends RenderBox {
     markNeedsPaint();
   }
 
+  static final Paint _posBgPaint = Paint()..color = _kPosBackground;
+
+  TextPainter? _textPainter;
+
   String? _position;
   String? get position => _position;
   set position(String? value) {
     if (_position == value) return;
     _position = value;
+    _textPainter?.dispose();
+    _textPainter = null;
     markNeedsPaint();
   }
 
@@ -159,10 +165,10 @@ class RenderCroppedImage extends RenderBox {
       ..drawImageRect(image, srcRect, dstRect, _imgPaint)
       ..drawRRect(rrect, _borderPaint);
 
-    if (position != null) {
-      final textPainter = TextPainter(
+    if (_position != null) {
+      final textPainter = _textPainter ??= TextPainter(
         text: TextSpan(
-          text: position,
+          text: _position,
           style: const TextStyle(fontSize: 12.5, color: _kPosForeground),
         ),
         textDirection: .ltr,
@@ -180,12 +186,17 @@ class RenderCroppedImage extends RenderBox {
           ),
           _kPosRadius,
         ),
-        Paint()..color = _kPosBackground,
+        _posBgPaint,
       );
-      textPainter
-        ..paint(canvas, Offset(dx, dy))
-        ..dispose();
+      textPainter.paint(canvas, Offset(dx, dy));
     }
+  }
+
+  @override
+  void dispose() {
+    _textPainter?.dispose();
+    _textPainter = null;
+    super.dispose();
   }
 
   @override

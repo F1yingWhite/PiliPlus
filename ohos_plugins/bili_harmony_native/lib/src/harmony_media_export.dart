@@ -110,11 +110,11 @@ class HarmonyMediaExport {
     String suffix = '.bin',
   }) async {
     if (bytes.isEmpty) return false;
-    final ok = await _invokeWithFallback<bool>('saveBytesWithPicker', <String, Object?>{
+    final res = await _invokeWithFallback<Object?>('saveBytesWithPicker', <String, Object?>{
       'bytes': bytes,
       'fileName': fileName,
       'suffix': suffix,
     });
-    return ok == true;
+    return res == true || (res is String && res.isNotEmpty);
   }
 }

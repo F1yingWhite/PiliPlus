@@ -28,6 +28,7 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
   final _passwordCtr = TextEditingController(text: Pref.webdavPassword);
   final _directoryCtr = TextEditingController(text: Pref.webdavDirectory);
   bool _obscureText = true;
+  bool _isSaving = false;
 
   @override
   void dispose() {
@@ -77,6 +78,7 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                       labelText: '密码',
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
+                        tooltip: _obscureText ? '显示密码' : '隐藏密码',
                         onPressed: () =>
                             setState(() => _obscureText = !_obscureText),
                         icon: _obscureText
@@ -134,27 +136,35 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
         minBottom: kFloatingActionButtonMargin,
         child: ViewInsetsSafeArea(
           child: FloatingActionButton(
+            tooltip: '保存配置',
             child: const Icon(Icons.save),
             onPressed: () async {
-              await GStorage.setting.putAll({
-                SettingBoxKey.webdavUri: _uriCtr.text,
-                SettingBoxKey.webdavUsername: _usernameCtr.text,
-                SettingBoxKey.webdavPassword: _passwordCtr.text,
-                SettingBoxKey.webdavDirectory: _directoryCtr.text,
-              });
-              if (_uriCtr.text.isEmpty) {
-                return;
-              }
+              if (_isSaving) return;
+              _isSaving = true;
               try {
+                final uri = _uriCtr.text;
+                await GStorage.setting.putAll({
+                  SettingBoxKey.webdavUri: uri,
+                  SettingBoxKey.webdavUsername: _usernameCtr.text,
+                  SettingBoxKey.webdavPassword: _passwordCtr.text,
+                  SettingBoxKey.webdavDirectory: _directoryCtr.text,
+                });
+                if (!mounted || uri.isEmpty) {
+                  return;
+                }
                 final res = await WebDav().init();
+                if (!mounted) return;
                 if (res.first) {
                   SmartDialog.showToast('配置成功');
                 } else {
                   SmartDialog.showToast('配置失败: ${res.second}');
                 }
               } catch (e) {
-                SmartDialog.showToast('配置失败: ${e.toString()}');
-                return;
+                if (mounted) {
+                  SmartDialog.showToast('配置失败: ${e.toString()}');
+                }
+              } finally {
+                _isSaving = false;
               }
             },
           ),

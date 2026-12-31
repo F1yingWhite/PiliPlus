@@ -11,9 +11,12 @@ class MemberGuardData {
 
   factory MemberGuardData.fromJson(Map<String, dynamic> json) =>
       MemberGuardData(
-        guardTopList: (json['guard_top_list'] as List<dynamic>)
-            .map((e) => GuardItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        guardTopList: json['guard_top_list'] is List
+            ? (json['guard_top_list'] as List<dynamic>)
+                  .whereType<Map<String, dynamic>>()
+                  .map(GuardItem.fromJson)
+                  .toList()
+            : const [],
         hasMore: json['has_more'] as int?,
       );
 }

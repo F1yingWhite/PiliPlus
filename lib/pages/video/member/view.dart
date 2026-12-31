@@ -75,15 +75,19 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       _controller
         ..mid = widget.mid
         ..currAid = widget.videoDetailController.aid.toString()
+        ..userStat.clear()
+        ..userState.value = LoadingState<MemberInfoModel>.loading()
         ..getUserInfo()
         ..onReload();
     } else {
       if (_controller.loadingState.value case Success(:final response?)) {
         final index = response.indexWhere((e) => e.bvid == _bvid);
         if (index > 0) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _controller.scrollController.jumpTo(112.0 * index),
-          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _controller.scrollController.hasClients) {
+              _controller.scrollController.jumpTo(112.0 * index);
+            }
+          });
         }
       }
     }
@@ -107,14 +111,20 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   Future<void> _loadPrevAndKeepPos() async {
     assert(_controller.hasPrev);
     _isRefreshing.value = true;
-    final lastCount = _controller.loadingState.value.dataOrNull?.length;
-    await _controller.onRefresh();
-    if (mounted) {
-      _isRefreshing.value = false;
-      final newCount = _controller.loadingState.value.dataOrNull?.length;
-      if (lastCount != null && newCount != null && newCount > lastCount) {
-        _controller.scrollController.jumpTo((newCount - lastCount) * 112);
+    try {
+      final lastCount = _controller.loadingState.value.dataOrNull?.length;
+      await _controller.onRefresh();
+      if (mounted) {
+        final newCount = _controller.loadingState.value.dataOrNull?.length;
+        if (lastCount != null &&
+            newCount != null &&
+            newCount > lastCount &&
+            _controller.scrollController.hasClients) {
+          _controller.scrollController.jumpTo((newCount - lastCount) * 112);
+        }
       }
+    } finally {
+      _isRefreshing.value = false;
     }
   }
 
@@ -142,6 +152,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                   child: CustomScrollView(
                     physics: platformAlwaysClampingPhysics,
                     controller: _controller.scrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: [
                       ViewSliverSafeArea.bottom(
                         sliver: Obx(
@@ -238,8 +249,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                 slivers: [
                   _buildHeader(),
                   SliverFixedExtentList.builder(
+                    addAutomaticKeepAlives: false,
                     itemBuilder: (context, index) {
-                      if (index == response.length - 1 && _controller.hasNext) {
+                      if (index >= response.length - 4 && _controller.hasNext) {
                         _controller.onLoadMore();
                       }
                       final videoItem = response[index];
@@ -280,7 +292,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       child: Row(
         spacing: 10,
         children: [
-          _buildAvatar(memberInfoModel.face!),
+          _buildAvatar(memberInfoModel.face),
           Expanded(child: _buildInfo(memberInfoModel)),
         ],
       ),
@@ -293,53 +305,63 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
     children: [
       Row(
         children: [
-          GestureDetector(
-            onTap: () => Utils.copyText(memberInfoModel.name ?? ''),
-            child: Text(
-              memberInfoModel.name ?? '',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: theme.bold,
-                color:
-                    (memberInfoModel.vip?.status ?? -1) > 0 &&
-                        memberInfoModel.vip?.type == 2
-                    ? colorScheme.vipColor
-                    : null,
+          Flexible(
+            child: GestureDetector(
+              onTap: () => Utils.copyText(memberInfoModel.name ?? ''),
+              child: Text(
+                memberInfoModel.name ?? '',
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: theme.bold,
+                  color:
+                      (memberInfoModel.vip?.status ?? -1) > 0 &&
+                          memberInfoModel.vip?.type == 2
+                      ? colorScheme.vipColor
+                      : null,
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          BiliUtils.levelPicture(
-            memberInfoModel.level!,
-            isSeniorMember: memberInfoModel.isSeniorMember == 1,
-            height: 11,
-          ),
+          if (memberInfoModel.level case final level?) ...[
+            const SizedBox(width: 8),
+            BiliUtils.levelPicture(
+              level,
+              isSeniorMember: memberInfoModel.isSeniorMember == 1,
+              height: 11,
+            ),
+          ],
         ],
       ),
       const SizedBox(height: 4),
       Obx(
-        () => Row(
-          children: UserInfoType.values
-              .map(
-                (e) => _buildChildInfo(
-                  type: e,
-                  userStat: _controller.userStat,
-                  memberInfoModel: memberInfoModel,
-                ),
-              )
-              .expand((child) sync* {
-                yield SizedBox(
-                  height: 10,
-                  width: 20,
-                  child: VerticalDivider(
-                    width: 1,
-                    color: colorScheme.outline,
+        () => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            children: UserInfoType.values
+                .map(
+                  (e) => _buildChildInfo(
+                    type: e,
+                    userStat: _controller.userStat,
+                    memberInfoModel: memberInfoModel,
                   ),
-                );
-                yield child;
-              })
-              .skip(1)
-              .toList(),
+                )
+                .expand((child) sync* {
+                  yield SizedBox(
+                    height: 10,
+                    width: 20,
+                    child: VerticalDivider(
+                      width: 1,
+                      color: colorScheme.outline,
+                    ),
+                  );
+                  yield child;
+                })
+                .skip(1)
+                .toList(),
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -350,7 +372,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
             child: FilledButton.tonal(
               style: FilledButton.styleFrom(
                 backgroundColor: memberInfoModel.isFollowed == true
-                    ? colorScheme.onInverseSurface
+                    ? (colorScheme.surface == Colors.black
+                          ? colorScheme.surfaceContainerHigh
+                          : colorScheme.onInverseSurface)
                     : null,
                 foregroundColor: memberInfoModel.isFollowed == true
                     ? colorScheme.outline
@@ -372,9 +396,13 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                     mid: widget.mid,
                     isFollow: memberInfoModel.isFollowed ?? false,
                     afterMod: (attribute) {
-                      _controller
-                        ..userState.value.data.isFollowed = attribute != 0
-                        ..userState.refresh();
+                      if (!mounted || _controller.isClosed) return;
+                      if (_controller.userState.value case Success(
+                        :final response,
+                      )) {
+                        response.isFollowed = attribute != 0;
+                        _controller.userState.refresh();
+                      }
                     },
                   );
                 }
@@ -449,10 +477,12 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
     );
   }
 
-  Widget _buildAvatar(String face) => GestureDetector(
-    onTap: () => PageUtils.imageView(
-      imgList: [SourceModel(url: face)],
-    ),
+  Widget _buildAvatar(String? face) => GestureDetector(
+    onTap: face != null && face.isNotEmpty
+        ? () => PageUtils.imageView(
+            imgList: [SourceModel(url: face)],
+          )
+        : null,
     child: NetworkImgLayer(
       src: face,
       type: ImageType.avatar,

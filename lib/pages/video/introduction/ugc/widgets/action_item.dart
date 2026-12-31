@@ -33,6 +33,9 @@ class ActionItem extends StatelessWidget {
   final void Function([bool])? onCancelTriple;
   final bool _isThumbsUp;
 
+  static final _iconScaleTween = Tween<double>(begin: 0.78, end: 1.0);
+  static final _textScaleTween = Tween<double>(begin: 0.85, end: 1.0);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -40,11 +43,24 @@ class ActionItem extends StatelessWidget {
     late final primary = !expand && colorScheme.isLight
         ? colorScheme.inversePrimary
         : colorScheme.primary;
-    Widget child = Icon(
-      selectStatus ? selectIcon!.icon! : icon.icon,
-      size: 18,
-      color: selectStatus ? primary : icon.color ?? colorScheme.outline,
-      semanticLabel: semanticsLabel,
+    Widget child = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: _iconScaleTween.animate(animation),
+          child: child,
+        ),
+      ),
+      child: Icon(
+        selectStatus ? selectIcon!.icon! : icon.icon,
+        key: ValueKey(selectStatus),
+        size: 18,
+        color: selectStatus ? primary : icon.color ?? colorScheme.outline,
+        semanticLabel: semanticsLabel,
+      ),
     );
 
     if (animation != null) {
@@ -73,6 +89,7 @@ class ActionItem extends StatelessWidget {
         onTapCancel: _isThumbsUp ? onCancelTriple : null,
         child: expand
             ? Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [child, _buildText(theme)],
               )
@@ -87,6 +104,9 @@ class ActionItem extends StatelessWidget {
     final child = Text(
       hasText ? text! : '-',
       key: hasText ? ValueKey(text!) : null,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: selectStatus
             ? theme.colorScheme.primary
@@ -96,9 +116,16 @@ class ActionItem extends StatelessWidget {
     );
     if (hasText) {
       return AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        transitionBuilder: (child, animation) =>
-            ScaleTransition(scale: animation, child: child),
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: _textScaleTween.animate(animation),
+            child: child,
+          ),
+        ),
         child: child,
       );
     }

@@ -10,6 +10,7 @@ import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/pages/search_result/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
@@ -44,6 +45,18 @@ class SearchPanelController<R extends SearchNumData<T>, T>
 
   SearchResultController? searchResultController;
 
+  CancelToken? _cancelToken;
+  int _requestGen = 0;
+  int _sortGen = 0;
+  bool _isSortLoading = false;
+
+  void _cancelActiveRequest() {
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    _requestGen++;
+    isLoading = false;
+  }
+
   void onSortSearch({
     bool getBack = true,
     String? label,
@@ -53,14 +66,23 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     if (label != null) {
       SmartDialog.showToast("「$label」的筛选结果");
     }
+    _cancelActiveRequest();
+    final sortGen = ++_sortGen;
+    _isSortLoading = true;
     SmartDialog.showLoading(msg: 'loading');
-    onReload().whenComplete(SmartDialog.dismiss);
+    onReload().whenComplete(() {
+      if (sortGen == _sortGen && _isSortLoading) {
+        _isSortLoading = false;
+        SmartDialog.dismiss(status: SmartStatus.loading);
+      }
+    });
   }
 
   StreamSubscription? _listener;
 
   void cancelListener() {
     _listener?.cancel();
+    _listener = null;
   }
 
   @override
@@ -85,8 +107,10 @@ class SearchPanelController<R extends SearchNumData<T>, T>
   @override
   bool customHandleResponse(bool isRefresh, Success<R> response) {
     if (isRefresh) {
-      searchResultController?.count[searchType.index] =
-          response.response.numResults ?? 0;
+      final counts = searchResultController?.count;
+      if (counts != null && searchType.index < counts.length) {
+        counts[searchType.index] = response.response.numResults ?? 0;
+      }
     }
     return false;
   }
@@ -98,6 +122,58 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     if (_timer != null) {
       _timer!.cancel();
       _timer = null;
+    }
+  }
+
+  @override
+  Future<void> queryData([bool isRefresh = true]) async {
+    if (isLoading || (!isRefresh && isEnd)) return;
+    final gen = _requestGen;
+    final token = CancelToken();
+    _cancelToken = token;
+    isLoading = true;
+    try {
+      final LoadingState<R> res = await customGetData();
+      if (isClosed || gen != _requestGen) {
+        return;
+      }
+      if (res case Success(:final response)) {
+        if (!customHandleResponse(isRefresh, res)) {
+          final dataList = getDataList(response);
+          if (dataList == null || dataList.isEmpty) {
+            if (endIfNullOrEmpty) isEnd = true;
+            if (isRefresh) {
+              loadingState.value = Success(dataList);
+            } else if (hasFooter) {
+              loadingState.refresh();
+            }
+            return;
+          }
+          handleListResponse(dataList);
+          if (isRefresh) {
+            checkIsEnd(dataList.length);
+            loadingState.value = Success(dataList);
+          } else if (loadingState.value case Success(:final response)) {
+            if (response != null) {
+              response.addAll(dataList);
+              checkIsEnd(response.length);
+              loadingState.refresh();
+            }
+          }
+        }
+        page++;
+      } else {
+        if (isRefresh && !handleError(res is Error ? res.errMsg : null)) {
+          loadingState.value = res as Error;
+        }
+      }
+    } finally {
+      if (gen == _requestGen) {
+        if (identical(_cancelToken, token)) {
+          _cancelToken = null;
+        }
+        isLoading = false;
+      }
     }
   }
 
@@ -116,9 +192,12 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     pubEnd: pubEnd,
     gaiaVtoken: gaiaVtoken,
     onSuccess: _onSuccess,
+    cancelToken: _cancelToken,
   );
 
   void _onSuccess(String gaiaVtoken) {
+    if (isClosed) return;
+    _stopTimer();
     this.gaiaVtoken = gaiaVtoken;
     SmartDialog.showLoading(onDismiss: _stopTimer);
     _timer = Timer(const Duration(milliseconds: 500), _onRequery);
@@ -131,14 +210,29 @@ class SearchPanelController<R extends SearchNumData<T>, T>
   }
 
   @override
+  Future<void> onRefresh() {
+    _cancelActiveRequest();
+    return super.onRefresh();
+  }
+
+  @override
   Future<void> onReload() {
     scrollController.jumpToTop();
+    _cancelActiveRequest();
     return super.onReload();
   }
 
   @override
   void onClose() {
+    cancelListener();
+    final hasTimer = _timer != null;
     _stopTimer();
+    if (hasTimer || _isSortLoading) {
+      _isSortLoading = false;
+      _sortGen++;
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    }
+    _cancelActiveRequest();
     super.onClose();
   }
 }

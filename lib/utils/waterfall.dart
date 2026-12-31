@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/dynamic_card.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -80,6 +82,7 @@ class SliverSimpleGridDelegateWithMaxCrossAxisExtent_
 
   int? crossAxisCount;
   double? crossAxisExtent;
+  double? crossAxisSpacing;
 
   @override
   int getCrossAxisCount(
@@ -87,12 +90,18 @@ class SliverSimpleGridDelegateWithMaxCrossAxisExtent_
     double crossAxisSpacing,
   ) {
     final crossAxisExtent = constraints.crossAxisExtent;
-    if (crossAxisCount != null && this.crossAxisExtent == crossAxisExtent) {
+    if (crossAxisCount != null &&
+        this.crossAxisExtent == crossAxisExtent &&
+        this.crossAxisSpacing == crossAxisSpacing) {
       return crossAxisCount!;
     }
     this.crossAxisExtent = crossAxisExtent;
-    crossAxisCount = (crossAxisExtent / (maxCrossAxisExtent + crossAxisSpacing))
-        .ceil();
+    this.crossAxisSpacing = crossAxisSpacing;
+    final denominator = maxCrossAxisExtent + crossAxisSpacing;
+    final count = denominator > 0 && crossAxisExtent.isFinite
+        ? (crossAxisExtent / denominator).ceil()
+        : 1;
+    crossAxisCount = math.max(1, count);
     return crossAxisCount!;
   }
 
@@ -103,6 +112,8 @@ class SliverSimpleGridDelegateWithMaxCrossAxisExtent_
     final flag = oldDelegate.maxCrossAxisExtent != maxCrossAxisExtent;
     if (flag) {
       crossAxisCount = null;
+      crossAxisExtent = null;
+      crossAxisSpacing = null;
     }
     return flag;
   }

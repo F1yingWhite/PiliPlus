@@ -43,19 +43,26 @@ class WhisperLinkSettingController extends GetxController {
       LoadingState<List<UidSetting>?>.loading().obs;
 
   Future<void> getUserInfo() async {
-    userState.value = await MsgHttp.imUserInfos(uids: talkerUid.toString());
+    final res = await MsgHttp.imUserInfos(uids: talkerUid.toString());
+    if (isClosed) return;
+    userState.value = res;
   }
 
   Future<void> getSessionSs() async {
-    sessionSs.value = await MsgHttp.getSessionSs(talkerUid: talkerUid);
+    final res = await MsgHttp.getSessionSs(talkerUid: talkerUid);
+    if (isClosed) return;
+    sessionSs.value = res;
   }
 
   Future<void> getMsgDnd() async {
-    msgDnd.value = await MsgHttp.getMsgDnd(uidsStr: talkerUid);
+    final res = await MsgHttp.getMsgDnd(uidsStr: talkerUid);
+    if (isClosed) return;
+    msgDnd.value = res;
   }
 
   Future<void> getIsPinned() async {
     final res = await ImGrpc.sessionUpdate(sessionId: sessionId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       isPinned.value = response.session.isPinned;
     }
@@ -63,8 +70,10 @@ class WhisperLinkSettingController extends GetxController {
 
   void setPush(bool isPush) {
     if (isPush) {
+      final ctx = Get.context;
+      if (isClosed || ctx == null || !ctx.mounted) return;
       showConfirmDialog(
-        context: Get.context!,
+        context: ctx,
         title: const Text('确认关闭内容推送吗？'),
         content: const Text('若关闭此开关，你将不再收到该账号的图文消息与稿件推送，但通知类消息不受影响'),
         onConfirm: () => _setPush(isPush),
@@ -80,10 +89,12 @@ class WhisperLinkSettingController extends GetxController {
       setting: setting,
       talkerUid: talkerUid,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      sessionSs
-        ..value.data.pushSetting = setting
-        ..refresh();
+      if (sessionSs.value case Success(:final response)) {
+        response.pushSetting = setting;
+        sessionSs.refresh();
+      }
     } else {
       res.toast();
     }
@@ -93,6 +104,7 @@ class WhisperLinkSettingController extends GetxController {
     final res = isPinned.value
         ? await ImGrpc.unpinSession(sessionId: sessionId)
         : await ImGrpc.pinSession(sessionId: sessionId);
+    if (isClosed) return;
     if (res.isSuccess) {
       isPinned.toggle();
     } else {
@@ -107,10 +119,13 @@ class WhisperLinkSettingController extends GetxController {
       setting: setting,
       dndUid: talkerUid,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      msgDnd
-        ..value.data!.first.setting = setting
-        ..refresh();
+      final list = msgDnd.value.dataOrNull;
+      if (list != null && list.isNotEmpty) {
+        list.first.setting = setting;
+        msgDnd.refresh();
+      }
     } else {
       res.toast();
     }
@@ -123,16 +138,20 @@ class WhisperLinkSettingController extends GetxController {
         act: 6,
         reSrc: 11,
       );
+      if (isClosed) return;
       if (res.isSuccess) {
-        sessionSs
-          ..value.data.followStatus = null
-          ..refresh();
+        if (sessionSs.value case Success(:final response)) {
+          response.followStatus = null;
+          sessionSs.refresh();
+        }
       } else {
         res.toast();
       }
     } else {
+      final ctx = Get.context;
+      if (isClosed || ctx == null || !ctx.mounted) return;
       showConfirmDialog(
-        context: Get.context!,
+        context: ctx,
         title: const Text('确认拉黑该用户'),
         content: const Text('加入黑名单后，将自动解除关注关系和对该用户的合集订阅关系，禁止该用户与我互动或查看我的空间'),
         onConfirm: () async {
@@ -141,10 +160,12 @@ class WhisperLinkSettingController extends GetxController {
             act: 5,
             reSrc: 11,
           );
+          if (isClosed) return;
           if (res.isSuccess) {
-            sessionSs
-              ..value.data.followStatus = 128
-              ..refresh();
+            if (sessionSs.value case Success(:final response)) {
+              response.followStatus = 128;
+              sessionSs.refresh();
+            }
           } else {
             res.toast();
           }
@@ -153,9 +174,13 @@ class WhisperLinkSettingController extends GetxController {
     }
   }
 
-  void report() => showMemberReportDialog(
-    Get.context!,
-    name: userState.value.dataOrNull?.firstOrNull?.name,
-    mid: talkerUid,
-  );
+  void report() {
+    final ctx = Get.context;
+    if (isClosed || ctx == null || !ctx.mounted) return;
+    showMemberReportDialog(
+      ctx,
+      name: userState.value.dataOrNull?.firstOrNull?.name,
+      mid: talkerUid,
+    );
+  }
 }

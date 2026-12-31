@@ -2,7 +2,7 @@ import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
-import 'package:PiliPlus/utils/parse_string.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   int? get id => aid;
@@ -12,18 +12,24 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   ThreePoint? threePoint;
 
   RcmdVideoItemAppModel.fromJson(Map<String, dynamic> json) {
-    aid = json['player_args']?['aid'] ?? parseIntOrNull(json['param']);
-    bvid = json['bvid'] ?? IdUtils.av2bv(aid!);
-    cid = json['player_args']?['cid'];
+    final playerArgs = json['player_args'] is Map
+        ? json['player_args'] as Map
+        : null;
+    param = safeToInt(json['param']);
+    aid = safeToInt(playerArgs?['aid']) ?? param;
+    bvid = json['bvid'] ?? (aid != null ? IdUtils.av2bv(aid!) : null);
+    cid = safeToInt(playerArgs?['cid']);
     cover = json['cover'];
     stat = RcmdStat.fromJson(json);
     // 改用player_args中的duration作为原始数据（秒数）
-    duration = json['player_args']?['duration'] ?? 0;
+    duration = safeToInt(playerArgs?['duration']) ?? 0;
     //duration = json['cover_right_text'];
-    title = json['title'];
+    title = json['title']?.toString() ?? '';
     goto = json['card_goto'];
     owner = RcmdOwner.fromJson(json, goto);
-    rcmdReason = json['rcmd_reason'];
+    rcmdReason = json['rcmd_reason'] is String
+        ? json['rcmd_reason'] as String
+        : null;
     if (rcmdReason == '竖屏') rcmdReason = null;
     //     json['bottom_rcmd_reason'] ??
     //     json['top_rcmd_reason'];
@@ -37,7 +43,6 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     // 如果是，就无需再显示推荐原因，交由view统一处理即可
     if (isFollowed) rcmdReason = null;
 
-    param = int.parse(json['param']);
     uri = json['uri'];
     talkBack = json['talk_back'];
 
@@ -46,8 +51,8 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     }
 
     cardType = json['card_type'];
-    threePoint = json['three_point_v2'] != null
-        ? ThreePoint.fromJson(json['three_point_v2'])
+    threePoint = json['three_point_v2'] is List
+        ? ThreePoint.fromJson(json['three_point_v2'] as List)
         : null;
     desc = json['desc'];
   }
@@ -55,17 +60,21 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
 
 class RcmdStat extends BaseStat {
   RcmdStat.fromJson(Map<String, dynamic> json) {
-    view = NumUtils.parseNum(json["cover_left_text_1"] ?? '');
-    danmu = NumUtils.parseNum(json["cover_left_text_2"] ?? '');
+    view = NumUtils.parseNum(json["cover_left_text_1"]?.toString() ?? '');
+    danmu = NumUtils.parseNum(json["cover_left_text_2"]?.toString() ?? '');
   }
 }
 
 class RcmdOwner extends BaseOwner {
   RcmdOwner.fromJson(Map<String, dynamic> json, String? goto) {
+    final args = json['args'] is Map ? json['args'] as Map : null;
+    final descButton = json['desc_button'] is Map
+        ? json['desc_button'] as Map
+        : null;
     name = goto == 'av'
-        ? (json['args']?['up_name'] ?? '')
-        : (json['desc_button']?['text'] ?? '');
-    mid = json['args']?['up_id'] ?? 0;
+        ? (args?['up_name']?.toString() ?? '')
+        : (descButton?['text']?.toString() ?? '');
+    mid = safeToInt(args?['up_id']) ?? 0;
   }
 }
 
@@ -76,19 +85,26 @@ class ThreePoint {
 
   ThreePoint.fromJson(List json) {
     for (final elem in json) {
+      if (elem is! Map) continue;
       switch (elem['type']) {
         // case 'watch_later':
         //   watchLater = 1;
         //   break;
         case 'feedback':
-          feedbacks = (elem['reasons'] as List?)
-              ?.map((i) => Reason.fromJson(i))
-              .toList();
+          feedbacks = elem['reasons'] is List
+              ? (elem['reasons'] as List)
+                    .whereType<Map<String, dynamic>>()
+                    .map(Reason.fromJson)
+                    .toList()
+              : null;
           break;
         case 'dislike':
-          dislikeReasons = (elem['reasons'] as List?)
-              ?.map((i) => Reason.fromJson(i))
-              .toList();
+          dislikeReasons = elem['reasons'] is List
+              ? (elem['reasons'] as List)
+                    .whereType<Map<String, dynamic>>()
+                    .map(Reason.fromJson)
+                    .toList()
+              : null;
           break;
       }
     }
@@ -101,7 +117,7 @@ class Reason {
   String? toast;
 
   Reason.fromJson(Map<String, dynamic> json) {
-    id = json['id'];
+    id = safeToInt(json['id']);
     name = json['name'];
     toast = json['toast'];
   }

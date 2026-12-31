@@ -34,6 +34,7 @@ VideoLayoutType defineVideoLayoutType(
 
   final maxWidth = constraints.maxWidth;
   final maxHeight = constraints.maxHeight;
+  if (maxWidth <= 0 || maxHeight <= 0) return .V;
 
   final ratio = maxWidth / maxHeight;
   if (ratio >= kScreenRatio) {

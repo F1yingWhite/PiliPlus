@@ -5,9 +5,8 @@ mixin _LiveBlockMixin on _LiveMedalMixin {
   late final Set<int> _shieldUids = {};
 
   Future<void> _fetchBlockRules() async {
-    medalController = Get.putOrFind(FansMedalController.new);
-
     final res = await LiveHttp.getLiveInfoByUser(roomId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       final medal = response.medal;
       if (medal != null) {

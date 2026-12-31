@@ -30,6 +30,7 @@ class CreateReserveController extends GetxController {
 
   Future<void> queryData() async {
     final res = await DynamicsHttp.reserveInfo(sid: sid);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       key = Utils.generateRandomString(6);
       title.value = response.title!;
@@ -56,6 +57,7 @@ class CreateReserveController extends GetxController {
             title: title.value,
             livePlanStartTime: livePlanStartTime,
           );
+    if (isClosed) return;
     if (res case Success(:final response)) {
       Get.back(
         result: ReserveInfoData(

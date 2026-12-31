@@ -56,6 +56,7 @@ class RenderLevel extends RenderBox {
     if (_flash == value) return;
     _flash = value;
     markNeedsLayout();
+    markNeedsSemanticsUpdate();
   }
 
   @override
@@ -73,17 +74,40 @@ class RenderLevel extends RenderBox {
     size = computeDryLayout(constraints);
   }
 
+  static final List<Picture?> _pictureCache = List<Picture?>.filled(14, null);
+  static final Paint _fallbackPaint = Paint();
+
+  static Picture _getPicture(int level, bool flash) {
+    final index = level * 2 + (flash ? 1 : 0);
+    return _pictureCache[index] ??= _recordPicture(level, flash);
+  }
+
+  static Picture _recordPicture(int level, bool flash) {
+    final recorder = PictureRecorder();
+    final paint = Paint()..color = lookupBackgroundColor(level);
+    LevelCanvas(Canvas(recorder))
+      ..drawLevelBack(paint, bolt: flash)
+      ..drawLevelLv()
+      ..drawLEDigit(level, paint..color = Colors.white);
+    return recorder.endRecording();
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    final paint = Paint()..color = lookupBackgroundColor(_level);
-    LevelCanvas(context.canvas)
+    final canvas = context.canvas
       ..save()
       ..translate(offset.dx, offset.dy)
-      ..scale(size.height / LevelCanvas._totalB)
-      ..drawLevelBack(paint, bolt: _flash)
-      ..drawLevelLv()
-      ..drawLEDigit(_level, paint..color = Colors.white)
-      ..restore();
+      ..scale(size.height / LevelCanvas._totalB);
+    if (_level >= 0 && _level <= 6) {
+      canvas.drawPicture(_getPicture(_level, _flash));
+    } else {
+      final paint = _fallbackPaint..color = lookupBackgroundColor(_level);
+      LevelCanvas(canvas)
+        ..drawLevelBack(paint, bolt: _flash)
+        ..drawLevelLv()
+        ..drawLEDigit(_level, paint..color = Colors.white);
+    }
+    canvas.restore();
   }
 
   @override

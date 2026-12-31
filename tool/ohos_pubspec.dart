@@ -444,12 +444,20 @@ ParsedPubspec parsePubspec(File file) {
   );
 }
 
+bool _isPlatformNoOpVersionPin(String name, OverrideSpec spec) =>
+    spec.versionConstraint != null && kPlatformNoOpPlugins.contains(name);
+
 PluginCategory classifyPackage(String name) {
-  if (kLocalOhosPluginOverrides.containsKey(name))
+  if (kLocalOhosPluginOverrides.containsKey(name)) {
     return PluginCategory.localOhosPlugin;
-  if (kOhosForkOverrides.containsKey(name)) return PluginCategory.ohosFork;
-  if (kCustomBridgeNotes.containsKey(name))
+  }
+  final ohosFork = kOhosForkOverrides[name];
+  if (ohosFork != null && !_isPlatformNoOpVersionPin(name, ohosFork)) {
+    return PluginCategory.ohosFork;
+  }
+  if (kCustomBridgeNotes.containsKey(name)) {
     return PluginCategory.needsCustomBridge;
+  }
   if (kPlatformNoOpPlugins.contains(name)) return PluginCategory.platformNoOp;
   if (kPureDartPackages.contains(name)) return PluginCategory.pureDart;
   return PluginCategory.unknown;
@@ -547,8 +555,12 @@ void printAuditReport(ParsedPubspec parsed) {
     counts[classifyPackage(dep)]!.add(dep);
   }
 
-  final transitiveCount = kOhosForkOverrides.values
-      .where((OverrideSpec s) => s.isTransitive)
+  final transitiveCount = kOhosForkOverrides.entries
+      .where(
+        (MapEntry<String, OverrideSpec> e) =>
+            e.value.isTransitive &&
+            !_isPlatformNoOpVersionPin(e.key, e.value),
+      )
       .length;
 
   stdout
@@ -636,15 +648,26 @@ void writeEphemeralWorkspace({
 
   final patched = StringBuffer();
   var inEnvironment = false;
+  var inFlutter = false;
+  var inFlutterAssets = false;
+  var skippingAssetEntry = false;
+  var skippedAssetIndent = -1;
   var injectedNativePlugin = false;
   final topLevelKey = RegExp(r'^([A-Za-z0-9_]+):');
+  final level2Key = RegExp(r'^  ([A-Za-z0-9_]+):');
   final envSdkRe = RegExp(r'^  sdk:\s*');
   final envFlutterRe = RegExp(r'^  flutter:\s*');
+  final shadersAssetRe = RegExp(
+    r'''^(\s*)-\s*(?:path:\s*)?["']?assets/shaders/?["']?\s*(?:#.*)?$''',
+  );
 
   for (final line in parsed.rawLines) {
     final top = topLevelKey.firstMatch(line);
     if (top != null) {
       inEnvironment = top.group(1) == 'environment';
+      inFlutter = top.group(1) == 'flutter';
+      inFlutterAssets = false;
+      skippingAssetEntry = false;
       patched.writeln(line);
       if (top.group(1) == 'dependencies' && !injectedNativePlugin) {
         patched
@@ -672,6 +695,37 @@ void writeEphemeralWorkspace({
         patched.writeln('  flutter: "$flutterConstraint"');
       }
       continue;
+    }
+
+    if (inFlutter) {
+      final sub = level2Key.firstMatch(line);
+      if (sub != null) {
+        inFlutterAssets = sub.group(1) == 'assets';
+        skippingAssetEntry = false;
+        patched.writeln(line);
+        continue;
+      }
+      if (inFlutterAssets) {
+        final trimmed = line.trim();
+        if (skippingAssetEntry) {
+          if (trimmed.isNotEmpty) {
+            final indent = line.length - line.trimLeft().length;
+            if (indent > skippedAssetIndent) {
+              continue;
+            }
+          }
+          skippingAssetEntry = false;
+        }
+        final shaderMatch = shadersAssetRe.firstMatch(line);
+        if (shaderMatch != null) {
+          skippingAssetEntry = true;
+          skippedAssetIndent = shaderMatch.group(1)!.length;
+          patched.writeln(
+            '${shaderMatch.group(1)}# Omitted for ephemeral OHOS HAP (~410 KB unused Anime4K GLSL shaders): $trimmed',
+          );
+          continue;
+        }
+      }
     }
 
     patched.writeln(line);

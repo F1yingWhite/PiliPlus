@@ -13,15 +13,22 @@ class ActionPanel extends StatelessWidget {
   });
   final DynamicItemModel item;
 
+  static final _iconScaleTween = Tween<double>(begin: 0.78, end: 1.0);
+  static final _countScaleTween = Tween<double>(begin: 0.85, end: 1.0);
+  static final _likingDynIds = <String>{};
+
   @override
   Widget build(BuildContext context) {
+    final moduleStat = item.modules.moduleStat;
+    if (moduleStat == null) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
     final outline = theme.colorScheme.outline;
-    final moduleStat = item.modules.moduleStat!;
-    final forward = moduleStat.forward!;
-    final comment = moduleStat.comment!;
-    final like = moduleStat.like!;
+    final forward = moduleStat.forward;
+    final comment = moduleStat.comment;
+    final like = moduleStat.like;
     final btnStyle = TextButton.styleFrom(
       tapTargetSize: .padded,
       padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -41,8 +48,9 @@ class ActionPanel extends StatelessWidget {
                   builder: (_) => RepostPanel(
                     item: item,
                     onSuccess: () {
-                      int count = forward.count ?? 0;
-                      forward.count = count + 1;
+                      if (forward != null) {
+                        forward.count = (forward.count ?? 0) + 1;
+                      }
                       if (context.mounted) {
                         (context as Element?)?.markNeedsBuild();
                       }
@@ -59,8 +67,8 @@ class ActionPanel extends StatelessWidget {
                 ),
                 style: btnStyle,
                 label: Text(
-                  forward.count != null
-                      ? NumUtils.numFormat(forward.count)
+                  forward?.count != null
+                      ? NumUtils.numFormat(forward!.count)
                       : '转发',
                 ),
               );
@@ -82,51 +90,76 @@ class ActionPanel extends StatelessWidget {
             ),
             style: btnStyle,
             label: Text(
-              comment.count != null ? NumUtils.numFormat(comment.count) : '评论',
+              comment?.count != null
+                  ? NumUtils.numFormat(comment!.count)
+                  : '评论',
             ),
           ),
         ),
         Expanded(
           child: Builder(
             builder: (context) {
-              final IconData icon;
-              final Color color;
-              final String label;
-              if (like.status ?? false) {
-                icon = FontAwesomeIcons.solidThumbsUp;
-                color = primary;
-                label = '已赞';
-              } else {
-                icon = FontAwesomeIcons.thumbsUp;
-                color = outline;
-                label = '点赞';
-              }
+              final isLiked = like?.status ?? false;
               final likeIcon = Icon(
-                icon,
+                isLiked
+                    ? FontAwesomeIcons.solidThumbsUp
+                    : FontAwesomeIcons.thumbsUp,
+                key: ValueKey<bool>(isLiked),
                 size: 16,
-                color: color,
-                semanticLabel: label,
+                color: isLiked ? primary : outline,
+                semanticLabel: isLiked ? '已赞' : '点赞',
               );
               return TextButton.icon(
-                onPressed: () => RequestUtils.onLikeDynamic(
-                  item,
-                  likeIcon.color == primary,
-                  () {
-                    if (context.mounted) {
-                      (context as Element?)?.markNeedsBuild();
-                    }
-                  },
+                onPressed: like == null || item.idStr == null
+                    ? null
+                    : () async {
+                        final dynId = item.idStr!;
+                        if (!_likingDynIds.add(dynId)) return;
+                        try {
+                          await RequestUtils.onLikeDynamic(
+                            item,
+                            isLiked,
+                            () {
+                              if (context.mounted) {
+                                (context as Element?)?.markNeedsBuild();
+                              }
+                            },
+                          );
+                        } finally {
+                          _likingDynIds.remove(dynId);
+                        }
+                      },
+                icon: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutBack,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: _iconScaleTween.animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: likeIcon,
                 ),
-                icon: likeIcon,
                 style: btnStyle,
                 label: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 400),
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: _countScaleTween.animate(animation),
+                      child: child,
+                    ),
+                  ),
                   child: Text(
-                    like.count != null ? NumUtils.numFormat(like.count) : '点赞',
-                    key: ValueKey<int?>(like.count),
-                    style: TextStyle(color: like.status! ? primary : outline),
+                    like?.count != null
+                        ? NumUtils.numFormat(like!.count)
+                        : '点赞',
+                    key: ValueKey<int?>(like?.count),
+                    style: TextStyle(color: isLiked ? primary : outline),
                   ),
                 ),
               );

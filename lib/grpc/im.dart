@@ -39,6 +39,7 @@ abstract final class ImGrpc {
       GrpcUrl.shareList,
       ReqShareList(size: size),
       RspShareList.fromBuffer,
+      silent: true,
     );
   }
 
@@ -112,6 +113,7 @@ abstract final class ImGrpc {
         sessionId: sessionId,
       ),
       SessionUpdateReply.fromBuffer,
+      silent: true,
     );
   }
 
@@ -210,6 +212,7 @@ abstract final class ImGrpc {
       GrpcUrl.getTotalUnread,
       ReqTotalUnread(unreadType: unreadType, showUnfollowList: 1),
       RspTotalUnread.fromBuffer,
+      silent: true,
     );
   }
 
@@ -222,6 +225,7 @@ abstract final class ImGrpc {
       GrpcUrl.sessionDetail,
       ReqSessionDetail(talkerId: talkerId, sessionType: sessionType, uid: uid),
       SessionInfo.fromBuffer,
+      silent: true,
     );
   }
 
@@ -238,6 +242,7 @@ abstract final class ImGrpc {
         ackSeqno: ackSeqno,
       ),
       DummyRsp.fromBuffer,
+      silent: true,
     );
   }
 }

@@ -49,10 +49,16 @@ class SearchActivityItem extends StatelessWidget {
                       spacing: 4,
                       crossAxisAlignment: .start,
                       children: [
-                        Text(item.title!),
+                        Text(
+                          item.title ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         if (item.desc != null)
                           Text(
                             item.desc!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: colorScheme.outline,

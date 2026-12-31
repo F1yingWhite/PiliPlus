@@ -50,10 +50,12 @@ class MemberDynamicsController
 
   Future<void> onRemove(dynamic dynamicId) async {
     final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeWhere((item) => item.idStr == dynamicId)
-        ..refresh();
+      if (loadingState.value case Success(response: final list?)) {
+        list.removeWhere((item) => item.idStr == dynamicId);
+        loadingState.refresh();
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();
@@ -64,25 +66,31 @@ class MemberDynamicsController
     final res = await (isTop
         ? DynamicsHttp.rmTop(dynamicId: dynamicId)
         : DynamicsHttp.setTop(dynamicId: dynamicId));
+    if (isClosed) return;
     if (res.isSuccess) {
-      List<DynamicItemModel> list = loadingState.value.data!;
-      list[0].modules
-        ..moduleTag = null
-        ..moduleAuthor?.isTop = false;
-      if (isTop) {
-        loadingState.refresh();
-        SmartDialog.showToast('取消置顶成功');
-      } else {
-        final item = list.firstWhere((item) => item.idStr == dynamicId);
-        item.modules
-          ..moduleTag = ModuleTag(text: '置顶')
-          ..moduleAuthor?.isTop = true;
-        list
-          ..remove(item)
-          ..insert(0, item);
-        loadingState.refresh();
-        SmartDialog.showToast('置顶成功');
+      if (loadingState.value case Success(response: final list?)
+          when list.isNotEmpty) {
+        if (isTop) {
+          list[0].modules
+            ..moduleTag = null
+            ..moduleAuthor?.isTop = false;
+          loadingState.refresh();
+        } else {
+          final idx = list.indexWhere((item) => item.idStr == dynamicId);
+          if (idx != -1) {
+            list[0].modules
+              ..moduleTag = null
+              ..moduleAuthor?.isTop = false;
+            final item = list.removeAt(idx);
+            item.modules
+              ..moduleTag = ModuleTag(text: '置顶')
+              ..moduleAuthor?.isTop = true;
+            list.insert(0, item);
+            loadingState.refresh();
+          }
+        }
       }
+      SmartDialog.showToast(isTop ? '取消置顶成功' : '置顶成功');
     } else {
       res.toast();
     }

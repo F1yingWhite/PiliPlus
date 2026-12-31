@@ -18,6 +18,7 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:flutter/widgets.dart' show GlobalKey;
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 class MemberVideoCtr
@@ -60,6 +61,7 @@ class MemberVideoCtr
   }
 
   set onlyInnerScroll(bool value) {
+    if (!Get.isRegistered<MemberController>(tag: heroTag)) return;
     final state = Get.find<MemberController>(tag: heroTag)
         .nestedKey
         .currentState;
@@ -120,12 +122,12 @@ class MemberVideoCtr
     }
     count = type == .season ? data.item?.length : data.count;
     if (page != 0) {
-      if (loadingState.value case Success(:final response)) {
+      if (loadingState.value case Success(:final response?)) {
         data.item ??= <SpaceArchiveItem>[];
         if (isLoadPrevious) {
-          data.item!.addAll(response!);
+          data.item!.addAll(response);
         } else {
-          data.item!.insertAll(0, response!);
+          data.item!.insertAll(0, response);
         }
       }
     }
@@ -134,6 +136,18 @@ class MemberVideoCtr
     isLoadPrevious = false;
     loadingState.value = Success(data.item);
     return true;
+  }
+
+  @override
+  bool handleError(String? errMsg) {
+    if (isLoadPrevious) {
+      isLoadPrevious = false;
+      if (errMsg != null && errMsg.isNotEmpty) {
+        SmartDialog.showToast(errMsg);
+      }
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -171,18 +185,21 @@ class MemberVideoCtr
   }
 
   Future<void> toViewPlayAll() async {
-    final episodicButton = this.episodicButton!;
+    final episodicButton = this.episodicButton;
+    if (episodicButton == null) return;
     if (episodicButton.text == '继续播放' &&
         episodicButton.uri?.isNotEmpty == true) {
-      final params = Uri.parse(episodicButton.uri!).queryParameters;
-      String? oid = params['oid'];
-      if (oid != null) {
-        final bvid = IdUtils.av2bv(int.parse(oid));
+      final params = Uri.tryParse(episodicButton.uri!)?.queryParameters;
+      final oid = params?['oid'];
+      final aid = oid != null ? int.tryParse(oid) : null;
+      if (params != null && oid != null && aid != null) {
+        final bvid = IdUtils.av2bv(aid);
         final res = await SearchHttp.ab2cWithDimension(aid: oid, bvid: bvid);
+        if (isClosed) return;
         final cid = res?.cid;
         if (cid != null) {
           PageUtils.toVideoPage(
-            aid: int.parse(oid),
+            aid: aid,
             bvid: bvid,
             cid: cid,
             dimension: res!.dimension,
@@ -210,7 +227,7 @@ class MemberVideoCtr
       if (response == null || response.isEmpty) return;
 
       for (SpaceArchiveItem element in response) {
-        if (element.cid == null) {
+        if (element.cid == null || element.bvid == null) {
           continue;
         } else {
           bool desc = seasonId != null ? false : true;
@@ -234,9 +251,11 @@ class MemberVideoCtr
                   '$username: ${title ?? episodicButton.text ?? '播放全部'}',
               if (seriesId == null) 'count': ?count,
               if (seasonId != null || seriesId != null)
-                'mediaType': Uri.parse(
-                  episodicButton.uri!,
-                ).queryParameters['page_type'],
+                'mediaType': episodicButton.uri != null
+                    ? Uri.tryParse(
+                        episodicButton.uri!,
+                      )?.queryParameters['page_type']
+                    : null,
               'desc': desc,
               if (isVideo) 'sortField': order == .click ? 2 : 1,
             },

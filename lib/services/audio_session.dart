@@ -1,14 +1,21 @@
+import 'dart:async' show StreamSubscription, unawaited;
+
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 
 class AudioSessionHandler {
   AudioSession? _session;
   late final Future<AudioSession?> _initFuture;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  StreamSubscription<void>? _becomingNoisySub;
   bool _shouldResume = false;
+  bool _ducked = false;
   bool _duckedOhos = false;
+  double? _preDuckVolume;
 
   Future<bool> setActive(bool active) async {
     try {
@@ -30,10 +37,12 @@ class AudioSessionHandler {
       _session = session;
       await session.configure(const AudioSessionConfiguration.music());
 
-      session.interruptionEventStream.listen(_onInterrupted);
+      await _interruptionSub?.cancel();
+      _interruptionSub = session.interruptionEventStream.listen(_onInterrupted);
 
       // 耳机拔出暂停
-      session.becomingNoisyEventStream.listen((_) {
+      await _becomingNoisySub?.cancel();
+      _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
         videoPlayerServiceHandler?.onPause?.call() ??
             PlPlayerController.pauseIfExists();
       });
@@ -41,6 +50,19 @@ class AudioSessionHandler {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> dispose() async {
+    await _interruptionSub?.cancel();
+    _interruptionSub = null;
+    await _becomingNoisySub?.cancel();
+    _becomingNoisySub = null;
+  }
+
+  Future<void> _restoreMobileSystemVolume(double volume) async {
+    try {
+      await FlutterVolumeController.setVolume(volume.clamp(0.0, 1.0));
+    } catch (_) {}
   }
 
   void _onInterrupted(AudioInterruptionEvent event) {
@@ -55,12 +77,25 @@ class AudioSessionHandler {
                 player.videoPlayerController,
                 (Pref.playerVolume / 100) * 0.5,
               );
-            } else {
-              player.setVolume(player.volume.value * 0.5, showIndicator: false);
+            } else if (!_ducked) {
+              final currentVolume = player.volume.value;
+              _ducked = true;
+              _preDuckVolume = currentVolume;
+              final duckedVolume = (currentVolume * 0.5).clamp(
+                0.0,
+                player.maxVolume,
+              );
+              if (PlatformUtils.isDesktop) {
+                player.setVolumeCapped(
+                  player.videoPlayerController,
+                  duckedVolume,
+                );
+              } else {
+                player.setVolume(duckedVolume, showIndicator: false);
+              }
             }
           }
         case .pause:
-        case .unknown:
           final isAudioPlaying = videoPlayerServiceHandler?.isPlaying;
           if (isAudioPlaying != null) {
             if (isAudioPlaying()) {
@@ -69,6 +104,16 @@ class AudioSessionHandler {
             }
           } else if (player != null && player.playerStatus.isPlaying) {
             _shouldResume = true;
+            player.pause(isInterrupt: true);
+          }
+        case .unknown:
+          _shouldResume = false;
+          final isAudioPlaying = videoPlayerServiceHandler?.isPlaying;
+          if (isAudioPlaying != null) {
+            if (isAudioPlaying()) {
+              videoPlayerServiceHandler?.onPause?.call();
+            }
+          } else if (player != null && player.playerStatus.isPlaying) {
             player.pause(isInterrupt: true);
           }
       }
@@ -84,8 +129,24 @@ class AudioSessionHandler {
                 Pref.playerVolume / 100,
               );
             }
-          } else {
-            player?.setVolume(player.volume.value * 2, showIndicator: false);
+          } else if (_ducked) {
+            final preDuckVolume = _preDuckVolume;
+            if (PlatformUtils.isDesktop) {
+              if (player != null && preDuckVolume != null) {
+                player.setVolumeCapped(
+                  player.videoPlayerController,
+                  preDuckVolume.clamp(0.0, player.maxVolume),
+                );
+              }
+            } else if (player != null) {
+              final restored = (preDuckVolume ?? (player.volume.value * 2))
+                  .clamp(0.0, player.maxVolume);
+              player.setVolume(restored, showIndicator: false);
+            } else if (preDuckVolume != null) {
+              unawaited(_restoreMobileSystemVolume(preDuckVolume));
+            }
+            _ducked = false;
+            _preDuckVolume = null;
           }
         case .pause:
           if (_shouldResume) {

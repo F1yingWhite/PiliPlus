@@ -59,27 +59,52 @@ class WhisperSessionItem extends StatelessWidget {
     }
   }
 
+  static final Expando<Map<dynamic, dynamic>> _vipInfoCache =
+      Expando<Map<dynamic, dynamic>>('whisperVipInfo');
+
   @override
   Widget build(BuildContext context) {
-    final resource =
-        item.sessionInfo.avatar.fallbackLayers.layers.first.resource;
-    final avatar = resource.hasResImage()
+    final resource = item
+        .sessionInfo
+        .avatar
+        .fallbackLayers
+        .layers
+        .firstOrNull
+        ?.resource;
+    final avatar = resource == null
+        ? null
+        : resource.hasResImage()
         ? resource.resImage.imageSrc.remote.url
         : resource.hasResAnimation()
         ? resource.resAnimation.webpSrc.remote.url
         : resource.resNativeDraw.drawSrc.remote.url;
-    Map? vipInfo = item.sessionInfo.hasVipInfo()
-        ? jsonDecode(item.sessionInfo.vipInfo)
-        : null;
+    Map? vipInfo;
+    if (item.sessionInfo.hasVipInfo()) {
+      vipInfo = _vipInfoCache[item];
+      if (vipInfo == null) {
+        try {
+          final decoded = jsonDecode(item.sessionInfo.vipInfo);
+          if (decoded is Map) {
+            _vipInfoCache[item] = vipInfo = decoded;
+          }
+        } catch (_) {}
+      }
+    }
+    final rawVipStatus = vipInfo?['status'];
+    final int? vipStatus = rawVipStatus is int
+        ? rawVipStatus
+        : (rawVipStatus is num ? rawVipStatus.toInt() : null);
 
     final theme = Theme.of(context);
 
     return ListTile(
       safeArea: true,
       tileColor: item.isPinned
-          ? theme.colorScheme.onInverseSurface.withValues(
-              alpha: theme.isDark ? 0.4 : 0.8,
-            )
+          ? theme.colorScheme.surface == Colors.black
+                ? theme.colorScheme.surfaceContainerHigh
+                : theme.colorScheme.onInverseSurface.withValues(
+                    alpha: theme.isDark ? 0.4 : 0.8,
+                  )
           : null,
       onLongPress: () => showDialog(
         context: context,
@@ -272,7 +297,7 @@ class WhisperSessionItem extends StatelessWidget {
               pendantImage: pendant?.resImage.imageSrc.remote.hasUrl() == true
                   ? pendant!.resImage.imageSrc.remote.url
                   : pendant?.resAnimation.webpSrc.remote.url,
-              vipStatus: vipInfo?['status'],
+              vipStatus: vipStatus,
               officialType: official?.hasLocalValue() == true
                   ? switch (official!.localValue) {
                       3 => 0,
@@ -299,9 +324,9 @@ class WhisperSessionItem extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 15,
                       color:
-                          vipInfo?['status'] != null &&
-                              vipInfo!['status'] > 0 &&
-                              vipInfo['type'] == 2
+                          vipStatus != null &&
+                              vipStatus > 0 &&
+                              vipInfo?['type'] == 2
                           ? theme.colorScheme.vipColor
                           : null,
                     ),

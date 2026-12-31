@@ -66,10 +66,12 @@ class SeasonInfoItem extends StatelessWidget {
                           await GStorage.watchProgress.deleteAll(
                             pageInfo.entries.map((e) => e.cid.toString()),
                           );
-                          downloadService.deletePage(
+                          await downloadService.deletePage(
                             pageDirPath: pageInfo.dirPath,
+                            refresh: false,
                           );
                         }
+                        downloadService.flagNotifier.refresh();
                       },
                     );
                   },
@@ -156,9 +158,10 @@ class SeasonInfoItem extends StatelessWidget {
                     isBold: false,
                     type: .gray,
                   ),
-                  Positioned.fill(
-                    child: selectMask(colorScheme, season.checked),
-                  ),
+                  if (enableMultiSelect || season.checked)
+                    Positioned.fill(
+                      child: selectMask(colorScheme, season.checked),
+                    ),
                 ],
               ),
               Expanded(
@@ -182,12 +185,16 @@ class SeasonInfoItem extends StatelessWidget {
                       crossAxisAlignment: .end,
                       mainAxisAlignment: .spaceBetween,
                       children: [
-                        Text(
-                          seasonInfo.uname,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.6,
-                            color: colorScheme.outline,
+                        Expanded(
+                          child: Text(
+                            seasonInfo.uname,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.6,
+                              color: colorScheme.outline,
+                            ),
                           ),
                         ),
                         // pageInfo.entries.first.moreBtn(colorScheme),

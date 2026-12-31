@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
@@ -46,7 +47,15 @@ import 'package:protobuf/protobuf.dart';
 
 /// view层根据 status 判断渲染逻辑
 abstract final class VideoHttp {
-  static RegExp zoneRegExp = RegExp(Pref.banWordForZone, caseSensitive: false);
+  static RegExp _compileRegExp(String pattern) {
+    try {
+      return RegExp(pattern, caseSensitive: false);
+    } on FormatException {
+      return RegExp('');
+    }
+  }
+
+  static RegExp zoneRegExp = _compileRegExp(Pref.banWordForZone);
   static bool enableFilter = zoneRegExp.pattern.isNotEmpty;
 
   // 首页推荐视频
@@ -90,9 +99,10 @@ abstract final class VideoHttp {
       Api.recommendListWeb,
       queryParameters: await WbiSign.makSign(params),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': {'item': final List items}}) {
       List<RcmdVideoItemModel> list = <RcmdVideoItemModel>[];
-      for (final i in res.data['data']['item']) {
+      for (final i in items) {
+        if (i is! Map<String, dynamic>) continue;
         //过滤掉live与ad，以及拉黑用户
         if (_filterWebRcmd(i)) continue;
         final videoItem = RcmdVideoItemModel.fromJson(i);
@@ -102,33 +112,35 @@ abstract final class VideoHttp {
       }
       return Success(list);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static bool _filterWebRcmd(dynamic i) {
-    if (i['goto'] != 'av') return true;
-    if (i['owner'] != null &&
-        GlobalData().blackMids.contains(i['owner']['mid'])) {
+    if (i is! Map || i['goto'] != 'av') return true;
+    final owner = i['owner'];
+    if (owner is Map && GlobalData().blackMids.contains(owner['mid'])) {
       return true;
     }
     return false;
   }
 
   static bool _filterAppRcmd(dynamic i) {
-    if (i['card_goto'] == 'ad_av' ||
+    if (i is! Map ||
+        i['card_goto'] == 'ad_av' ||
         i['card_goto'] == 'ad_web_s' ||
         i['ad_info'] != null ||
         i['can_play'] != 1) {
       return true;
     }
-    if (i['args'] != null &&
-        GlobalData().blackMids.contains(i['args']['up_id'])) {
+    final args = i['args'];
+    if (args is Map && GlobalData().blackMids.contains(args['up_id'])) {
       return true;
     }
     if (enableFilter &&
-        i['args']?['tname'] != null &&
-        zoneRegExp.hasMatch(i['args']['tname'])) {
+        args is Map &&
+        args['tname'] is String &&
+        zoneRegExp.hasMatch(args['tname'])) {
       return true;
     }
     return false;
@@ -186,9 +198,10 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': {'items': final List items}}) {
       final list = <RcmdVideoItemAppModel>[];
-      for (final i in res.data['data']['items']) {
+      for (final i in items) {
+        if (i is! Map<String, dynamic>) continue;
         // 屏蔽推广和拉黑用户
         if (_filterAppRcmd(i)) continue;
         final videoItem = RcmdVideoItemAppModel.fromJson(i);
@@ -198,20 +211,47 @@ abstract final class VideoHttp {
       }
       return Success(list);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static bool _filterHotAndRank(dynamic i) {
-    if (GlobalData().blackMids.contains(i['owner']['mid'])) return false;
-    if (RecommendFilter.filterTitle(i['title'])) return false;
-    if (RecommendFilter.filterLikeRatio(i['stat']['like'], i['stat']['view'])) {
+    if (i is! Map) return false;
+    final owner = i['owner'];
+    if (owner is Map && GlobalData().blackMids.contains(owner['mid'])) {
       return false;
     }
-    if (enableFilter && i['tname'] != null && zoneRegExp.hasMatch(i['tname'])) {
+    if (RecommendFilter.filterTitle(i['title'])) return false;
+    final stat = i['stat'];
+    if (stat is Map &&
+        RecommendFilter.filterLikeRatio(stat['like'], stat['view'])) {
+      return false;
+    }
+    if (enableFilter &&
+        i['tname'] is String &&
+        zoneRegExp.hasMatch(i['tname'])) {
       return false;
     }
     return true;
+  }
+
+  static int? _asInt(Object? v) => v is int
+      ? v
+      : v is num && v.isFinite
+      ? v.toInt()
+      : v is String
+      ? int.tryParse(v)
+      : null;
+
+  static int? _extractWatchProgress(Map result) {
+    if (result['play_view_business_info'] case {
+      'user_status': {
+        'watch_progress': {'current_watch_progress': final Object? raw},
+      },
+    }) {
+      return _asInt(raw);
+    }
+    return null;
   }
 
   // 最热视频
@@ -223,15 +263,19 @@ abstract final class VideoHttp {
       Api.hotList,
       queryParameters: {'pn': pn, 'ps': ps},
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      final rawList = resData['list'];
       return Success(
-        (res.data['data']['list'] as List)
-            .where(_filterHotAndRank)
-            .map((e) => HotVideoItemModel.fromJson(e))
-            .toList(),
+        rawList is List
+            ? rawList
+                  .whereType<Map<String, dynamic>>()
+                  .where(_filterHotAndRank)
+                  .map(HotVideoItemModel.fromJson)
+                  .toList()
+            : <HotVideoItemModel>[],
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -250,7 +294,13 @@ abstract final class VideoHttp {
     bool voiceBalance = false,
     bool fallback = false,
   }) async {
-    if (!fallback) {
+    bool attemptedPrimaryUnite = false;
+    if (!fallback &&
+        BiliStreamEngine.canTryPrimaryStream(
+          language: language,
+          voiceBalance: voiceBalance,
+        )) {
+      attemptedPrimaryUnite = true;
       final unite = await BiliStreamEngine.tryPrimaryStream(
         avid: avid,
         bvid: bvid,
@@ -301,27 +351,37 @@ abstract final class VideoHttp {
       final res = await Request().get(
         fallback ? videoType.fallbackApi : videoType.api,
         queryParameters: params,
+        options: !fallback && language == null
+            ? Options(extra: const {'silent': true})
+            : null,
       );
 
-      if (res.data['code'] == 0) {
+      if (res.data is Map && res.data['code'] == 0) {
         late PlayUrlModel data;
         switch (videoType) {
           case .ugc:
-            data = PlayUrlModel.fromJson(res.data['data']);
+            final resData = res.data['data'];
+            if (resData is! Map<String, dynamic>) {
+              return Error(res.data['message']?.toString());
+            }
+            data = PlayUrlModel.fromJson(resData);
 
           // ogv
           case .pgc || .pugv when !fallback:
             final result = res.data['data'];
+            if (result is! Map<String, dynamic>) {
+              return Error(res.data['message']?.toString());
+            }
             final videoInfo = result['video_info'];
-            if (videoInfo != null) {
+            if (videoInfo is Map<String, dynamic>) {
               data = PlayUrlModel.fromJson(videoInfo);
               final progress = result['watch_progress'];
-              if (progress != null) {
+              if (progress is Map) {
                 data.lastPlayTime =
-                    progress['current_watch_progress'] ??
-                    progress['current_progress'];
+                    _asInt(progress['current_watch_progress']) ??
+                    _asInt(progress['current_progress']);
               }
-            } else if (result['arc']?['is_drm'] == true) {
+            } else if (result['arc'] case {'is_drm': true}) {
               return await videoUrl(
                 avid: avid,
                 bvid: bvid,
@@ -337,8 +397,14 @@ abstract final class VideoHttp {
               );
             } else {
               final reason = result['not_playable_reason'];
-              if (reason != null) {
-                return Error(_parseVideoErr(reason['code'], reason['message']));
+              if (reason is Map) {
+                final rawCode = reason['code'];
+                return Error(
+                  _parseVideoErr(
+                    rawCode is int ? rawCode : null,
+                    reason['message']?.toString(),
+                  ),
+                );
               } else {
                 return Error(result.toString());
               }
@@ -346,15 +412,20 @@ abstract final class VideoHttp {
 
           case .pgc:
             final result = res.data['result'];
+            if (result is! Map<String, dynamic> ||
+                result['video_info'] is! Map<String, dynamic>) {
+              return Error(res.data['message']?.toString());
+            }
             data = PlayUrlModel.fromJson(result['video_info'])
-              ..lastPlayTime =
-                  result['play_view_business_info']?['user_status']?['watch_progress']?['current_watch_progress'];
+              ..lastPlayTime = _extractWatchProgress(result);
 
           case .pugv:
             final result = res.data['data'];
+            if (result is! Map<String, dynamic>) {
+              return Error(res.data['message']?.toString());
+            }
             data = PlayUrlModel.fromJson(result)
-              ..lastPlayTime =
-                  result['play_view_business_info']?['user_status']?['watch_progress']?['current_watch_progress'];
+              ..lastPlayTime = _extractWatchProgress(result);
         }
         BiliStreamEngine.unmarkWebUrls(data);
         return Success(data);
@@ -373,7 +444,7 @@ abstract final class VideoHttp {
           fallback: fallback,
         );
       }
-      if (!fallback && language == null) {
+      if (!fallback && !attemptedPrimaryUnite && language == null) {
         final rescue = await BiliStreamEngine.tryFallbackStream(
           avid: avid,
           bvid: bvid,
@@ -385,17 +456,30 @@ abstract final class VideoHttp {
         );
         if (rescue != null) return rescue;
       }
-      return Error(_parseVideoErr(res.data['code'], res.data['message']));
+      if (res.data is Map) {
+        final rawCode = res.data['code'];
+        return Error(
+          _parseVideoErr(
+            rawCode is int ? rawCode : null,
+            res.data['message']?.toString(),
+          ),
+        );
+      }
+      return const Error(null);
     } catch (e, s) {
       return Error('$e\n\n$s');
     }
   }
 
-  static String _parseVideoErr(int? code, String? msg) {
+  static String? _parseVideoErr(int? code, String? msg) {
     return switch (code) {
+      null => msg,
       -404 => '视频不存在或已被删除',
-      87008 => '当前视频可能是专属视频，可能需包月充电观看($msg})',
-      _ => '错误($code): $msg',
+      87008 =>
+        msg != null && msg.isNotEmpty
+            ? '当前视频可能是专属视频，可能需包月充电观看($msg)'
+            : '当前视频可能是专属视频，可能需包月充电观看',
+      _ => msg != null && msg.isNotEmpty ? '错误($code): $msg' : '错误($code)',
     };
   }
 
@@ -407,24 +491,27 @@ abstract final class VideoHttp {
       Api.videoIntro,
       queryParameters: await WbiSign.makSign({'bvid': bvid}),
     );
-    if (res.data['code'] == 0) {
-      return Success(VideoDetailData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(VideoDetailData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static Future<LoadingState<VideoRelation>> videoRelation({
     required String bvid,
   }) async {
+    final aid = IdUtils.tryBv2av(bvid);
+    if (aid == null) return const Error('无效的 BV 号');
     final res = await Request().get(
       Api.videoRelation,
-      queryParameters: {'aid': IdUtils.bv2av(bvid), 'bvid': bvid},
+      queryParameters: {'aid': aid, 'bvid': bvid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(VideoRelation.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(VideoRelation.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -435,17 +522,24 @@ abstract final class VideoHttp {
     final res = await Request().get(
       Api.relatedList,
       queryParameters: {'bvid': bvid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      final items = (res.data['data'] as List?)
-          ?.whereNotBlocked((e) => e['owner']?['mid'])
-          .map((i) => HotVideoItemModel.fromJson(i));
+    if (res.data is Map && res.data['code'] == 0) {
+      final rawData = res.data['data'];
+      final items = rawData is List
+          ? rawData
+                .whereType<Map<String, dynamic>>()
+                .whereNotBlocked(
+                  (e) => e['owner'] is Map ? e['owner']['mid'] : null,
+                )
+                .map(HotVideoItemModel.fromJson)
+          : null;
       final list = RecommendFilter.applyFilterToRelatedVideos
           ? items?.where((i) => !RecommendFilter.filterAll(i)).toList()
           : items?.toList();
       return Success(list);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -456,11 +550,12 @@ abstract final class VideoHttp {
     final res = await Request().get(
       Api.pgcLikeCoinFav,
       queryParameters: {'ep_id': epId},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcLCF.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcLCF.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -470,10 +565,12 @@ abstract final class VideoHttp {
     required int multiply,
     int selectLike = 0,
   }) async {
+    final aid = IdUtils.tryBv2av(bvid);
+    if (aid == null) return const Error('无效的 BV 号');
     final res = await Request().post(
       Api.coinVideo,
       data: {
-        'aid': IdUtils.bv2av(bvid).toString(),
+        'aid': aid.toString(),
         // 'bvid': bvid,
         'multiply': multiply.toString(),
         'select_like': selectLike.toString(),
@@ -481,10 +578,10 @@ abstract final class VideoHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -506,10 +603,10 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcTriple.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcTriple.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -517,10 +614,12 @@ abstract final class VideoHttp {
   static Future<LoadingState<UgcTriple>> ugcTriple({
     required String bvid,
   }) async {
+    final aid = IdUtils.tryBv2av(bvid);
+    if (aid == null) return const Error('无效的 BV 号');
     final res = await Request().post(
       Api.ugcTriple,
       data: {
-        'aid': IdUtils.bv2av(bvid),
+        'aid': aid,
         'eab_x': 2,
         'ramval': 0,
         'source': 'web_normal',
@@ -538,10 +637,10 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(UgcTriple.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(UgcTriple.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -550,15 +649,18 @@ abstract final class VideoHttp {
     required String bvid,
     required bool type,
   }) async {
+    final aid = IdUtils.tryBv2av(bvid);
+    if (aid == null) return const Error('无效的 BV 号');
     final res = await Request().post(
       Api.likeVideo,
-      data: {'aid': IdUtils.bv2av(bvid).toString(), 'like': type ? '0' : '1'},
+      data: {'aid': aid.toString(), 'like': type ? '0' : '1'},
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']['toast']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      return Success(data is Map ? data['toast']?.toString() ?? '' : '');
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -570,18 +672,24 @@ abstract final class VideoHttp {
     if (Accounts.main.accessKey.isNullOrEmpty) {
       return const Error('请退出账号后重新登录');
     }
+    final aid = IdUtils.tryBv2av(bvid);
+    if (aid == null) return const Error('无效的 BV 号');
     final res = await Request().post(
       Api.dislikeVideo,
       data: {
-        'aid': IdUtils.bv2av(bvid).toString(),
+        'aid': aid.toString(),
         'dislike': type ? '0' : '1',
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data is! String && res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data is String ? res.data : res.data['message']);
+      return Error(
+        res.data is String
+            ? res.data
+            : (res.data is Map ? res.data['message']?.toString() : null),
+      );
     }
   }
 
@@ -607,10 +715,10 @@ abstract final class VideoHttp {
         'mobi_app': 'android',
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -635,10 +743,10 @@ abstract final class VideoHttp {
         'mobi_app': 'android',
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -677,23 +785,32 @@ abstract final class VideoHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       try {
-        final replyInfo = ReplyUtils.replyCast(res.data['data']['reply']);
-        GStorage.reply?.put(
-          replyInfo.id.toString(),
-          (replyInfo.deepCopy()
+        final data = res.data['data'];
+        if (data is! Map || data['reply'] == null) {
+          return const Success(null);
+        }
+        final replyInfo = ReplyUtils.replyCast(data['reply']);
+        if (Pref.saveReply) {
+          final replyKey = replyInfo.id.toString();
+          final replyBytes = (replyInfo.deepCopy()
                 ..unknownFields.clear()
                 ..clearTrackInfo())
-              .writeToBuffer(),
-        );
+              .writeToBuffer();
+          unawaited(
+            GStorage.ensureReplyBox().then(
+              (b) => b?.put(replyKey, replyBytes),
+            ),
+          );
+        }
         return Success(replyInfo);
       } catch (e, s) {
         Utils.reportError(e, s);
         return const Success(null);
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -712,11 +829,15 @@ abstract final class VideoHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      GStorage.reply?.delete(rpid.toString());
+    if (res.data is Map && res.data['code'] == 0) {
+      if (Pref.saveReply) {
+        unawaited(
+          GStorage.ensureReplyBox().then((b) => b?.delete(rpid.toString())),
+        );
+      }
       return const Success(null);
     } else {
-      return const Error('请退出账号后重新登录');
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -760,7 +881,7 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       if (isBlock) {
         // block
         Pref.setBlackMid(mid);
@@ -770,7 +891,7 @@ abstract final class VideoHttp {
       }
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -779,6 +900,7 @@ abstract final class VideoHttp {
       Api.roomEntryAction,
       queryParameters: {'csrf': Accounts.heartbeat.csrf},
       data: {'room_id': roomId, 'platform': 'pc'},
+      options: Options(extra: const {'silent': true}),
     );
   }
 
@@ -789,7 +911,10 @@ abstract final class VideoHttp {
     return Request().post(
       Api.historyReport,
       data: {'aid': aid, 'type': type, 'csrf': Accounts.heartbeat.csrf},
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
   }
 
@@ -817,7 +942,10 @@ abstract final class VideoHttp {
         'played_time': progress,
         'csrf': Accounts.heartbeat.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
   }
 
@@ -834,7 +962,10 @@ abstract final class VideoHttp {
         'upper_mid': upperMid,
         'csrf': Accounts.heartbeat.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
   }
 
@@ -845,10 +976,11 @@ abstract final class VideoHttp {
       data: {'season_id': seasonId, 'csrf': Accounts.main.csrf},
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['result']['toast']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final result = res.data['result'];
+      return Success(result is Map ? result['toast']?.toString() ?? '' : '');
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -859,10 +991,11 @@ abstract final class VideoHttp {
       data: {'season_id': seasonId, 'csrf': Accounts.main.csrf},
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['result']['toast']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final result = res.data['result'];
+      return Success(result is Map ? result['toast']?.toString() ?? '' : '');
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -879,10 +1012,11 @@ abstract final class VideoHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['result']['toast']);
+    if (res.data is Map && res.data['code'] == 0) {
+      final result = res.data['result'];
+      return Success(result is Map ? result['toast']?.toString() ?? '' : '');
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -896,12 +1030,15 @@ abstract final class VideoHttp {
     final res = await Request().get(
       Api.onlineTotal,
       queryParameters: {'aid': aid, 'bvid': bvid, 'cid': cid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']['total']);
-    } else {
-      return Error(res.data['message']);
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      final total = resData['total']?.toString();
+      if (total != null) {
+        return Success(total);
+      }
     }
+    return Error(res.data is Map ? res.data['message']?.toString() : null);
   }
 
   static Future<LoadingState<AiConclusionData>> aiConclusion({
@@ -914,17 +1051,21 @@ abstract final class VideoHttp {
       'cid': cid,
       'up_mid': ?upMid,
     });
-    final res = await Request().get(Api.aiConclusion, queryParameters: params);
-    final int? code = res.data['code'];
-    if (code == 0) {
-      final int? dataCode = res.data['data']?['code'];
+    final res = await Request().get(
+      Api.aiConclusion,
+      queryParameters: params,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      final rawDataCode = resData['code'];
+      final int? dataCode = rawDataCode is int ? rawDataCode : null;
       if (dataCode == 0) {
-        return Success(AiConclusionData.fromJson(res.data['data']));
+        return Success(AiConclusionData.fromJson(resData));
       } else {
         return Error(null, code: dataCode);
       }
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -945,11 +1086,12 @@ abstract final class VideoHttp {
         'season_id': ?seasonId,
         'ep_id': ?epId,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(PlayInfoData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PlayInfoData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -957,18 +1099,26 @@ abstract final class VideoHttp {
     String subtitleUrl, {
     SubtitleFormat format = .vtt,
   }) async {
-    final res = await Request().get(subtitleUrl.http2https);
-    if (res.data?['body'] case List list) {
-      switch (format) {
-        case .json:
-          throw UnimplementedError();
-        case .vtt:
-          return compute<List, String>(SubtitleUtils.json2Vtt, list);
-        case .srt:
-          return compute<List, String>(SubtitleUtils.json2Srt, list);
+    final url = subtitleUrl.http2https;
+    if (url.isEmpty || Uri.tryParse(url) == null) return null;
+    try {
+      final res = await Request().get(
+        url,
+        options: Options(extra: const {'silent': true}),
+      );
+      final raw = res.data;
+      final data = raw is String ? jsonDecode(raw) : raw;
+      if (data case {'body': final List list}) {
+        return switch (format) {
+          .json => jsonEncode(data),
+          .vtt => await compute<List, String>(SubtitleUtils.json2Vtt, list),
+          .srt => await compute<List, String>(SubtitleUtils.json2Srt, list),
+        };
       }
+      return null;
+    } catch (_) {
+      return null;
     }
-    return null;
   }
 
   // 视频排行
@@ -979,15 +1129,19 @@ abstract final class VideoHttp {
       Api.getRankApi,
       queryParameters: await WbiSign.makSign({'rid': rid, 'type': 'all'}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      final rawList = resData['list'];
       return Success(
-        (res.data['data']['list'] as List)
-            .where(_filterHotAndRank)
-            .map((e) => HotVideoItemModel.fromJson(e))
-            .toList(),
+        rawList is List
+            ? rawList
+                  .whereType<Map<String, dynamic>>()
+                  .where(_filterHotAndRank)
+                  .map(HotVideoItemModel.fromJson)
+                  .toList()
+            : <HotVideoItemModel>[],
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1003,14 +1157,19 @@ abstract final class VideoHttp {
         'season_type': seasonType,
       }),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final result = res.data['result'];
+      final rawList = result is Map ? result['list'] : null;
       return Success(
-        (res.data['result']?['list'] as List?)
-            ?.map((e) => PgcRankItemModel.fromJson(e))
-            .toList(),
+        rawList is List
+            ? rawList
+                  .whereType<Map<String, dynamic>>()
+                  .map(PgcRankItemModel.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1026,14 +1185,19 @@ abstract final class VideoHttp {
         'season_type': seasonType,
       }),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final rawList = data is Map ? data['list'] : null;
       return Success(
-        (res.data['data']?['list'] as List?)
-            ?.map((e) => PgcRankItemModel.fromJson(e))
-            .toList(),
+        rawList is List
+            ? rawList
+                  .whereType<Map<String, dynamic>>()
+                  .map(PgcRankItemModel.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1053,10 +1217,10 @@ abstract final class VideoHttp {
         'uper_mid': ?uperMid,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(VideoNoteData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(VideoNoteData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1073,16 +1237,19 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final rawList = data is Map ? data['list'] : null;
       return Success(
-        (res.data['data']?['list'] as List<dynamic>?)
-            ?.map(
-              (e) => PopularSeriesListItem.fromJson(e as Map<String, dynamic>),
-            )
-            .toList(),
+        rawList is List
+            ? rawList
+                  .whereType<Map<String, dynamic>>()
+                  .map(PopularSeriesListItem.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1103,10 +1270,10 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(PopularSeriesOneData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PopularSeriesOneData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1128,10 +1295,10 @@ abstract final class VideoHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(PopularPreciousData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PopularPreciousData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1158,10 +1325,10 @@ abstract final class VideoHttp {
     };
     AppSign.appSign(params);
     final res = await Request().get(Api.tvPlayUrl, queryParameters: params);
-    if (res.data['code'] == 0) {
-      return Success(PlayUrlModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PlayUrlModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -1182,16 +1349,17 @@ abstract final class VideoHttp {
           'user-agent': BrowserUa.pc,
           'referer': 'https://www.bilibili.com/video/$bvid',
         },
+        extra: const {'silent': true},
       ),
     );
-    if (res.data['code'] == 0) {
-      final data = VideoShotData.fromJson(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      final data = VideoShotData.fromJson(resData);
       if (data.index.isNotEmpty) {
         return Success(data);
       } else {
         return const Error(null);
       }
     }
-    return Error(res.data['message']);
+    return Error(res.data is Map ? res.data['message']?.toString() : null);
   }
 }

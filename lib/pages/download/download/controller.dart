@@ -51,8 +51,28 @@ class DownloadController extends GetxController
   Future<void> _loadList() async {
     await _downloadService.waitForInitialization;
     if (isClosed) return;
+    final wasMultiSelect = enableMultiSelect.value;
+    Set<int>? checkedSeasonIds;
+    Set<String>? checkedPageIds;
+    if (wasMultiSelect) {
+      checkedSeasonIds = <int>{};
+      checkedPageIds = <String>{};
+      for (final season in seasons) {
+        if (season.checked) {
+          if (season.seasonInfo case final info?) {
+            checkedSeasonIds.add(info.id);
+          } else {
+            checkedPageIds.add(season.pageId);
+          }
+        }
+      }
+    }
     if (_downloadService.downloadList.isEmpty) {
       seasons.clear();
+      if (wasMultiSelect) {
+        rxCount.value = 0;
+        enableMultiSelect.value = false;
+      }
       flag.value++;
       return;
     }
@@ -76,7 +96,7 @@ class DownloadController extends GetxController
           page.entries.add(entry);
         } else {
           season.pages.add(
-            entry.toDownloadPageInfo(pageId, sortKey: seasonInfo!.index),
+            entry.toDownloadPageInfo(pageId, sortKey: seasonInfo?.index),
           );
         }
       } else {
@@ -91,35 +111,56 @@ class DownloadController extends GetxController
         );
       }
     }
+    if (wasMultiSelect) {
+      var count = 0;
+      for (final season in list) {
+        final isChecked = season.seasonInfo != null
+            ? checkedSeasonIds!.contains(season.seasonInfo!.id)
+            : checkedPageIds!.contains(season.pageId);
+        if (isChecked) {
+          season.checked = true;
+          count++;
+        }
+      }
+      rxCount.value = count;
+      if (count == 0) {
+        enableMultiSelect.value = false;
+      }
+    }
     seasons.value = list;
     flag.value++;
   }
 
   @override
   void onRemove() {
+    final context = Get.context;
+    if (context == null) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('确定删除选中视频？'),
       onConfirm: () async {
         SmartDialog.showLoading();
-        final watchProgress = GStorage.watchProgress;
-        for (final season in allChecked) {
-          for (final page in season.pages) {
-            await watchProgress.deleteAll(
-              page.entries.map((e) => e.cid.toString()),
-            );
-            await _downloadService.deletePage(
-              pageDirPath: page.dirPath,
-              refresh: false,
-            );
+        try {
+          final watchProgress = GStorage.watchProgress;
+          for (final season in allChecked.toList()) {
+            for (final page in season.pages) {
+              await watchProgress.deleteAll(
+                page.entries.map((e) => e.cid.toString()),
+              );
+              await _downloadService.deletePage(
+                pageDirPath: page.dirPath,
+                refresh: false,
+              );
+            }
           }
+          _downloadService.flagNotifier.refresh();
+          if (!isClosed && enableMultiSelect.value) {
+            rxCount.value = 0;
+            enableMultiSelect.value = false;
+          }
+        } finally {
+          SmartDialog.dismiss();
         }
-        _downloadService.flagNotifier.refresh();
-        if (enableMultiSelect.value) {
-          rxCount.value = 0;
-          enableMultiSelect.value = false;
-        }
-        SmartDialog.dismiss();
       },
     );
   }

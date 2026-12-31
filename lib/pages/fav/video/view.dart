@@ -32,6 +32,7 @@ class _FavVideoPageState extends State<FavVideoPage>
       child: CustomScrollView(
         controller: _favController.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -50,9 +51,10 @@ class _FavVideoPageState extends State<FavVideoPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (BuildContext context, int index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _favController.onLoadMore();
                   }
                   final item = response[index];
@@ -69,10 +71,12 @@ class _FavVideoPageState extends State<FavVideoPage>
                           'mediaId': item.id.toString(),
                         },
                       );
-                      if (res == true) {
-                        _favController.loadingState
-                          ..value.data!.removeAt(index)
-                          ..refresh();
+                      if (res == true && !_favController.isClosed) {
+                        final list = _favController.loadingState.value.dataOrNull;
+                        if (list != null) {
+                          list.removeWhere((e) => e.id == item.id);
+                          _favController.loadingState.refresh();
+                        }
                       }
                     },
                   );

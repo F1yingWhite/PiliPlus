@@ -12,11 +12,11 @@ class SearchArchiveData {
 
   factory SearchArchiveData.fromJson(Map<String, dynamic> json) =>
       SearchArchiveData(
-        list: json['list'] == null
-            ? null
-            : SearchArchiveList.fromJson(json['list'] as Map<String, dynamic>),
-        page: json['page'] == null
-            ? null
-            : Page.fromJson(json['page'] as Map<String, dynamic>),
+        list: json['list'] is Map<String, dynamic>
+            ? SearchArchiveList.fromJson(json['list'] as Map<String, dynamic>)
+            : null,
+        page: json['page'] is Map<String, dynamic>
+            ? Page.fromJson(json['page'] as Map<String, dynamic>)
+            : null,
       );
 }

@@ -54,7 +54,7 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['status'] == true) {
+    if (res.data is Map && res.data['status'] == true) {
       SmartDialog.showToast('举报成功');
     } else {
       SmartDialog.showToast('举报失败');
@@ -88,10 +88,10 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceArticleData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceArticleData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -107,12 +107,17 @@ abstract final class MemberHttp {
         'page_size': 10,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final itemsLists = res.data['data'] is Map
+          ? res.data['data']['items_lists']
+          : null;
       return Success(
-        SpaceSsData.fromJson(res.data['data']?['items_lists'] ?? {}),
+        SpaceSsData.fromJson(
+          itemsLists is Map<String, dynamic> ? itemsLists : const {},
+        ),
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -159,10 +164,10 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceArchiveData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceArchiveData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -180,10 +185,10 @@ abstract final class MemberHttp {
         'web_location': 333.1387,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceAudioData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceAudioData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -200,10 +205,10 @@ abstract final class MemberHttp {
         'web_location': 333.1387,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceCheeseData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceCheeseData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -276,10 +281,10 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -310,10 +315,10 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(MemberInfoModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MemberInfoModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -321,11 +326,12 @@ abstract final class MemberHttp {
     final res = await Request().get(
       Api.userStat,
       queryParameters: {'vmid': mid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      return Success(resData);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -338,11 +344,12 @@ abstract final class MemberHttp {
         'mid': mid,
         'photo': false,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(MemberCardInfoData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MemberCardInfoData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -384,10 +391,14 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(SearchArchiveData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SearchArchiveData.fromJson(resData));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? (errorMsg[res.data['code']] ?? res.data['message']?.toString())
+            : null,
+      );
     }
   }
 
@@ -427,10 +438,14 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(SeasonWebData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SeasonWebData.fromJson(resData));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? (errorMsg[res.data['code']] ?? res.data['message']?.toString())
+            : null,
+      );
     }
   }
 
@@ -439,6 +454,7 @@ abstract final class MemberHttp {
   static Future<LoadingState<DynamicsDataModel>> memberDynamic({
     String? offset,
     required int mid,
+    int depth = 0,
   }) async {
     String dmImgStr = Utils.base64EncodeRandomString(16, 64);
     String dmCoverImgStr = Utils.base64EncodeRandomString(32, 128);
@@ -467,20 +483,29 @@ abstract final class MemberHttp {
         },
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        DynamicsDataModel data = DynamicsDataModel.fromJson(res.data['data']);
-        if (data.loadNext == true &&
+        DynamicsDataModel data = DynamicsDataModel.fromJson(resData);
+        if (depth < 5 &&
+            data.loadNext == true &&
             data.offset?.isNotEmpty == true &&
             data.offset != offset) {
-          return await memberDynamic(offset: data.offset, mid: mid);
+          return await memberDynamic(
+            offset: data.offset,
+            mid: mid,
+            depth: depth + 1,
+          );
         }
         return Success(data);
       } catch (e, s) {
         return Error('$e\n\n$s');
       }
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? (errorMsg[res.data['code']] ?? res.data['message']?.toString())
+            : null,
+      );
     }
   }
 
@@ -501,24 +526,31 @@ abstract final class MemberHttp {
         'web_location': 333.1387,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(DynamicsDataModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DynamicsDataModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   // 查询分组
   static Future<LoadingState<List<MemberTagItemModel>>> followUpTags() async {
-    final res = await Request().get(Api.followUpTag);
-    if (res.data['code'] == 0) {
+    final res = await Request().get(
+      Api.followUpTag,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List)
-            .map((e) => MemberTagItemModel.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(MemberTagItemModel.fromJson)
+                  .toList()
+            : <MemberTagItemModel>[],
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -534,10 +566,10 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -557,10 +589,10 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -582,18 +614,24 @@ abstract final class MemberHttp {
         'order_type': orderType,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
         FollowData(
-          list:
-              (res.data['data'] as List?)
-                  ?.map<FollowItemModel>((e) => FollowItemModel.fromJson(e))
-                  .toList() ??
-              <FollowItemModel>[],
+          list: data is List
+              ? data
+                    .whereType<Map<String, dynamic>>()
+                    .map<FollowItemModel>(FollowItemModel.fromJson)
+                    .toList()
+              : <FollowItemModel>[],
         ),
       );
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? (errorMsg[res.data['code']] ?? res.data['message']?.toString())
+            : null,
+      );
     }
   }
 
@@ -610,10 +648,10 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']['tagid']);
+    if (res.data case {'code': 0, 'data': {'tagid': final int tagid}}) {
+      return Success(tagid);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -634,10 +672,10 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -654,24 +692,31 @@ abstract final class MemberHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   // 获取up置顶
   static Future<LoadingState<List<MemberTagItemModel>?>> getTopVideo() async {
-    final res = await Request().get(Api.getTopVideoApi);
-    if (res.data['code'] == 0) {
+    final res = await Request().get(
+      Api.getTopVideoApi,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)
-            ?.map<MemberTagItemModel>((e) => MemberTagItemModel.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map<MemberTagItemModel>(MemberTagItemModel.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -680,11 +725,12 @@ abstract final class MemberHttp {
     final res = await Request().get(
       Api.getMemberViewApi,
       queryParameters: {'mid': mid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      return Success(resData);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -714,10 +760,10 @@ abstract final class MemberHttp {
         'wts': params['wts'],
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -737,10 +783,10 @@ abstract final class MemberHttp {
         'web_location': 333.1387,
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceOpusData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceOpusData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -761,10 +807,10 @@ abstract final class MemberHttp {
         if (Accounts.main.isLogin) 'csrf': Accounts.main.csrf,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(UpowerRankData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(UpowerRankData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -780,10 +826,10 @@ abstract final class MemberHttp {
         'vmid': mid,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(CoinLikeArcData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(CoinLikeArcData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -799,10 +845,10 @@ abstract final class MemberHttp {
         'vmid': mid,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(CoinLikeArcData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(CoinLikeArcData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -829,10 +875,10 @@ abstract final class MemberHttp {
         "upMid": mid.toString(),
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceShopData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceShopData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -848,10 +894,10 @@ abstract final class MemberHttp {
         'ruid': ruid,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MemberGuardData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MemberGuardData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

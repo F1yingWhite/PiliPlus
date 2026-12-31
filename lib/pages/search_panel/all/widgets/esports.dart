@@ -14,6 +14,7 @@ class SearchEsportsItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (item.contest.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final contest = item.contest.first;
     return Padding(

@@ -205,36 +205,71 @@ class _ToolTip extends SingleChildRenderObjectWidget {
     renderObject
       ..color = color
       ..shadow = shadow
-      ..target = target;
+      ..target = target
+      ..childSize = childSize
+      ..jumpUrl = jumpUrl
+      ..onDismiss = onDismiss;
   }
 }
 
 class _RenderToolTip extends RenderBox
     with RenderObjectWithChildMixin<RenderBox> {
   _RenderToolTip({
-    String? jumpUrl,
-    this._onDismiss,
-    required this._color,
+    this._jumpUrl,
+    this.onDismiss,
+    required Color color,
     required this._shadow,
     required this._target,
     required this._childSize,
-  }) : _hitTestSelf = _onDismiss != null {
-    if (jumpUrl != null && jumpUrl.isNotEmpty) {
-      _tapGestureRecognizer = TapGestureRecognizer()
-        ..onTap = () {
-          _onDismiss?.call();
-          PageUtils.handleWebview(jumpUrl);
-        };
-    }
+  }) : _color = color,
+       _paint = Paint()..color = color {
+    _updateTapRecognizer();
   }
 
-  final VoidCallback? _onDismiss;
+  static final Paint _borderPaint = Paint()
+    ..style = .stroke
+    ..color = const Color(0x1F9E9E9E);
+
+  final Paint _paint;
+
+  Offset? _cachedPaintOffset;
+  RRect? _cachedRRect;
+  Path? _cachedRRectPath;
+  Path? _cachedArrowPath;
+
+  VoidCallback? onDismiss;
+
+  String? _jumpUrl;
+  String? get jumpUrl => _jumpUrl;
+  set jumpUrl(String? value) {
+    if (_jumpUrl == value) return;
+    _jumpUrl = value;
+    _updateTapRecognizer();
+  }
+
   late bool _isChildHit = false;
   TapGestureRecognizer? _tapGestureRecognizer;
 
-  final bool _hitTestSelf;
+  void _handleTap() {
+    onDismiss?.call();
+    if (_jumpUrl case final url? when url.isNotEmpty) {
+      PageUtils.handleWebview(url);
+    }
+  }
+
+  void _updateTapRecognizer() {
+    if (_jumpUrl != null && _jumpUrl!.isNotEmpty) {
+      _tapGestureRecognizer ??= TapGestureRecognizer()..onTap = _handleTap;
+    } else {
+      _tapGestureRecognizer
+        ?..onTap = null
+        ..dispose();
+      _tapGestureRecognizer = null;
+    }
+  }
+
   @override
-  bool hitTestSelf(Offset position) => _hitTestSelf;
+  bool hitTestSelf(Offset position) => onDismiss != null;
 
   @override
   void handleEvent(PointerEvent event, HitTestEntry<HitTestTarget> entry) {
@@ -242,14 +277,14 @@ class _RenderToolTip extends RenderBox
       if (_isChildHit) {
         _tapGestureRecognizer?.addPointer(event);
       } else {
-        _onDismiss?.call();
+        onDismiss?.call();
       }
     }
   }
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (_hitTestSelf) {
+    if (onDismiss != null) {
       _isChildHit = child!.size.contains(position - _offset);
       result.add(BoxHitTestEntry(this, position));
       return true;
@@ -266,13 +301,20 @@ class _RenderToolTip extends RenderBox
     super.dispose();
   }
 
-  final Size _childSize;
+  Size _childSize;
+  Size get childSize => _childSize;
+  set childSize(Size value) {
+    if (_childSize == value) return;
+    _childSize = value;
+    markNeedsLayout();
+  }
 
   Color _color;
   Color get color => _color;
   set color(Color value) {
     if (_color == value) return;
     _color = value;
+    _paint.color = value;
     markNeedsPaint();
   }
 
@@ -289,7 +331,7 @@ class _RenderToolTip extends RenderBox
   set target(Offset value) {
     if (_target == value) return;
     _target = value;
-    markNeedsPaint();
+    markNeedsLayout();
   }
 
   bool _invert = false;
@@ -326,6 +368,48 @@ class _RenderToolTip extends RenderBox
       );
       _offset = Offset(offset.dx, offset.dy - indicatorSize.height + 1);
     }
+    _cachedRRect = null;
+    _cachedRRectPath = null;
+    _cachedArrowPath = null;
+  }
+
+  void _ensureGeometry(Offset paintOffset, Size overlaySize) {
+    if (_cachedRRect != null && _cachedPaintOffset == paintOffset) {
+      return;
+    }
+    _cachedPaintOffset = paintOffset;
+    final rrect = RRect.fromRectAndRadius(
+      paintOffset & overlaySize,
+      const .circular(8),
+    );
+    _cachedRRect = rrect;
+    _cachedRRectPath = Path()..addRRect(rrect);
+
+    if (_invert) {
+      final offset_ = Offset(
+        target.dx - indicatorSize.width / 2,
+        paintOffset.dy - indicatorSize.height,
+      );
+      _cachedArrowPath = Path()
+        ..moveTo(offset_.dx, offset_.dy + indicatorSize.height)
+        ..lineTo(offset_.dx + indicatorSize.width / 2, offset_.dy)
+        ..lineTo(
+          offset_.dx + indicatorSize.width,
+          offset_.dy + indicatorSize.height,
+        );
+    } else {
+      final offset_ = Offset(
+        target.dx - indicatorSize.width / 2,
+        paintOffset.dy + overlaySize.height - 1,
+      );
+      _cachedArrowPath = Path()
+        ..moveTo(offset_.dx, offset_.dy)
+        ..lineTo(
+          offset_.dx + indicatorSize.width / 2,
+          offset_.dy + indicatorSize.height,
+        )
+        ..lineTo(offset_.dx + indicatorSize.width, offset_.dy);
+    }
   }
 
   @override
@@ -333,52 +417,23 @@ class _RenderToolTip extends RenderBox
     final canvas = context.canvas;
     offset += _offset;
 
-    final overlaySize = child!.size;
-    final rrect = RRect.fromRectAndRadius(
-      offset & overlaySize,
-      const .circular(8),
-    );
-    final paint = Paint()..color = color;
-    canvas
-      ..drawShadow(Path()..addRRect(rrect), shadow, 2, true)
-      ..drawRRect(rrect, paint);
+    _ensureGeometry(offset, child!.size);
+    final rrect = _cachedRRect!;
+    final rrectPath = _cachedRRectPath!;
+    final arrowPath = _cachedArrowPath!;
 
-    final Path path;
+    canvas
+      ..drawShadow(rrectPath, shadow, 2, true)
+      ..drawRRect(rrect, _paint);
+
     if (_invert) {
-      final offset_ = Offset(
-        target.dx - indicatorSize.width / 2,
-        offset.dy - indicatorSize.height,
-      );
-      path = Path()
-        ..moveTo(offset_.dx, offset_.dy + indicatorSize.height)
-        ..lineTo(offset_.dx + indicatorSize.width / 2, offset_.dy)
-        ..lineTo(
-          offset_.dx + indicatorSize.width,
-          offset_.dy + indicatorSize.height,
-        );
       canvas
-        ..drawPath(path, paint)
-        ..drawPath(
-          path,
-          paint
-            ..style = .stroke
-            ..color = const Color(0x1F9E9E9E),
-        );
+        ..drawPath(arrowPath, _paint)
+        ..drawPath(arrowPath, _borderPaint);
     } else {
-      final offset_ = Offset(
-        target.dx - indicatorSize.width / 2,
-        offset.dy + overlaySize.height - 1,
-      );
-      path = Path()
-        ..moveTo(offset_.dx, offset_.dy)
-        ..lineTo(
-          offset_.dx + indicatorSize.width / 2,
-          offset_.dy + indicatorSize.height,
-        )
-        ..lineTo(offset_.dx + indicatorSize.width, offset_.dy);
       canvas
-        ..drawShadow(path, shadow, 2, true)
-        ..drawPath(path, paint);
+        ..drawShadow(arrowPath, shadow, 2, true)
+        ..drawPath(arrowPath, _paint);
     }
 
     context.paintChild(child!, offset);

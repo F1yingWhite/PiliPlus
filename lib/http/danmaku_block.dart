@@ -8,10 +8,10 @@ import 'package:dio/dio.dart';
 abstract final class DanmakuFilterHttp {
   static Future<LoadingState<DanmakuBlockDataModel>> danmakuFilter() async {
     final res = await Request().get(Api.danmakuFilter);
-    if (res.data['code'] == 0) {
-      return Success(DanmakuBlockDataModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DanmakuBlockDataModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -24,10 +24,10 @@ abstract final class DanmakuFilterHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -44,10 +44,10 @@ abstract final class DanmakuFilterHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(SimpleRule.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SimpleRule.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

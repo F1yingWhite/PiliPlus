@@ -5,14 +5,20 @@ class Guard {
   Object? count;
   List<Owner>? item;
 
+  static final RegExp _countRegExp = RegExp(r'^(\d+)');
+
   Guard.fromJson(Map<String, dynamic> json) {
-    uri = json['uri'] as String?;
-    item = (json['item'] as List<dynamic>?)
-        ?.map((e) => Owner.fromJson(e as Map<String, dynamic>))
-        .toList();
-    final String? desc = json['desc'];
+    uri = json['uri']?.toString();
+    final rawItem = json['item'];
+    if (rawItem is List) {
+      item = rawItem
+          .whereType<Map<String, dynamic>>()
+          .map(Owner.fromJson)
+          .toList();
+    }
+    final desc = json['desc']?.toString();
     if (desc != null) {
-      count = RegExp(r'^(\d+)').firstMatch(desc)?.group(1);
+      count = _countRegExp.firstMatch(desc)?.group(1);
     }
   }
 }

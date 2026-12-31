@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 
 mixin PageOrderMixin<R, T> on CommonListController<R, T> {
@@ -13,7 +15,9 @@ mixin PageOrderMixin<R, T> on CommonListController<R, T> {
   set page(int value) {
     if (pageDesc) {
       if (value == 1) {
-        super.page = (count / ps).ceil();
+        super.page = ps > 0 ? math.max(1, (count / ps).ceil()) : 1;
+      } else if (super.page <= 1) {
+        isEnd = true;
       } else {
         super.page--;
       }

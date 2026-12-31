@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -10,6 +13,7 @@ import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide DraggableScrollableSheet;
 
@@ -22,6 +26,13 @@ class DynamicsPage extends StatefulWidget {
 
 class _DynamicsPageState extends CommonPageState<DynamicsPage>
     with AutomaticKeepAliveClientMixin {
+  static final List<Widget> _tabs = DynamicsTabType.values
+      .map((e) => Tab(text: e.label))
+      .toList();
+  static final List<Widget> _pages = DynamicsTabType.values
+      .map((e) => DynamicsTabPage(dynamicsType: e))
+      .toList();
+
   final _dynamicsController = Get.putOrFind(DynamicsController.new);
   UpPanelPosition get upPanelPosition => _dynamicsController.upPanelPosition;
   late final MainController _mainController = Get.find<MainController>();
@@ -31,9 +42,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
 
   Widget _createDynamicBtn(ColorScheme colorScheme, {bool isRight = true}) =>
       Container(
-        width: 34,
-        height: 34,
-        margin: isRight ? const .only(right: 16) : const .only(left: 16),
+        width: 40,
+        height: 40,
+        margin: isRight ? const .only(right: 12) : const .only(left: 12),
         child: IconButton(
           tooltip: '发布动态',
           style: ButtonStyle(
@@ -54,12 +65,18 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   Widget upPanelPart(ColorScheme colorScheme) {
     final isTop = upPanelPosition == .top;
     final needBg = upPanelPosition.index > 2;
+    final topHeight = isTop
+        ? math.max(
+            76.0,
+            44.0 + MediaQuery.textScalerOf(context).scale(28.0).ceilToDouble(),
+          )
+        : null;
     return Material(
       type: needBg ? .canvas : .transparency,
       color: needBg ? colorScheme.surface : null,
       child: SizedBox(
         width: isTop ? null : 64,
-        height: isTop ? 76 : null,
+        height: topHeight,
         child: NotificationListener<ScrollEndNotification>(
           onNotification: (notification) {
             final metrics = notification.metrics;
@@ -85,6 +102,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       ),
       Error() => Center(
         child: IconButton(
+          tooltip: '刷新',
           icon: const Icon(Icons.refresh),
           onPressed: _dynamicsController.onReload,
         ),
@@ -125,9 +143,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
 
     Widget child = tabBarView(
       controller: _dynamicsController.tabController,
-      children: DynamicsTabType.values
-          .map((e) => DynamicsTabPage(dynamicsType: e))
-          .toList(),
+      children: _pages,
     );
 
     switch (upPanelPosition) {
@@ -175,27 +191,29 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           children: [
             ?leading,
             Expanded(
-              child: TabBar(
-                dividerHeight: 0,
-                isScrollable: true,
-                tabAlignment: .start,
-                dividerColor: Colors.transparent,
-                labelColor: colorScheme.primary,
-                indicatorColor: colorScheme.primary,
-                controller: _dynamicsController.tabController,
-                unselectedLabelColor: colorScheme.onSurface,
-                labelStyle:
-                    TabBarTheme.of(context).labelStyle
-                        ?.copyWith(fontSize: 13) ??
-                    const TextStyle(fontSize: 13),
-                tabs: DynamicsTabType.values
-                    .map((e) => Tab(text: e.label))
-                    .toList(),
-                onTap: (index) {
-                  if (!_dynamicsController.tabController.indexIsChanging) {
-                    _dynamicsController.animateToTop();
-                  }
-                },
+              child: RepaintBoundary(
+                child: TabBar(
+                  dividerHeight: 0,
+                  isScrollable: true,
+                  tabAlignment: .start,
+                  splashBorderRadius: Style.mdRadius,
+                  dividerColor: Colors.transparent,
+                  labelColor: colorScheme.primary,
+                  indicatorColor: colorScheme.primary,
+                  controller: _dynamicsController.tabController,
+                  unselectedLabelColor: colorScheme.onSurface,
+                  labelStyle:
+                      TabBarTheme.of(context).labelStyle
+                          ?.copyWith(fontSize: 13) ??
+                      const TextStyle(fontSize: 13),
+                  tabs: _tabs,
+                  onTap: (index) {
+                    feedBackSelection();
+                    if (!_dynamicsController.tabController.indexIsChanging) {
+                      _dynamicsController.animateToTop();
+                    }
+                  },
+                ),
               ),
             ),
             actions,

@@ -1,13 +1,16 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Eva3Opus {
   Eva3OpusInfo? info;
 
   Eva3Opus({this.info});
 
-  factory Eva3Opus.fromJson(Map<String, dynamic> json) => Eva3Opus(
-    info: json['info'] == null
-        ? null
-        : Eva3OpusInfo.fromJson(json['info'] as Map<String, dynamic>),
-  );
+  factory Eva3Opus.fromJson(Map<String, dynamic> json) {
+    final info = json['info'];
+    return Eva3Opus(
+      info: info is Map<String, dynamic> ? Eva3OpusInfo.fromJson(info) : null,
+    );
+  }
 }
 
 class Eva3OpusInfo {
@@ -35,20 +38,30 @@ class Eva3OpusInfo {
     this.cardType,
   });
 
-  factory Eva3OpusInfo.fromJson(Map<String, dynamic> json) => Eva3OpusInfo(
-    opusId: json['opus_id'] as String?,
-    title: json['title'] as String?,
-    content: json['content'] as String?,
-    jumpUrl: json['jump_url'] as String?,
-    authorName: json['author_name'] as String?,
-    view: json['view'] as String?,
-    reply: json['reply'] as String?,
-    pics: (json['pics'] as List<dynamic>?)
-        ?.map((e) => Eva3OpusPic.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    badge: json['badge'] as String?,
-    cardType: json['card_type'] as String?,
-  );
+  factory Eva3OpusInfo.fromJson(Map<String, dynamic> json) {
+    final pics = json['pics'];
+    return Eva3OpusInfo(
+      opusId: json['opus_id'] is String ? json['opus_id'] as String : null,
+      title: json['title'] is String ? json['title'] as String : null,
+      content: json['content'] is String ? json['content'] as String : null,
+      jumpUrl: json['jump_url'] is String ? json['jump_url'] as String : null,
+      authorName: json['author_name'] is String
+          ? json['author_name'] as String
+          : null,
+      view: json['view'] is String ? json['view'] as String : null,
+      reply: json['reply'] is String ? json['reply'] as String : null,
+      pics: pics is List
+          ? pics
+                .whereType<Map<String, dynamic>>()
+                .map(Eva3OpusPic.fromJson)
+                .toList()
+          : null,
+      badge: json['badge'] is String ? json['badge'] as String : null,
+      cardType: json['card_type'] is String
+          ? json['card_type'] as String
+          : null,
+    );
+  }
 }
 
 class Eva3OpusPic {
@@ -72,14 +85,32 @@ class Eva3OpusPic {
     this.liveVideoSize,
   });
 
-  factory Eva3OpusPic.fromJson(Map<String, dynamic> json) => Eva3OpusPic(
-    src: json['src'] as String?,
-    width: json['width'] as String?,
-    height: json['height'] as String?,
-    size: (json['size'] as num?)?.toDouble(),
-    srcDark: json['src_dark'] as String?,
-    isLivePhoto: json['is_live_photo'] as bool?,
-    liveVideoUrl: json['live_video_url'] as String?,
-    liveVideoSize: json['live_video_size'] as int?,
-  );
+  factory Eva3OpusPic.fromJson(Map<String, dynamic> json) {
+    final rawSize = json['size'];
+    double? size;
+    if (rawSize is num) {
+      if (rawSize.isFinite) {
+        size = rawSize.toDouble();
+      }
+    } else if (rawSize is String) {
+      final parsed = double.tryParse(rawSize);
+      if (parsed != null && parsed.isFinite) {
+        size = parsed;
+      }
+    }
+    return Eva3OpusPic(
+      src: json['src'] is String ? json['src'] as String : null,
+      width: json['width'] is String ? json['width'] as String : null,
+      height: json['height'] is String ? json['height'] as String : null,
+      size: size,
+      srcDark: json['src_dark'] is String ? json['src_dark'] as String : null,
+      isLivePhoto: json['is_live_photo'] is bool
+          ? json['is_live_photo'] as bool
+          : null,
+      liveVideoUrl: json['live_video_url'] is String
+          ? json['live_video_url'] as String
+          : null,
+      liveVideoSize: safeToInt(json['live_video_size']),
+    );
+  }
 }

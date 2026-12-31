@@ -12,7 +12,7 @@ class MediaPgcSkeleton extends StatefulWidget {
 class _MediaPgcSkeletonState extends State<MediaPgcSkeleton> {
   @override
   Widget build(BuildContext context) {
-    final bgColor = ColorScheme.of(context).onInverseSurface;
+    final bgColor = Skeleton.blockColor(ColorScheme.of(context));
     return Skeleton(
       child: Padding(
         padding: const .symmetric(horizontal: Style.safeSpace, vertical: 5),

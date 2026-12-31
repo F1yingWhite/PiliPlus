@@ -33,10 +33,15 @@ class VideoCardV extends StatelessWidget {
   Future<void> onPushDetail() async {
     switch (videoItem.goto) {
       case 'bangumi':
-        PageUtils.viewPgc(epId: videoItem.param!);
+        if (videoItem.param case final param?) {
+          PageUtils.viewPgc(epId: param);
+        }
         break;
       case 'av':
-        var bvid = videoItem.bvid ?? IdUtils.av2bv(videoItem.aid!);
+        final bvid =
+            videoItem.bvid ??
+            (videoItem.aid != null ? IdUtils.av2bv(videoItem.aid!) : null);
+        if (bvid == null) return;
         var cid = videoItem.cid;
         Dimension? dimension;
         if (videoItem is RcmdVideoItemAppModel) {
@@ -62,15 +67,17 @@ class VideoCardV extends StatelessWidget {
         break;
       // 动态
       case 'picture':
+        final uri = videoItem.uri;
+        if (uri == null || uri.isEmpty) return;
         try {
-          PiliScheme.routePushFromUrl(videoItem.uri!);
+          PiliScheme.routePushFromUrl(uri);
         } catch (err) {
           SmartDialog.showToast(err.toString());
         }
         break;
       default:
-        if (videoItem.uri?.isNotEmpty == true) {
-          PiliScheme.routePushFromUrl(videoItem.uri!);
+        if (videoItem.uri case final uri? when uri.isNotEmpty) {
+          PiliScheme.routePushFromUrl(uri);
         }
     }
   }
@@ -123,12 +130,13 @@ class VideoCardV extends StatelessWidget {
         ),
         if (videoItem.goto == 'av')
           Positioned(
-            right: -5,
-            bottom: -2,
-            width: 29,
-            height: 29,
+            right: 0,
+            bottom: 0,
+            width: 40,
+            height: 40,
             child: VideoPopupMenu(
-              iconSize: 17,
+              iconSize: 16,
+              padding: const EdgeInsets.fromLTRB(18, 16, 4, 6),
               videoItem: videoItem,
               onRemove: onRemove,
             ),
@@ -166,11 +174,17 @@ class VideoCardV extends StatelessWidget {
                     fontSize: 9,
                   ),
                 if (videoItem.rcmdReason != null)
-                  PBadge(
-                    text: videoItem.rcmdReason,
-                    isStack: false,
-                    size: .small,
-                    type: .secondary,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: PBadge(
+                        text: videoItem.rcmdReason,
+                        isStack: false,
+                        size: .small,
+                        type: .secondary,
+                      ),
+                    ),
                   ),
                 if (videoItem.goto == 'picture')
                   const PBadge(
@@ -201,7 +215,7 @@ class VideoCardV extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (videoItem.goto == 'av') const SizedBox(width: 10),
+                if (videoItem.goto == 'av') const SizedBox(width: 14),
               ],
             ),
           ],
@@ -214,37 +228,67 @@ class VideoCardV extends StatelessWidget {
   static final longFormat = DateFormat('yy-M-d');
 
   Widget videoStat(ThemeData theme) {
-    return Row(
+    final statColor = theme.colorScheme.outline.withValues(alpha: 0.8);
+    final stats = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         StatWidget(
           type: .play,
           value: videoItem.stat.view,
+          color: statColor,
         ),
         if (videoItem.goto != 'picture') ...[
           const SizedBox(width: 4),
           StatWidget(
             type: .danmaku,
             value: videoItem.stat.danmu,
+            color: statColor,
           ),
         ],
-        if (videoItem is RcmdVideoItemModel) ...[
-          const Spacer(),
-          Text.rich(
-            maxLines: 1,
-            TextSpan(
-              style: TextStyle(
-                fontSize: theme.textTheme.labelSmall!.fontSize,
-                color: theme.colorScheme.outline.withValues(alpha: 0.8),
-              ),
-              text: DateFormatUtils.dateFormat(
+      ],
+    );
+    if (videoItem is! RcmdVideoItemModel) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: stats,
+        ),
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          flex: 2,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: stats,
+            ),
+          ),
+        ),
+        Flexible(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: Text(
+              DateFormatUtils.dateFormat(
                 videoItem.pubdate,
                 short: shortFormat,
                 long: longFormat,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: theme.textTheme.labelSmall!.fontSize,
+                color: statColor,
+              ),
             ),
           ),
-          const SizedBox(width: 2),
-        ],
+        ),
       ],
     );
   }

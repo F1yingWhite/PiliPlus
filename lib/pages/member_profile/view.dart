@@ -48,6 +48,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late final _imagePicker = ImagePicker();
   AccountService accountService = Get.find<AccountService>();
   late ThemeData theme;
+  bool _isUpdating = false;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
@@ -64,6 +66,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     _textController.dispose();
     super.dispose();
   }
@@ -86,38 +90,48 @@ class _EditProfilePageState extends State<EditProfilePage> {
       's_locale': 'zh_CN',
       'statistics': Constants.statistics,
     };
-    Request()
-        .get(
-          '${HttpString.appBaseUrl}/x/v2/account/myinfo',
-          queryParameters: data,
-        )
-        .then((res) {
-          if (mounted) {
-            setState(() {
-              if (res.data['code'] == 0) {
-                AccountMyInfoData data = AccountMyInfoData.fromJson(
-                  res.data['data'],
-                );
-                _loadingState = Success(data);
-                accountService.face.value = data.face!;
-                try {
-                  UserInfoData userInfo = Pref.userInfoCache!
-                    ..uname = data.name
-                    ..face = data.face;
-                  GStorage.userInfo.put('userInfoCache', userInfo);
-                } catch (_) {}
-                try {
-                  Get.find<MineController>().userInfo
-                    ..value.uname = data.name
-                    ..value.face = data.face
-                    ..refresh();
-                } catch (_) {}
-              } else {
-                _loadingState = Error(res.data['message']);
-              }
-            });
+    try {
+      final res = await Request().get(
+        '${HttpString.appBaseUrl}/x/v2/account/myinfo',
+        queryParameters: data,
+      );
+      if (!mounted) return;
+      final resData = res.data;
+      setState(() {
+        if (resData is Map &&
+            resData['code'] == 0 &&
+            resData['data'] is Map<String, dynamic>) {
+          AccountMyInfoData info = AccountMyInfoData.fromJson(
+            resData['data'] as Map<String, dynamic>,
+          );
+          _loadingState = Success(info);
+          if (info.face != null) {
+            accountService.face.value = info.face!;
           }
+          try {
+            UserInfoData userInfo = Pref.userInfoCache!
+              ..uname = info.name
+              ..face = info.face;
+            GStorage.userInfo.put('userInfoCache', userInfo);
+          } catch (_) {}
+          try {
+            Get.find<MineController>().userInfo
+              ..value.uname = info.name
+              ..value.face = info.face
+              ..refresh();
+          } catch (_) {}
+        } else {
+          final msg = resData is Map ? resData['message']?.toString() : null;
+          _loadingState = Error(msg ?? '获取账号资料失败');
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingState = Error(e.toString());
         });
+      }
+    }
   }
 
   Widget _buildBody() {
@@ -160,15 +174,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 divider,
                 _item(
                   title: '昵称',
-                  text: response.name,
+                  text: response.name ?? '',
                   onTap: () {
-                    if (response.coins! < 6) {
+                    if ((response.coins ?? 0) < 6) {
                       SmartDialog.showToast('硬币不足');
                     } else {
                       _editDialog(
                         type: ProfileType.uname,
                         title: '昵称',
-                        text: response.name!,
+                        text: response.name ?? '',
                       );
                     }
                   },
@@ -176,30 +190,41 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 divider,
                 _item(
                   title: '性别',
-                  text: _sex(response.sex!),
+                  text: _sex(response.sex ?? 0),
                   onTap: () => showDialog(
                     context: context,
-                    builder: (context_) => _sexDialog(response.sex!),
+                    builder: (dialogContext) =>
+                        _sexDialog(dialogContext, response.sex ?? 0),
                   ),
                 ),
                 divider,
                 _item(
                   title: '出生年月',
                   text: response.birthday,
-                  onTap: () =>
-                      showDatePicker(
-                        context: context,
-                        initialDate: DateTime.parse(response.birthday!),
-                        firstDate: DateTime(0001, 1, 1),
-                        lastDate: DateTime.now(),
-                      ).then((res) {
-                        if (res != null) {
-                          _update(
-                            type: ProfileType.birthday,
-                            datum: DateFormatUtils.longFormat.format(res),
-                          );
-                        }
-                      }),
+                  onTap: () {
+                    final firstDate = DateTime(0001, 1, 1);
+                    final lastDate = DateTime.now();
+                    var initialDate =
+                        DateTime.tryParse(response.birthday ?? '') ?? lastDate;
+                    if (initialDate.isBefore(firstDate)) {
+                      initialDate = firstDate;
+                    } else if (initialDate.isAfter(lastDate)) {
+                      initialDate = lastDate;
+                    }
+                    showDatePicker(
+                      context: context,
+                      initialDate: initialDate,
+                      firstDate: firstDate,
+                      lastDate: lastDate,
+                    ).then((res) {
+                      if (res != null) {
+                        _update(
+                          type: ProfileType.birthday,
+                          datum: DateFormatUtils.longFormat.format(res),
+                        );
+                      }
+                    });
+                  },
                 ),
                 divider,
                 _item(
@@ -245,19 +270,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
     };
   }
 
-  Widget _sexDialog(int current) {
+  Widget _sexDialog(BuildContext dialogContext, int current) {
     return SimpleDialog(
       clipBehavior: Clip.hardEdge,
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
       children: [
-        _sexDialogItem(1, current, '男'),
-        _sexDialogItem(0, current, '保密'),
-        _sexDialogItem(2, current, '女'),
+        _sexDialogItem(dialogContext, 1, current, '男'),
+        _sexDialogItem(dialogContext, 0, current, '保密'),
+        _sexDialogItem(dialogContext, 2, current, '女'),
       ],
     );
   }
 
   Widget _sexDialogItem(
+    BuildContext dialogContext,
     int sex,
     int current,
     String text,
@@ -274,7 +300,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
       ),
       trailing: current == sex ? const Icon(size: 22, Icons.check) : null,
       onTap: () {
-        Get.back();
+        if (dialogContext.mounted) {
+          Navigator.of(dialogContext).pop();
+        }
         _update(type: ProfileType.sex, datum: sex);
       },
     );
@@ -289,8 +317,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
     final lines = type == ProfileType.uname ? 1 : 4;
     showDialog(
       context: context,
-      builder: (BuildContext context) {
-        final theme = Theme.of(context);
+      builder: (BuildContext dialogContext) {
+        final theme = Theme.of(dialogContext);
         return AlertDialog(
           title: Text('修改$title'),
           content: TextField(
@@ -317,7 +345,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           actions: [
             TextButton(
-              onPressed: Get.back,
+              onPressed: () {
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
               child: Text(
                 '取消',
                 style: TextStyle(color: theme.colorScheme.outline),
@@ -328,7 +360,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 if (_textController.text == text) {
                   SmartDialog.showToast('与原$title相同');
                 } else {
-                  _update(type: type);
+                  _update(type: type, dialogContext: dialogContext);
                 }
               },
               child: const Text('确定'),
@@ -342,74 +374,83 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<void> _update({
     required ProfileType type,
     dynamic datum,
+    BuildContext? dialogContext,
   }) async {
+    if (_isUpdating) return;
     final accessKey = Accounts.main.accessKey;
     if (accessKey == null || accessKey.isEmpty) {
       SmartDialog.showToast('请退出账号后重新登录');
       return;
     }
-    final data = <String, String>{
-      'access_key': accessKey,
-      'build': '2001100',
-      'c_locale': 'zh_CN',
-      'channel': 'master',
-      'mobi_app': 'android_hd',
-      'platform': 'android',
-      's_locale': 'zh_CN',
-      'statistics': Constants.statistics,
-      if (type == ProfileType.uname)
-        'uname': _textController.text
-      else if (type == ProfileType.sign)
-        'user_sign': _textController.text
-      else if (type == ProfileType.birthday)
-        'birthday': datum
-      else if (type == ProfileType.sex)
-        'sex': datum.toString(),
-    };
-    AppSign.appSign(data);
-    Request()
-        .post(
-          '/x/member/app/${type.name}/update',
-          data: data,
-          options: Options(
-            contentType: Headers.formUrlEncodedContentType,
-          ),
-        )
-        .then((res) {
-          if (res.data['code'] == 0) {
-            AccountMyInfoData data = _loadingState.data;
-            if (type == ProfileType.uname) {
-              data
-                ..name = _textController.text
-                ..coins = data.coins! - 6;
-              try {
-                UserInfoData userInfo = Pref.userInfoCache!
-                  ..uname = _textController.text;
-                GStorage.userInfo.put('userInfoCache', userInfo);
-              } catch (_) {}
-              try {
-                Get.find<MineController>().userInfo
-                  ..value.uname = _textController.text
-                  ..refresh();
-              } catch (_) {}
-            } else if (type == ProfileType.sign) {
-              data.sign = _textController.text;
-            } else if (type == ProfileType.birthday) {
-              data.birthday = datum;
-            } else if (type == ProfileType.sex) {
-              data.sex = datum;
-            }
-            SmartDialog.showToast('修改成功');
-            if (mounted) {
-              setState(() {});
-            }
-            if (type == ProfileType.uname || type == ProfileType.sign) {
-              Get.back();
-            }
-          } else {
-            SmartDialog.showToast(res.data['message']);
+    final newValue = _textController.text;
+    _isUpdating = true;
+    try {
+      final data = <String, String>{
+        'access_key': accessKey,
+        'build': '2001100',
+        'c_locale': 'zh_CN',
+        'channel': 'master',
+        'mobi_app': 'android_hd',
+        'platform': 'android',
+        's_locale': 'zh_CN',
+        'statistics': Constants.statistics,
+        if (type == ProfileType.uname)
+          'uname': newValue
+        else if (type == ProfileType.sign)
+          'user_sign': newValue
+        else if (type == ProfileType.birthday)
+          'birthday': datum
+        else if (type == ProfileType.sex)
+          'sex': datum.toString(),
+      };
+      AppSign.appSign(data);
+      final res = await Request().post(
+        '/x/member/app/${type.name}/update',
+        data: data,
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+        ),
+      );
+      final resData = res.data;
+      if (resData is Map && resData['code'] == 0) {
+        if (_loadingState case Success(response: final info)) {
+          if (type == ProfileType.uname) {
+            info
+              ..name = newValue
+              ..coins = (info.coins ?? 0) - 6;
+            try {
+              UserInfoData userInfo = Pref.userInfoCache!..uname = newValue;
+              GStorage.userInfo.put('userInfoCache', userInfo);
+            } catch (_) {}
+            try {
+              Get.find<MineController>().userInfo
+                ..value.uname = newValue
+                ..refresh();
+            } catch (_) {}
+          } else if (type == ProfileType.sign) {
+            info.sign = newValue;
+          } else if (type == ProfileType.birthday) {
+            info.birthday = datum;
+          } else if (type == ProfileType.sex) {
+            info.sex = datum;
           }
-        });
+        }
+        SmartDialog.showToast('修改成功');
+        if (mounted) {
+          setState(() {});
+        }
+        if (dialogContext != null && dialogContext.mounted) {
+          Navigator.of(dialogContext).pop();
+        }
+      } else {
+        final msg = resData is Map ? resData['message']?.toString() : null;
+        SmartDialog.showToast(msg ?? '修改失败');
+      }
+    } catch (e) {
+      SmartDialog.showToast(e.toString());
+    } finally {
+      _isUpdating = false;
+    }
   }
 
   String _sex(int sex) {
@@ -513,33 +554,39 @@ class _EditProfilePageState extends State<EditProfilePage> {
           imagePath = croppedFile?.path;
         }
         if (imagePath != null) {
-          Request()
-              .post(
-                '/x/member/web/face/update',
-                queryParameters: {
-                  'csrf': Accounts.main.csrf,
-                },
-                data: FormData.fromMap({
-                  'dopost': 'save',
-                  'DisplayRank': 10000,
-                  'face': await MultipartFile.fromFile(imagePath),
-                }),
-              )
-              .then((res) {
-                if (res.data['code'] == 0) {
-                  SmartDialog.showToast('修改成功');
-                  Timer(const Duration(milliseconds: 500), () {
-                    if (mounted) {
-                      _getInfo();
-                    }
-                  });
-                } else {
-                  SmartDialog.showToast(res.data['message']);
-                }
-                if (PlatformUtils.isMobile && imagePath != null) {
-                  File(imagePath).tryDel();
+          final uploadPath = imagePath;
+          try {
+            final res = await Request().post(
+              '/x/member/web/face/update',
+              queryParameters: {
+                'csrf': Accounts.main.csrf,
+              },
+              data: FormData.fromMap({
+                'dopost': 'save',
+                'DisplayRank': 10000,
+                'face': await MultipartFile.fromFile(uploadPath),
+              }),
+            );
+            final resData = res.data;
+            if (resData is Map && resData['code'] == 0) {
+              SmartDialog.showToast('修改成功');
+              _refreshTimer?.cancel();
+              _refreshTimer = Timer(const Duration(milliseconds: 500), () {
+                _refreshTimer = null;
+                if (mounted) {
+                  _getInfo();
                 }
               });
+            } else {
+              final msg =
+                  resData is Map ? resData['message']?.toString() : null;
+              SmartDialog.showToast(msg ?? '修改失败');
+            }
+          } finally {
+            if (PlatformUtils.isMobile) {
+              File(uploadPath).tryDel();
+            }
+          }
         }
       }
     } catch (e) {

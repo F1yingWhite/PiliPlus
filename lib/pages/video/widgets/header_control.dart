@@ -42,8 +42,10 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -135,9 +137,11 @@ class HeaderControl extends StatefulWidget {
     required PlPlayerController ctr,
   }) {
     if (Accounts.main.isLogin) {
+      final cid = ctr.cid;
+      if (cid == null) return Future.value();
       return autoWrapReportDialog(
         context,
-        mid: () => int.parse(extra.mid),
+        mid: () => int.tryParse(extra.mid) ?? 0,
         ReportOptions.danmakuReport,
         withContent: ReportOptions.danmakuReportCheck,
         contentRequired: ReportOptions.danmakuReportCheck,
@@ -152,7 +156,7 @@ class HeaderControl extends StatefulWidget {
           }
           return DanmakuHttp.danmakuReport(
             reason: reasonType,
-            cid: ctr.cid!,
+            cid: cid,
             id: extra.id,
             content: reasonDesc,
           );
@@ -259,8 +263,16 @@ class HeaderControlState extends State<HeaderControl>
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14),
               children: [
@@ -278,7 +290,7 @@ class HeaderControlState extends State<HeaderControl>
                     dense: true,
                     onTap: () {
                       Get.back();
-                      videoDetailCtr.showNoteList(context);
+                      videoDetailCtr.showNoteList(this.context);
                     },
                     leading: const Icon(Icons.note_alt_outlined, size: 20),
                     title: const Text('查看笔记', style: titleStyle),
@@ -387,7 +399,11 @@ class HeaderControlState extends State<HeaderControl>
                         ),
                         onTap: () => showPlayerVolumeDialog(
                           context,
-                          () => (context as Element).markNeedsBuild(),
+                          () {
+                            if (context.mounted) {
+                              (context as Element).markNeedsBuild();
+                            }
+                          },
                           onChanged: player.setVolume,
                         ),
                       ),
@@ -403,18 +419,18 @@ class HeaderControlState extends State<HeaderControl>
                     ),
                     onTap: () async {
                       Get.back();
+                      if (!mounted) return;
                       final result = await showDialog<CDNService>(
-                        context: context,
+                        context: this.context,
                         builder: (context) => CdnSelectDialog(
                           sample: videoInfo.dash?.video?.firstOrNull,
                         ),
                       );
-                      if (result != null) {
-                        VideoUtils.cdnService = result;
-                        setting.put(SettingBoxKey.CDNService, result.name);
-                        SmartDialog.showToast('已设置为 ${result.desc}，正在重载视频');
-                        videoDetailCtr.queryVideoUrl(fromReset: true);
-                      }
+                      if (!mounted || result == null) return;
+                      VideoUtils.cdnService = result;
+                      setting.put(SettingBoxKey.CDNService, result.name);
+                      SmartDialog.showToast('已设置为 ${result.desc}，正在重载视频');
+                      videoDetailCtr.queryVideoUrl(fromReset: true);
                     },
                   ),
                 SingleChildScrollView(
@@ -468,7 +484,11 @@ class HeaderControlState extends State<HeaderControl>
                                 plPlayerController.onlyPlayAudio.value =
                                     !onlyPlayAudio;
                                 final player =
-                                    plPlayerController.videoPlayerController!;
+                                    plPlayerController.videoPlayerController;
+                                if (player == null) {
+                                  videoDetailCtr.playerInit();
+                                  return;
+                                }
                                 if (onlyPlayAudio &&
                                     player.state.tracks.video.length <= 2) {
                                   videoDetailCtr.playerInit();
@@ -589,20 +609,29 @@ class HeaderControlState extends State<HeaderControl>
                   dense: true,
                   onTap: () async {
                     Get.back();
+                    final reqCid = videoDetailCtr.cid.value;
                     try {
                       final result = await FilePicker.pickFile(
                         type: .custom,
                         allowedExtensions: SubtitleUtils.exts,
                       );
-                      if (result != null) {
+                      if (result != null &&
+                          !videoDetailCtr.isClosed &&
+                          videoDetailCtr.cid.value == reqCid) {
                         final file = result.xFile;
                         final path = file.path;
                         final name = file.name;
-                        final length = videoDetailCtr.subtitles.length;
-                        await videoDetailCtr.loadFileSubtitle(
+                        final data = await videoDetailCtr.loadFileSubtitle(
                           path: path,
                           fileName: name,
                         );
+                        if (data == null ||
+                            videoDetailCtr.isClosed ||
+                            videoDetailCtr.cid.value != reqCid) {
+                          return;
+                        }
+                        final targetIndex = videoDetailCtr.subtitles.length;
+                        videoDetailCtr.vttSubtitles[targetIndex] = data;
                         videoDetailCtr.subtitles.add(
                           Subtitle(
                             id: null,
@@ -610,7 +639,7 @@ class HeaderControlState extends State<HeaderControl>
                             lanDoc: name.split('.').firstOrNull ?? name,
                           ),
                         );
-                        await videoDetailCtr.setSubtitle(length + 1);
+                        await videoDetailCtr.setSubtitle(targetIndex + 1);
                       }
                     } catch (e) {
                       SmartDialog.showToast('加载失败: $e');
@@ -777,34 +806,48 @@ class HeaderControlState extends State<HeaderControl>
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: 45,
-                    child: GestureDetector(
-                      onTap: () => SmartDialog.showToast(
-                        '标灰画质需要bilibili会员（已是会员？请关闭无痕模式）；4k和杜比视界播放效果可能不佳',
-                      ),
-                      child: Row(
-                        spacing: 8,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text('选择画质', style: titleStyle),
-                          Icon(
-                            Icons.info_outline,
-                            size: 16,
-                            color: theme.colorScheme.outline,
-                          ),
-                        ],
+                    child: Semantics(
+                      button: true,
+                      label: '画质说明',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => SmartDialog.showToast(
+                          '标灰画质需要bilibili会员（已是会员？请关闭无痕模式）；4k和杜比视界播放效果可能不佳',
+                        ),
+                        child: Row(
+                          spacing: 8,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text('选择画质', style: titleStyle),
+                            Icon(
+                              Icons.info_outline,
+                              size: 16,
+                              color: theme.colorScheme.outline,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
                 SliverList.builder(
                   itemCount: videoFormat.length,
+                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
                     final item = videoFormat[index];
                     final isCurr = currentVideoQa.code == item.quality;
@@ -871,8 +914,16 @@ class HeaderControlState extends State<HeaderControl>
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: CustomScrollView(
               slivers: [
                 const SliverToBoxAdapter(
@@ -885,6 +936,7 @@ class HeaderControlState extends State<HeaderControl>
                 ),
                 SliverList.builder(
                   itemCount: audio.length,
+                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
                     final item = audio[index];
                     final isCurr = currentAudioQa.code == item.id;
@@ -945,10 +997,12 @@ class HeaderControlState extends State<HeaderControl>
   void showSetDecodeFormats() {
     final firstCode = videoDetailCtr.firstVideo.quality.code;
     // 当前视频可用的解码格式
-    final videoFormat = videoInfo.supportFormats!;
+    final videoFormat = videoInfo.supportFormats;
 
-    final list = videoFormat.firstWhere((e) => e.quality == firstCode).codecs;
-    if (list == null) {
+    final list = videoFormat
+        ?.firstWhereOrNull((e) => e.quality == firstCode)
+        ?.codecs;
+    if (list == null || list.isEmpty) {
       SmartDialog.showToast('当前视频不支持选择解码格式');
       return;
     }
@@ -957,13 +1011,22 @@ class HeaderControlState extends State<HeaderControl>
     final curCodecs = videoDetailCtr.currentDecodeFormats.codes;
     showBottomSheet_(
       (context, setState) {
-        final colorScheme = ColorScheme.of(context);
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
         return Padding(
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: Column(
               children: [
                 const SizedBox(
@@ -977,6 +1040,7 @@ class HeaderControlState extends State<HeaderControl>
                     slivers: [
                       SliverList.builder(
                         itemCount: list.length,
+                        addAutomaticKeepAlives: false,
                         itemBuilder: (context, index) {
                           final item = list[index];
                           final format = VideoDecodeFormatType.fromString(item);
@@ -1016,7 +1080,10 @@ class HeaderControlState extends State<HeaderControl>
       context: context,
       builder: (context) {
         SubtitleFormat format = .vtt;
-        final subtitles = videoDetailCtr.subtitles;
+        final subtitles = videoDetailCtr.subtitles.toList(growable: false);
+        final reqCid = videoDetailCtr.cid.value;
+        final reqBvid = videoDetailCtr.bvid;
+        final videoDetail = introController.videoDetail.value;
         final secondary = ColorScheme.of(context).secondary;
         return SimpleDialog(
           clipBehavior: .hardEdge,
@@ -1028,7 +1095,7 @@ class HeaderControlState extends State<HeaderControl>
               const Text('格式: ', style: TextStyle(fontSize: 14)),
               Builder(
                 builder: (context) => PopupMenuButton<SubtitleFormat>(
-                  tooltip: '',
+                  tooltip: '选择字幕格式',
                   initialValue: format,
                   onSelected: (value) {
                     format = value;
@@ -1044,7 +1111,10 @@ class HeaderControlState extends State<HeaderControl>
                       )
                       .toList(),
                   child: Padding(
-                    padding: const .symmetric(horizontal: 2, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
                     child: Text.rich(
                       style: .new(fontSize: 14, color: secondary),
                       TextSpan(
@@ -1073,21 +1143,31 @@ class HeaderControlState extends State<HeaderControl>
                 Get.back();
                 final url = item.subtitleUrl;
                 if (url == null || url.isEmpty) return;
+                final selectedFormat = format;
                 try {
                   final Uint8List bytes;
-                  switch (format) {
+                  switch (selectedFormat) {
                     case .vtt || .srt:
-                      var subtitle = format == .vtt
+                      var subtitle =
+                          selectedFormat == .vtt &&
+                              !videoDetailCtr.isClosed &&
+                              videoDetailCtr.cid.value == reqCid &&
+                              i < videoDetailCtr.subtitles.length &&
+                              identical(videoDetailCtr.subtitles[i], item)
                           ? videoDetailCtr.vttSubtitles[i]?.id
                           : null;
                       if (subtitle == null) {
                         final res = await VideoHttp.getSubtitles(
                           url,
-                          format: format,
+                          format: selectedFormat,
                         );
                         if (res == null) return;
                         subtitle = res;
-                        if (format == .vtt) {
+                        if (selectedFormat == .vtt &&
+                            !videoDetailCtr.isClosed &&
+                            videoDetailCtr.cid.value == reqCid &&
+                            i < videoDetailCtr.subtitles.length &&
+                            identical(videoDetailCtr.subtitles[i], item)) {
                           videoDetailCtr.vttSubtitles[i] = (
                             isData: true,
                             id: res,
@@ -1100,9 +1180,8 @@ class HeaderControlState extends State<HeaderControl>
                       if (res == null) return;
                       bytes = res;
                   }
-                  final videoDetail = introController.videoDetail.value;
                   final name =
-                      '${videoDetail.title}-${videoDetail.owner?.name}(${videoDetail.owner?.mid})-${videoDetailCtr.bvid}-${videoDetailCtr.cid.value}-${item.lanDoc}.${format.name}'
+                      '${videoDetail.title}-${videoDetail.owner?.name}(${videoDetail.owner?.mid})-$reqBvid-$reqCid-${item.lanDoc}.${selectedFormat.name}'
                           .replaceAll(
                             Platform.isWindows ? RegExp(r'[<>:/\\|?*"]') : '/',
                             '_',
@@ -1125,7 +1204,7 @@ class HeaderControlState extends State<HeaderControl>
   double get subtitleFontScale => plPlayerController.subtitleFontScale;
   double get subtitleFontScaleFS => plPlayerController.subtitleFontScaleFS;
   int get subtitlePaddingH => plPlayerController.subtitlePaddingH;
-  int get subtitlePaddingB => plPlayerController.subtitlePaddingB;
+  int get subtitlePaddingB => plPlayerController.effectiveSubtitlePaddingB;
   double get subtitleBgOpacity => plPlayerController.subtitleBgOpacity;
   double get subtitleStrokeWidth => plPlayerController.subtitleStrokeWidth;
   int get subtitleFontWeight => plPlayerController.subtitleFontWeight;
@@ -1145,7 +1224,9 @@ class HeaderControlState extends State<HeaderControl>
           trackShape: const MSliderTrackShape(),
           thumbColor: theme.colorScheme.primary,
           activeTrackColor: theme.colorScheme.primary,
-          inactiveTrackColor: theme.colorScheme.onInverseSurface,
+          inactiveTrackColor: theme.colorScheme.surface == Colors.black
+              ? theme.colorScheme.surfaceContainerHighest
+              : theme.colorScheme.onInverseSurface,
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.0),
         );
 
@@ -1165,6 +1246,7 @@ class HeaderControlState extends State<HeaderControl>
 
         void updateBottomPadding(double val) {
           plPlayerController
+            ..tmpSubtitlePaddingB = null
             ..subtitlePaddingB = val.round()
             ..updateSubtitleStyle();
           setState(() {});
@@ -1202,8 +1284,16 @@ class HeaderControlState extends State<HeaderControl>
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: SliderTheme(
@@ -1219,8 +1309,10 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '字体大小 ${(subtitleFontScale * 100).toStringAsFixed(1)}%',
+                        Expanded(
+                          child: Text(
+                            '字体大小 ${(subtitleFontScale * 100).toStringAsFixed(1)}%',
+                          ),
                         ),
                         resetBtn(theme, '100.0%', () => updateFontScale(1.0)),
                       ],
@@ -1240,8 +1332,10 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '全屏字体大小 ${(subtitleFontScaleFS * 100).toStringAsFixed(1)}%',
+                        Expanded(
+                          child: Text(
+                            '全屏字体大小 ${(subtitleFontScaleFS * 100).toStringAsFixed(1)}%',
+                          ),
                         ),
                         resetBtn(theme, '150.0%', () => updateFontScaleFS(1.5)),
                       ],
@@ -1261,7 +1355,11 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('字体粗细 ${subtitleFontWeight + 1}（可能无法精确调节）'),
+                        Expanded(
+                          child: Text(
+                            '字体粗细 ${subtitleFontWeight + 1}（可能无法精确调节）',
+                          ),
+                        ),
                         resetBtn(theme, 6, () => updateFontWeight(5)),
                       ],
                     ),
@@ -1279,7 +1377,7 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('描边粗细 $subtitleStrokeWidth'),
+                        Expanded(child: Text('描边粗细 $subtitleStrokeWidth')),
                         resetBtn(theme, 2.0, () => updateStrokeWidth(2.0)),
                       ],
                     ),
@@ -1297,7 +1395,7 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('左右边距 $subtitlePaddingH'),
+                        Expanded(child: Text('左右边距 $subtitlePaddingH')),
                         resetBtn(theme, 24, () => updateHorizontalPadding(24)),
                       ],
                     ),
@@ -1315,7 +1413,7 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('底部边距 $subtitlePaddingB'),
+                        Expanded(child: Text('底部边距 $subtitlePaddingB')),
                         resetBtn(theme, 24, () => updateBottomPadding(24)),
                       ],
                     ),
@@ -1333,8 +1431,10 @@ class HeaderControlState extends State<HeaderControl>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '背景不透明度 ${(subtitleBgOpacity * 100).toStringAsFixed(1)}%',
+                        Expanded(
+                          child: Text(
+                            '背景不透明度 ${(subtitleBgOpacity * 100).toStringAsFixed(1)}%',
+                          ),
                         ),
                         resetBtn(theme, '67%', () => updateOpacity(0.67)),
                       ],
@@ -1367,8 +1467,14 @@ class HeaderControlState extends State<HeaderControl>
       return Container(
         margin: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
+          color:
+              theme.bottomSheetTheme.backgroundColor ??
+              theme.colorScheme.surfaceContainerHigh,
           borderRadius: const BorderRadius.all(Radius.circular(12)),
+          border: Border.all(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+            width: 0.5,
+          ),
         ),
         child: Column(
           children: [
@@ -1387,6 +1493,7 @@ class HeaderControlState extends State<HeaderControl>
                 children: [
                   const Text('弹幕列表'),
                   iconButton(
+                    tooltip: '刷新弹幕列表',
                     onPressed: () => setState(() {}),
                     icon: const Icon(Icons.refresh),
                   ),
@@ -1423,6 +1530,7 @@ class HeaderControlState extends State<HeaderControl>
 
     return SliverList.builder(
       itemCount: list.length,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) {
         final item = list[index];
         final extra = item.content.extra! as VideoDanmaku;
@@ -1442,10 +1550,13 @@ class HeaderControlState extends State<HeaderControl>
                   clipBehavior: Clip.none,
                   children: [
                     iconButton(
+                      tooltip: extra.isLike ? '取消点赞' : '点赞',
                       onPressed: () async {
+                        final cid = plPlayerController.cid;
+                        if (cid == null) return;
                         if (await HeaderControl.likeDanmaku(
                               extra,
-                              plPlayerController.cid!,
+                              cid,
                             ) &&
                             context.mounted) {
                           (context as Element).markNeedsBuild();
@@ -1472,14 +1583,20 @@ class HeaderControlState extends State<HeaderControl>
               ),
               if (item.content.selfSend)
                 iconButton(
-                  onPressed: () => HeaderControl.deleteDanmaku(
-                    extra.id,
-                    plPlayerController.cid!,
-                  ).then((_) => item.expired = true),
+                  tooltip: '撤回弹幕',
+                  onPressed: () {
+                    final cid = plPlayerController.cid;
+                    if (cid == null) return;
+                    HeaderControl.deleteDanmaku(
+                      extra.id,
+                      cid,
+                    ).then((_) => item.expired = true);
+                  },
                   icon: const Icon(CustomIcons.player_dm_tip_recall),
                 )
               else
                 iconButton(
+                  tooltip: '举报弹幕',
                   onPressed: () => HeaderControl.reportDanmaku(
                     context,
                     extra: extra,
@@ -1497,14 +1614,14 @@ class HeaderControlState extends State<HeaderControl>
   late final isFileSource = videoDetailCtr.isFileSource;
 
   static const btnWidth = 42.0;
-  static const btnHeight = 34.0;
+  static const btnHeight = 40.0;
   static const btnStyle = ButtonStyle(padding: WidgetStatePropertyAll(.zero));
 
   Widget _titleBuilder() {
     final videoDetail = introController.videoDetail.value;
     final String title;
     if (isFileSource || videoDetail.videos == 1) {
-      title = videoDetail.title!;
+      title = videoDetail.title ?? '';
     } else {
       title =
           videoDetail.pages
@@ -1512,7 +1629,8 @@ class HeaderControlState extends State<HeaderControl>
                 (e) => e.cid == videoDetailCtr.cid.value,
               )
               ?.part ??
-          videoDetail.title!;
+          videoDetail.title ??
+          '';
     }
     return MarqueeText(
       title,
@@ -1694,6 +1812,7 @@ class HeaderControlState extends State<HeaderControl>
                   tooltip: "${enableShowDanmaku ? '关闭' : '开启'}弹幕",
                   style: btnStyle,
                   onPressed: () {
+                    feedBackSelection();
                     final newVal = !enableShowDanmaku;
                     plPlayerController.enableShowDanmaku.value = newVal;
                     if (!plPlayerController.tempPlayerConf) {
@@ -1735,6 +1854,7 @@ class HeaderControlState extends State<HeaderControl>
         ),
         if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
             (Platform.isIOS && IOSPipHelper.isAvailable) ||
+            (PlatformUtils.isOhos && OhosPipHelper.isAvailable) ||
             (PlatformUtils.isDesktop &&
                 (plPlayerController.isDesktopPip || !isFullScreen)))
           SizedBox(
@@ -1900,7 +2020,7 @@ class HeaderControlState extends State<HeaderControl>
     }
 
     return Padding(
-      padding: const .symmetric(vertical: 12),
+      padding: const .symmetric(vertical: 9),
       child: HeaderLayout(
         leading: _buildLeading(),
         title: title,

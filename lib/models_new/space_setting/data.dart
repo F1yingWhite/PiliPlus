@@ -7,8 +7,8 @@ class SpaceSettingData {
 
   factory SpaceSettingData.fromJson(Map<String, dynamic> json) =>
       SpaceSettingData(
-        privacy: json['privacy'] == null
-            ? null
-            : Privacy.fromJson(json['privacy'] as Map<String, dynamic>),
+        privacy: json['privacy'] is Map<String, dynamic>
+            ? Privacy.fromJson(json['privacy'] as Map<String, dynamic>)
+            : null,
       );
 }

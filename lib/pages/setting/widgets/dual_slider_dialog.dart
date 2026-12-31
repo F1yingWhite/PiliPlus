@@ -38,8 +38,12 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
   @override
   void initState() {
     super.initState();
-    _tempValue1 = widget.value1;
-    _tempValue2 = widget.value2;
+    _tempValue1 = widget.value1.isNaN
+        ? widget.min
+        : widget.value1.clamp(widget.min, widget.max);
+    _tempValue2 = widget.value2.isNaN
+        ? widget.min
+        : widget.value2.clamp(widget.min, widget.max);
   }
 
   @override
@@ -66,7 +70,9 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
                 label:
                     '${_tempValue1.toStringAsFixed(widget.precise)}${widget.suffix}',
                 onChanged: (double value) {
-                  _tempValue1 = value.toPrecision(widget.precise);
+                  _tempValue1 = value
+                      .toPrecision(widget.precise)
+                      .clamp(widget.min, widget.max);
                   (context as Element).markNeedsBuild();
                 },
               );
@@ -83,7 +89,9 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
                 label:
                     '${_tempValue2.toStringAsFixed(widget.precise)}${widget.suffix}',
                 onChanged: (double value) {
-                  _tempValue2 = value.toPrecision(widget.precise);
+                  _tempValue2 = value
+                      .toPrecision(widget.precise)
+                      .clamp(widget.min, widget.max);
                   (context as Element).markNeedsBuild();
                 },
               );

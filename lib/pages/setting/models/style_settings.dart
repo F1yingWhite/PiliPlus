@@ -108,7 +108,7 @@ List<SettingsModel> get styleSettings => [
     title: '首页切换页面动画',
     leading: Icon(Icons.home_outlined),
     setKey: SettingBoxKey.mainTabBarView,
-    defaultVal: false,
+    defaultVal: true,
     needReboot: true,
   ),
   if (PlatformUtils.isDesktop)
@@ -431,7 +431,8 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.exit_to_app_outlined),
     setKey: SettingBoxKey.directExitOnBack,
     defaultVal: false,
-    onChanged: (value) => Get.find<MainController>().directExitOnBack = value,
+    onChanged: (value) =>
+        Get.safeFind<MainController>()?.directExitOnBack = value,
   ),
   if (Platform.isAndroid)
     NormalModel(
@@ -473,7 +474,7 @@ void _showUiScaleDialog(
   const minUiScale = 0.5;
   const maxUiScale = 2.0;
 
-  double uiScale = Pref.uiScale;
+  double uiScale = Pref.uiScale.clamp(minUiScale, maxUiScale);
   final textController = TextEditingController(
     text: uiScale.toStringAsFixed(2),
   );
@@ -575,29 +576,55 @@ void _showSpringDialog(BuildContext context, _) {
     final mass = double.parse(springDescription[0]);
     final stiffness = double.parse(springDescription[1]);
     final damping = double.parse(springDescription[2]);
+    if (!mass.isFinite ||
+        !stiffness.isFinite ||
+        !damping.isFinite ||
+        mass <= 0 ||
+        stiffness <= 0 ||
+        damping <= 0) {
+      throw const FormatException('请输入有效的正数参数');
+    }
 
     final duration = math.sqrt(4 * math.pi * math.pi * mass / stiffness);
     final dampingRatio = damping / (2.0 * math.sqrt(mass * stiffness));
     final bounce = dampingRatio < 1.0
         ? 1.0 - dampingRatio
         : 1.0 / dampingRatio - 1;
+    if (!duration.isFinite || !bounce.isFinite) {
+      throw const FormatException('请输入有效的正数参数');
+    }
 
     springDescription[0] = duration.toString();
     springDescription[1] = bounce.toString();
   }
 
   /// from [SpringDescription.withDurationAndBounce] but with higher precision
-  void duration2Physical() {
+  List<double> duration2PhysicalValues() {
     final duration = double.parse(springDescription[0]);
-    final bounce = double.parse(springDescription[1]).clamp(-1.0, 1.0);
+    final bounce = double.parse(springDescription[1]);
+    if (!duration.isFinite ||
+        duration <= 0 ||
+        !bounce.isFinite ||
+        bounce <= -1.0 ||
+        bounce > 1.0) {
+      throw const FormatException('请输入有效的正数参数');
+    }
 
     final stiffness = 4 * math.pi * math.pi / math.pow(duration, 2);
     final dampingRatio = bounce > 0 ? 1.0 - bounce : 1.0 / (bounce + 1);
     final damping = 2 * math.sqrt(stiffness) * dampingRatio;
+    if (!stiffness.isFinite || !damping.isFinite) {
+      throw const FormatException('请输入有效的正数参数');
+    }
 
+    return [1.0, stiffness, damping];
+  }
+
+  void duration2Physical() {
+    final res = duration2PhysicalValues();
     springDescription[0] = '1';
-    springDescription[1] = stiffness.toString();
-    springDescription[2] = damping.toString();
+    springDescription[1] = res[1].toString();
+    springDescription[2] = res[2].toString();
   }
 
   showDialog(
@@ -621,6 +648,10 @@ void _showSpringDialog(BuildContext context, _) {
                 }
                 physicalMode = !physicalMode;
                 (context as Element).markNeedsBuild();
+              } on FormatException catch (e) {
+                SmartDialog.showToast(
+                  e.message.isNotEmpty ? e.message : '请输入有效的正数参数',
+                );
               } catch (e) {
                 SmartDialog.showToast(e.toString());
               }
@@ -675,10 +706,13 @@ void _showSpringDialog(BuildContext context, _) {
         TextButton(
           onPressed: () {
             try {
-              if (!physicalMode) {
-                duration2Physical();
+              final res = physicalMode
+                  ? springDescription.map(double.parse).toList()
+                  : duration2PhysicalValues();
+              if (res.length != 3 || res.any((v) => !v.isFinite || v <= 0)) {
+                SmartDialog.showToast('请输入有效的正数参数');
+                return;
               }
-              final res = springDescription.map(double.parse).toList();
               Get.back();
               GStorage.setting.put(SettingBoxKey.springDescription, res);
               kSpringDescription = SpringDescription(
@@ -687,8 +721,8 @@ void _showSpringDialog(BuildContext context, _) {
                 damping: res[2],
               );
               SmartDialog.showToast('设置成功');
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            } catch (_) {
+              SmartDialog.showToast('请输入有效的正数参数');
             }
           },
           child: const Text('确定'),
@@ -711,7 +745,10 @@ Future<void> _showTransitionDialog(
     ),
   );
   if (res != null) {
-    Get.rootController.defaultTransition = res;
+    Get.rootController.defaultTransition =
+        PlatformUtils.isOhos && res == Transition.native
+        ? Transition.cupertino
+        : res;
     await GStorage.setting.put(SettingBoxKey.pageTransition, res.index);
     setState();
   }
@@ -746,19 +783,25 @@ Future<void> _showCardWidthDialog(
 }
 
 void _setDynBadge(DynamicBadgeMode value, VoidCallback setState) {
-  final mainController = Get.find<MainController>()..dynamicBadgeMode = value;
-  if (value != DynamicBadgeMode.hidden) mainController.getUnreadDynamic();
+  final mainController = Get.safeFind<MainController>();
+  if (mainController != null) {
+    mainController.dynamicBadgeMode = value;
+    if (value != DynamicBadgeMode.hidden) mainController.getUnreadDynamic();
+  }
   GStorage.setting
       .put(SettingBoxKey.dynamicBadgeMode, value.index)
       .whenComplete(setState);
 }
 
 void _setMsgBadge(DynamicBadgeMode value, VoidCallback setState) {
-  final mainController = Get.find<MainController>()..msgBadgeMode = value;
-  if (value != DynamicBadgeMode.hidden) {
-    mainController.queryUnreadMsg(true);
-  } else {
-    mainController.clearUnreadMsg();
+  final mainController = Get.safeFind<MainController>();
+  if (mainController != null) {
+    mainController.msgBadgeMode = value;
+    if (value != DynamicBadgeMode.hidden) {
+      mainController.queryUnreadMsg(true);
+    } else {
+      mainController.clearUnreadMsg();
+    }
   }
   GStorage.setting
       .put(SettingBoxKey.msgBadgeMode, value.index)
@@ -778,9 +821,12 @@ Future<void> _showMsgUnReadDialog(
     ),
   );
   if (res != null) {
-    final mainController = Get.find<MainController>()..msgUnReadTypes = res;
-    if (mainController.msgBadgeMode != DynamicBadgeMode.hidden) {
-      mainController.queryUnreadMsg();
+    final mainController = Get.safeFind<MainController>();
+    if (mainController != null) {
+      mainController.msgUnReadTypes = res;
+      if (mainController.msgBadgeMode != DynamicBadgeMode.hidden) {
+        mainController.queryUnreadMsg();
+      }
     }
     await GStorage.setting.put(
       SettingBoxKey.msgUnReadTypeV2,
@@ -826,7 +872,7 @@ void _showReduceColorDialog(
                 showConfirmDialog(
                   context: context,
                   title: Text(
-                    '确认使用#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6)}？',
+                    '确认使用#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0')}？',
                   ),
                   content: const Text('所选颜色过于昏暗，可能会影响图片观看'),
                   onConfirm: onConfirm,
@@ -875,26 +921,115 @@ void _setThemeType(ThemeType value, VoidCallback setState) {
 
 NormalModel _useSSDModel() {
   final file = File(path.join(appSupportDirPath, 'use_ssd'));
-  void onChanged(BuildContext context, VoidCallback setState) {
-    (file.existsSync() ? file.tryDel() : file.create()).whenComplete(setState);
+  var enabled = false;
+  var initialized = false;
+  var updating = false;
+  ValueNotifier<bool>? notifier;
+
+  Future<void> syncFromDisk() async {
+    try {
+      // ignore: avoid_slow_async_io
+      final exists = await file.exists();
+      enabled = exists;
+      initialized = true;
+      notifier?.value = exists;
+    } catch (_) {}
+  }
+
+  Future<void> toggle() async {
+    if (updating) return;
+    updating = true;
+    try {
+      // ignore: avoid_slow_async_io
+      final exists = await file.exists();
+      if (exists) {
+        await file.tryDel();
+      } else {
+        await file.create();
+      }
+      // ignore: avoid_slow_async_io
+      final next = await file.exists();
+      enabled = next;
+      initialized = true;
+      notifier?.value = next;
+    } finally {
+      updating = false;
+    }
   }
 
   return NormalModel(
     title: '使用SSD（Server-Side Decoration）',
     leading: const Icon(Icons.web_asset),
-    onTap: onChanged,
-    getTrailing: (theme) => Builder(
-      builder: (context) => Transform.scale(
-        scale: 0.8,
-        alignment: .centerRight,
-        child: Switch(
-          value: file.existsSync(),
-          onChanged: (_) =>
-              onChanged(context, (context as Element).markNeedsBuild),
-        ),
-      ),
+    onTap: (context, setState) {
+      toggle();
+    },
+    getTrailing: (theme) => _SsdSwitchTrailing(
+      initialValue: enabled,
+      onAttach: (n) {
+        notifier = n;
+        if (!initialized) {
+          syncFromDisk();
+        }
+      },
+      onDetach: (n) {
+        if (identical(notifier, n)) {
+          notifier = null;
+        }
+      },
+      onToggle: toggle,
     ),
   );
+}
+
+class _SsdSwitchTrailing extends StatefulWidget {
+  const _SsdSwitchTrailing({
+    required this.initialValue,
+    required this.onAttach,
+    required this.onDetach,
+    required this.onToggle,
+  });
+
+  final bool initialValue;
+  final ValueChanged<ValueNotifier<bool>> onAttach;
+  final ValueChanged<ValueNotifier<bool>> onDetach;
+  final VoidCallback onToggle;
+
+  @override
+  State<_SsdSwitchTrailing> createState() => _SsdSwitchTrailingState();
+}
+
+class _SsdSwitchTrailingState extends State<_SsdSwitchTrailing> {
+  late final ValueNotifier<bool> _notifier = ValueNotifier<bool>(
+    widget.initialValue,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onAttach(_notifier);
+  }
+
+  @override
+  void dispose() {
+    widget.onDetach(_notifier);
+    _notifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.scale(
+      scale: 0.8,
+      alignment: .centerRight,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _notifier,
+        builder: (context, value, _) => Switch(
+          value: value,
+          onChanged: (_) => widget.onToggle(),
+        ),
+      ),
+    );
+  }
 }
 
 Widget _themeTrailing(ThemeData theme) {

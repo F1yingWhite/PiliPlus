@@ -7,9 +7,14 @@ class MentionGroup {
   MentionGroup({this.groupName, this.items});
 
   factory MentionGroup.fromJson(Map<String, dynamic> json) => MentionGroup(
-    groupName: json['group_name'] as String?,
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => MentionItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    groupName: json['group_name'] is String
+        ? json['group_name'] as String
+        : null,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(MentionItem.fromJson)
+              .toList()
+        : null,
   );
 }

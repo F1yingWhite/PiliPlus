@@ -10,10 +10,17 @@ class ShieldInfo {
     this.keywordList,
   });
 
-  factory ShieldInfo.fromJson(Map<String, dynamic> json) => ShieldInfo(
-    shieldUserList: (json['shield_user_list'] as List<dynamic>?)
-        ?.map((e) => ShieldUserList.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    keywordList: (json['keyword_list'] as List?)?.fromCast(),
-  );
+  factory ShieldInfo.fromJson(Map<String, dynamic> json) {
+    final shieldUserList = json['shield_user_list'];
+    final keywordList = json['keyword_list'];
+    return ShieldInfo(
+      shieldUserList: shieldUserList is List
+          ? shieldUserList
+                .whereType<Map<String, dynamic>>()
+                .map(ShieldUserList.fromJson)
+                .toList()
+          : null,
+      keywordList: keywordList is List ? keywordList.fromCast<String>() : null,
+    );
+  }
 }

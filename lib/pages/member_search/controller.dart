@@ -11,7 +11,7 @@ class MemberSearchController extends GetxController
   late final TabController tabController;
   late final TextEditingController editingController;
 
-  final mid = Get.parameters['mid']!;
+  final mid = Get.parameters['mid'] ?? '';
   final uname = Get.parameters['uname'];
 
   final RxBool hasData = false.obs;

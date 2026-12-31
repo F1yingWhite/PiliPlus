@@ -1,10 +1,10 @@
 import 'dart:io' show File, HttpException;
 
 import 'package:PiliPlus/common/style.dart';
-import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/button/toolbar_icon_button.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
+import 'package:PiliPlus/http/loading_state.dart' show Error;
 import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/common/publish_panel_type.dart';
@@ -26,7 +26,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart'
     hide CacheManager;
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
@@ -68,10 +68,15 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       items: widget.items,
       onMention: onMention,
     );
-    if (editController.rawText.trim().isNotEmpty) {
+    imageList = RxList<PicModel>(widget.pics ?? <PicModel>[]);
+    if (editController.rawText.trim().isNotEmpty || imageList.isNotEmpty) {
       enablePublish.value = true;
     }
-    imageList = RxList<PicModel>(widget.pics ?? <PicModel>[]);
+  }
+
+  @override
+  void onChanged(String value) {
+    enablePublish.value = value.trim().isNotEmpty || imageList.isNotEmpty;
   }
 
   @override
@@ -98,6 +103,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
     ).colorScheme.secondaryContainer.withValues(alpha: 0.5);
 
     void onClear() {
+      if (index < 0 || index >= imageList.length) return;
       final image = imageList.removeAt(index);
       if (PlatformUtils.isMobile) {
         if (image is FilePicModel) {
@@ -107,6 +113,37 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       if (imageList.isEmpty && editController.rawText.trim().isEmpty) {
         enablePublish.value = false;
       }
+    }
+
+    final hitSize = height >= 80 ? 40.0 : height / 2;
+    Widget buildActionBtn({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback onPressed,
+      required AlignmentGeometry alignment,
+    }) {
+      return SizedBox.square(
+        dimension: hitSize,
+        child: IconButton(
+          tooltip: tooltip,
+          padding: EdgeInsets.zero,
+          alignment: alignment,
+          onPressed: onPressed,
+          icon: Padding(
+            padding: const EdgeInsets.all(4),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color,
+              ),
+              child: SizedBox.square(
+                dimension: 24,
+                child: Icon(icon, size: 14),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     final image = imageList[index];
@@ -160,27 +197,25 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
             ),
           ),
         ),
-        if (kDebugMode || PlatformUtils.isMobile)
+        if (!PlatformUtils.isOhos && (kDebugMode || PlatformUtils.isMobile))
           Positioned(
-            top: 34,
-            right: 5,
-            child: iconButton(
-              icon: const Icon(Icons.edit),
+            bottom: 0,
+            right: 0,
+            child: buildActionBtn(
+              tooltip: '编辑图片',
+              icon: Icons.edit,
               onPressed: () => onCropImage(index, image),
-              size: 24,
-              iconSize: 14,
-              bgColor: color,
+              alignment: Alignment.bottomRight,
             ),
           ),
         Positioned(
-          top: 5,
-          right: 5,
-          child: iconButton(
-            icon: const Icon(Icons.clear),
+          top: 0,
+          right: 0,
+          child: buildActionBtn(
+            tooltip: '移除图片',
+            icon: Icons.clear,
             onPressed: onClear,
-            size: 24,
-            iconSize: 14,
-            bgColor: color,
+            alignment: Alignment.topRight,
           ),
         ),
       ],
@@ -194,10 +229,16 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
         path = e.path;
       case OpusPicModel e:
         SmartDialog.showLoading();
-        path = (await CacheManager.manager.getSingleFile(
-          e.url.http2https,
-        )).path;
-        await SmartDialog.dismiss();
+        try {
+          path = (await CacheManager.manager.getSingleFile(
+            e.url.http2https,
+          )).path;
+        } catch (err) {
+          SmartDialog.showToast(err.toString());
+          return;
+        } finally {
+          await SmartDialog.dismiss(status: SmartStatus.loading);
+        }
     }
     if (!mounted || path.isEmpty) return;
     late final colorScheme = ColorScheme.of(context);
@@ -214,6 +255,10 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       ],
     );
     if (croppedFile != null) {
+      if (!mounted || index >= imageList.length) {
+        File(croppedFile.path).tryDel();
+        return;
+      }
       if (image is FilePicModel) {
         File(image.path).tryDel();
       }
@@ -236,6 +281,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
         imageQuality: 100,
         requestFullMetadata: false,
       );
+      if (!mounted) return;
       if (pickedFiles.isNotEmpty) {
         for (int i = 0; i < pickedFiles.length; i++) {
           if (imageList.length == limit) {
@@ -254,27 +300,39 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
 
   void onChooseEmote(dynamic emote, double? width, double? height) {
     if (emote is e.Emote) {
-      final isTextEmote = width == null;
-      onInsertText(
-        isTextEmote ? emote.text! : Style.placeHolder,
-        .emoji,
-        rawText: emote.text!,
-        emote: isTextEmote
-            ? null
-            : Emote(
-                url: emote.url!,
-                width: width,
-                height: height,
-              ),
-      );
+      final text = emote.text;
+      if (text == null) return;
+      if (width == null) {
+        onInsertText(
+          text,
+          .emoji,
+          rawText: text,
+        );
+      } else {
+        final url = emote.url;
+        if (url == null) return;
+        onInsertText(
+          Style.placeHolder,
+          .emoji,
+          rawText: text,
+          emote: Emote(
+            url: url,
+            width: width,
+            height: height,
+          ),
+        );
+      }
     } else if (emote is Emoticon) {
+      final emoji = emote.emoji;
+      final url = emote.url;
+      if (emoji == null || url == null || width == null) return;
       onInsertText(
         Style.placeHolder,
         .emoji,
-        rawText: emote.emoji!,
+        rawText: emoji,
         emote: Emote(
-          url: emote.url!,
-          width: width!,
+          url: url,
+          width: width,
           height: height,
         ),
       );
@@ -336,6 +394,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       onCachePos: (offset) => _mentionOffset = offset,
       top: topMentionItem,
     );
+    if (!mounted) return;
     if (res != null) {
       if (res is MentionItem) {
         _onInsertUser(res, fromClick);
@@ -380,7 +439,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       TextEditingDelta delta;
 
       if (selection.isCollapsed) {
-        if (type == .at && fromClick == false) {
+        if (type == .at && fromClick == false && selection.start > 0) {
           delta = RichTextEditingDeltaReplacement(
             oldText: oldValue.text,
             replacementText: text,
@@ -532,13 +591,20 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
           eagerError: true,
         );
         SmartDialog.dismiss();
-      } on HttpException catch (e) {
+      } catch (e) {
         cancelToken.cancel();
         SmartDialog.dismiss();
-        SmartDialog.showToast(e.message);
+        final msg = switch (e) {
+          Error() => e.toString(),
+          DioException() => e.message ?? e.toString(),
+          HttpException() => e.message,
+          _ => e.toString(),
+        };
+        SmartDialog.showToast(msg.isNotEmpty ? msg : '图片上传失败');
         return;
       }
     }
+    if (!mounted) return;
     return onCustomPublish(pictures: pictures);
   }
 }

@@ -23,7 +23,7 @@ class FavPage extends StatefulWidget {
 class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final FavController _favController = Get.put(FavController());
-  late final RxBool _showVideoFavMenu;
+  late final ValueNotifier<bool> _showVideoFavMenu;
 
   void listener() {
     _showVideoFavMenu.value = _tabController.index == 0;
@@ -32,8 +32,10 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    int initialIndex = Get.arguments is int ? Get.arguments as int : 0;
-    _showVideoFavMenu = (initialIndex == 0).obs;
+    int initialIndex = Get.arguments is int
+        ? (Get.arguments as int).clamp(0, FavTabType.values.length - 1)
+        : 0;
+    _showVideoFavMenu = ValueNotifier<bool>(initialIndex == 0);
     _tabController = TabController(
       length: FavTabType.values.length,
       vsync: this,
@@ -47,6 +49,7 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
     _tabController
       ..removeListener(listener)
       ..dispose();
+    _showVideoFavMenu.dispose();
     super.dispose();
   }
 
@@ -56,73 +59,72 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
       appBar: AppBar(
         title: const Text('我的收藏'),
         actions: [
-          Obx(
-            () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () => Get.toNamed('/createFav')?.then(
-                      (data) {
-                        if (data != null) {
-                          final list =
-                              _favController.loadingState.value.dataOrNull;
-                          if (list != null && list.isNotEmpty) {
-                            list.insert(1, data);
-                            _favController.loadingState.refresh();
-                          } else {
-                            _favController.loadingState.value = Success([data]);
-                          }
+          ValueListenableBuilder<bool>(
+            valueListenable: _showVideoFavMenu,
+            builder: (context, show, child) =>
+                show ? child! : const SizedBox.shrink(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: () => Get.toNamed('/createFav')?.then(
+                    (data) {
+                      if (!mounted || _favController.isClosed) return;
+                      if (data != null) {
+                        final list =
+                            _favController.loadingState.value.dataOrNull;
+                        if (list != null && list.isNotEmpty) {
+                          list.insert(1, data);
+                          _favController.loadingState.refresh();
+                        } else {
+                          _favController.loadingState.value = Success([data]);
                         }
-                      },
-                    ),
-                    icon: const Icon(Icons.add),
-                    tooltip: '新建收藏夹',
-                  )
-                : const SizedBox.shrink(),
-          ),
-          Obx(
-            () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () {
-                      if (_favController.loadingState.value.isSuccess) {
-                        if (!_favController.isEnd) {
-                          SmartDialog.showToast('加载全部收藏夹再排序');
-                          return;
-                        }
-                        Get.to(
-                          FavFolderSortPage(favController: _favController),
+                      }
+                    },
+                  ),
+                  icon: const Icon(Icons.add),
+                  tooltip: '新建收藏夹',
+                ),
+                IconButton(
+                  onPressed: () {
+                    if (_favController.loadingState.value.isSuccess) {
+                      if (!_favController.isEnd) {
+                        SmartDialog.showToast('加载全部收藏夹再排序');
+                        return;
+                      }
+                      Get.to(
+                        FavFolderSortPage(favController: _favController),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.sort),
+                  tooltip: '收藏夹排序',
+                ),
+                IconButton(
+                  onPressed: () {
+                    if (_favController.loadingState.value case Success(
+                      :final response,
+                    )) {
+                      try {
+                        final item = response!.first;
+                        Get.toNamed(
+                          '/favSearch',
+                          arguments: {
+                            'type': 1,
+                            'mediaId': item.id,
+                            'title': item.title,
+                            'count': item.mediaCount,
+                            'isOwner': true,
+                          },
                         );
-                      }
-                    },
-                    icon: const Icon(Icons.sort),
-                    tooltip: '收藏夹排序',
-                  )
-                : const SizedBox.shrink(),
-          ),
-          Obx(
-            () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () {
-                      if (_favController.loadingState.value case Success(
-                        :final response,
-                      )) {
-                        try {
-                          final item = response!.first;
-                          Get.toNamed(
-                            '/favSearch',
-                            arguments: {
-                              'type': 1,
-                              'mediaId': item.id,
-                              'title': item.title,
-                              'count': item.mediaCount,
-                              'isOwner': true,
-                            },
-                          );
-                        } catch (_) {}
-                      }
-                    },
-                    icon: const Icon(Icons.search_outlined),
-                    tooltip: '搜索',
-                  )
-                : const SizedBox.shrink(),
+                      } catch (_) {}
+                    }
+                  },
+                  icon: const Icon(Icons.search_outlined),
+                  tooltip: '搜索',
+                ),
+              ],
+            ),
           ),
           const SizedBox(width: 6),
         ],

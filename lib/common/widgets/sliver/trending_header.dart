@@ -26,33 +26,43 @@ class TrendingHeader extends SliverToBoxAdapter {
     BuildContext context,
     RenderTrendingHeader renderObject,
   ) {
-    renderObject.offset = offset;
+    renderObject
+      ..offset = offset
+      ..onScrollRatioChanged = onScrollRatioChanged;
   }
 }
 
 class RenderTrendingHeader extends RenderSliverToBoxAdapter {
   RenderTrendingHeader({
-    required this.offset,
+    required this._offset,
     required this.onScrollRatioChanged,
   });
 
-  double offset;
+  double _offset;
+  double get offset => _offset;
+  set offset(double value) {
+    if (_offset == value) return;
+    _offset = value;
+    markNeedsLayout();
+  }
+
   double? _scrollRatio;
-  final ValueChanged<double> onScrollRatioChanged;
+  ValueChanged<double> onScrollRatioChanged;
 
   @override
   void performLayout() {
     super.performLayout();
     final scrollOffset = constraints.scrollOffset;
-    final scrollRatio = clampDouble(
-      scrollOffset / (geometry!.scrollExtent - offset),
-      0.0,
-      1.0,
-    );
+    final denom = geometry!.scrollExtent - _offset;
+    final scrollRatio = denom > 0
+        ? clampDouble(scrollOffset / denom, 0.0, 1.0)
+        : 0.0;
     if (_scrollRatio != scrollRatio) {
       _scrollRatio = scrollRatio;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        onScrollRatioChanged(scrollRatio);
+        if (attached) {
+          onScrollRatioChanged(scrollRatio);
+        }
       });
     }
   }

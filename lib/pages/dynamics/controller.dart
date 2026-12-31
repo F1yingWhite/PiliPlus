@@ -84,6 +84,7 @@ class DynamicsController
   }
 
   Future<void> singleRefresh() {
+    if (isLoading) return Future.syncValue(null);
     if (_showAllUp) {
       _page = 1;
       _cacheUpList = null;
@@ -203,9 +204,10 @@ class DynamicsController
         if (_showAllUp && _cacheUpList != null) {
           upList.removeWhere(_cacheUpList!.contains);
         }
-        loadingState
-          ..value.data.addAllUpList(upList)
-          ..refresh();
+        if (loadingState.value case Success(:final response)) {
+          response.addAllUpList(upList);
+          loadingState.refresh();
+        }
       }
     }
 

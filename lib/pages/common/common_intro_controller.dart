@@ -14,6 +14,7 @@ import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/triple_mixin.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -44,8 +45,11 @@ abstract class CommonIntroController extends GetxController
   Future<void> handleAction(FutureOr Function() action) async {
     if (!isProcessing) {
       isProcessing = true;
-      await action();
-      isProcessing = false;
+      try {
+        await action();
+      } finally {
+        isProcessing = false;
+      }
     }
   }
 
@@ -118,6 +122,10 @@ abstract class CommonIntroController extends GetxController
     if (isShowOnlineTotal) {
       queryOnlineTotal();
       timer ??= Timer.periodic(const Duration(seconds: 10), (Timer timer) {
+        if (isClosed) {
+          cancelTimer();
+          return;
+        }
         queryOnlineTotal();
       });
     }
@@ -130,7 +138,7 @@ abstract class CommonIntroController extends GetxController
 
   // 查看同时在看人数
   Future<void> queryOnlineTotal() async {
-    if (!isShowOnlineTotal) {
+    if (!isShowOnlineTotal || isClosed) {
       return;
     }
     final result = await VideoHttp.onlineTotal(
@@ -138,6 +146,7 @@ abstract class CommonIntroController extends GetxController
       bvid: bvid,
       cid: cid.value,
     );
+    if (isClosed) return;
     if (result case Success(:final response)) {
       total.value = response;
     }
@@ -161,21 +170,23 @@ abstract class CommonIntroController extends GetxController
       selectLike: coinWithLike ? 1 : 0,
     );
     if (res.isSuccess) {
+      GlobalData().afterCoin(coin);
+      if (isClosed) return;
       SmartDialog.showToast('投币成功');
       coinNum.value += coin;
-      GlobalData().afterCoin(coin);
       stat.coin += coin;
       if (coinWithLike && !hasLike.value) {
         stat.like++;
         hasLike.value = true;
       }
-    } else {
+    } else if (!isClosed) {
       res.toast();
     }
   }
 
   Future<void> queryVideoTags() async {
     final result = await UserHttp.videoTags(bvid: bvid, cid: cid.value);
+    if (isClosed) return;
     videoTags.value = result.dataOrNull;
   }
 
@@ -183,6 +194,7 @@ abstract class CommonIntroController extends GetxController
     final res = await (hasLater.value
         ? UserHttp.toViewDel(aids: aid)
         : UserHttp.toViewLater(bvid: bvid));
+    if (isClosed) return;
     if (res.isSuccess) hasLater.toggle();
   }
 }
@@ -203,6 +215,7 @@ mixin FavMixin on TripleMixin {
       rid: rid,
       type: type,
     );
+    if (isClosed) return res;
     if (res case Success(:final response)) {
       favFolderData.value = response;
       favIds = response.list
@@ -213,12 +226,15 @@ mixin FavMixin on TripleMixin {
     return res;
   }
 
-  int get favFolderId {
+  int? get favFolderId {
     if (this.quickFavId != null) {
-      return this.quickFavId!;
+      return this.quickFavId;
     }
     final quickFavId = Pref.quickFavId;
-    final list = favFolderData.value.list!;
+    final list = favFolderData.value.list;
+    if (list == null || list.isEmpty) {
+      return null;
+    }
     if (quickFavId != null) {
       final folderInfo = list.firstWhereOrNull((e) => e.id == quickFavId);
       if (folderInfo != null) {
@@ -253,46 +269,67 @@ mixin FavMixin on TripleMixin {
   void updateFavCount(int count);
 
   Future<void> actionFavVideo({bool isQuick = false}) async {
+    feedBack();
     final (rid, type) = getFavRidType;
     // 收藏至默认文件夹
     if (isQuick) {
       SmartDialog.showLoading(msg: '请求中');
-      queryVideoInFolder().then((res) async {
+      bool hasFav = false;
+      LoadingState? result;
+      String? errorToast;
+      try {
+        final res = await queryVideoInFolder();
+        if (isClosed) return;
         if (res.isSuccess) {
-          final hasFav = this.hasFav.value;
-          final result = hasFav
-              ? await FavHttp.unfavAll(rid: rid, type: type)
-              : await FavHttp.favVideo(
-                  resources: '$rid:$type',
-                  addIds: favFolderId.toString(),
-                );
-          SmartDialog.dismiss();
-          if (result.isSuccess) {
-            updateFavCount(hasFav ? -1 : 1);
-            this.hasFav.toggle();
-            SmartDialog.showToast('${hasFav ? '取消' : ''}收藏成功');
+          hasFav = this.hasFav.value;
+          if (hasFav) {
+            result = await FavHttp.unfavAll(rid: rid, type: type);
           } else {
-            result.toast();
+            final folderId = favFolderId;
+            if (folderId == null) {
+              errorToast = '未找到收藏夹';
+            } else {
+              result = await FavHttp.favVideo(
+                resources: '$rid:$type',
+                addIds: folderId.toString(),
+              );
+            }
           }
         } else {
-          SmartDialog.dismiss();
+          result = res;
         }
-      });
+      } finally {
+        SmartDialog.dismiss(status: SmartStatus.loading);
+      }
+      if (isClosed) return;
+      if (errorToast != null) {
+        SmartDialog.showToast(errorToast);
+      } else if (result != null) {
+        if (result.isSuccess) {
+          updateFavCount(hasFav ? -1 : 1);
+          this.hasFav.toggle();
+          SmartDialog.showToast('${hasFav ? '取消' : ''}收藏成功');
+        } else {
+          result.toast();
+        }
+      }
       return;
     }
 
     List<int?> addMediaIdsNew = [];
     List<int?> delMediaIdsNew = [];
     try {
-      for (final i in favFolderData.value.list!) {
-        bool isFaved = favIds?.contains(i.id) == true;
-        if (i.favState == 1) {
-          if (!isFaved) {
-            addMediaIdsNew.add(i.id);
-          }
-        } else {
-          if (isFaved) {
-            delMediaIdsNew.add(i.id);
+      if (favFolderData.value.list case final list?) {
+        for (final i in list) {
+          bool isFaved = favIds?.contains(i.id) == true;
+          if (i.favState == 1) {
+            if (!isFaved) {
+              addMediaIdsNew.add(i.id);
+            }
+          } else {
+            if (isFaved) {
+              delMediaIdsNew.add(i.id);
+            }
           }
         }
       }
@@ -300,16 +337,22 @@ mixin FavMixin on TripleMixin {
       if (kDebugMode) debugPrint(e.toString());
     }
     SmartDialog.showLoading(msg: '请求中');
-    final result = await FavHttp.favVideo(
-      resources: '$rid:$type',
-      addIds: addMediaIdsNew.join(','),
-      delIds: delMediaIdsNew.join(','),
-    );
-    SmartDialog.dismiss();
+    final LoadingState result;
+    try {
+      result = await FavHttp.favVideo(
+        resources: '$rid:$type',
+        addIds: addMediaIdsNew.join(','),
+        delIds: delMediaIdsNew.join(','),
+      );
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    }
+    if (isClosed) return;
     if (result.isSuccess) {
       Get.back();
       final newVal =
-          addMediaIdsNew.isNotEmpty || favIds?.length != delMediaIdsNew.length;
+          addMediaIdsNew.isNotEmpty ||
+          (favIds?.length ?? 0) != delMediaIdsNew.length;
       if (hasFav.value != newVal) {
         updateFavCount(newVal ? 1 : -1);
         hasFav.value = newVal;

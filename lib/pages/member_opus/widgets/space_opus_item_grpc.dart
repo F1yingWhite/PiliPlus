@@ -28,7 +28,10 @@ class SpaceOpusItemGrpc extends StatelessWidget {
       final coverPic = flowItemOpus.coverPic;
       final double aspectRatio;
       final Alignment alignment;
-      if (coverPic.hasWidth() && coverPic.hasHeight()) {
+      if (coverPic.hasWidth() &&
+          coverPic.hasHeight() &&
+          coverPic.width > 0 &&
+          coverPic.height > 0) {
         aspectRatio = clampDouble(
           coverPic.width.toInt() / coverPic.height.toInt(),
           0.37,

@@ -8,8 +8,8 @@ class EdgeInfoData {
   });
 
   factory EdgeInfoData.fromJson(Map<String, dynamic> json) => EdgeInfoData(
-    edges: json['edges'] == null
-        ? null
-        : Edges.fromJson(json['edges'] as Map<String, dynamic>),
+    edges: json['edges'] is Map<String, dynamic>
+        ? Edges.fromJson(json['edges'] as Map<String, dynamic>)
+        : null,
   );
 }

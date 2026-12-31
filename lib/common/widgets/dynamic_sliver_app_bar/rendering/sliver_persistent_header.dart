@@ -128,12 +128,13 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
       0.0,
       effectiveRemainingPaintExtent,
     );
-    final paintExtent = math.max(
-      minExtent,
-      math.min(
+    final maxPaintExtent = math.max(childExtent, minExtent);
+    final paintExtent = math.min(
+      math.max(
+        minExtent,
         childExtent - math.min(childExtent, constraints.scrollOffset),
-        effectiveRemainingPaintExtent,
       ),
+      effectiveRemainingPaintExtent,
     );
     _clipSize = Size(constraints.crossAxisExtent, paintExtent);
     geometry = SliverGeometry(
@@ -141,7 +142,7 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
       paintOrigin: constraints.overlap,
       paintExtent: paintExtent,
       layoutExtent: layoutExtent,
-      maxPaintExtent: childExtent,
+      maxPaintExtent: maxPaintExtent,
       maxScrollObstructionExtent: minExtent,
       cacheExtent: layoutExtent > 0.0
           ? -constraints.cacheOrigin + layoutExtent
@@ -156,10 +157,14 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (child == null || !geometry!.visible) {
+      layer = null;
+      return;
+    }
     layer = context.pushClipRect(
       needsCompositing,
       offset,
-      offset & _clipSize,
+      Offset.zero & _clipSize,
       _onPaint,
       oldLayer: layer as ClipRectLayer?,
     );

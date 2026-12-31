@@ -61,7 +61,9 @@ class ColorPalette extends StatelessWidget {
         height: 50,
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: colorScheme.onInverseSurface,
+          color: colorScheme.surface == Colors.black
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.onInverseSurface,
           borderRadius: Style.mdRadius,
         ),
         child: child,

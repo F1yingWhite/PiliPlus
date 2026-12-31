@@ -42,6 +42,7 @@ class MusicVideoCardH extends StatelessWidget {
               dimension = res.dimension;
             }
           }
+          if (!context.mounted) return;
           if (cid != null) {
             PageUtils.toVideoPage(
               bvid: videoItem.bvid,
@@ -96,7 +97,7 @@ class MusicVideoCardH extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              videoItem.title!,
+              videoItem.title ?? '',
               textAlign: TextAlign.start,
               style: const TextStyle(
                 letterSpacing: 0.3,
@@ -119,30 +120,32 @@ class MusicVideoCardH extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 3),
-          NormalMarquee(
-            velocity: 25,
-            spacing: 30,
-            child: Row(
-              spacing: 8,
-              children: [
-                if (videoItem.labelList case final labelList?)
-                  for (final label in labelList)
-                    PBadge(
-                      text: label.name,
-                      isStack: false,
-                      size: PBadgeSize.small,
-                      type: PBadgeType.secondary,
+          RepaintBoundary(
+            child: NormalMarquee(
+              velocity: 25,
+              spacing: 30,
+              child: Row(
+                spacing: 8,
+                children: [
+                  if (videoItem.labelList case final labelList?)
+                    for (final label in labelList)
+                      PBadge(
+                        text: label.name,
+                        isStack: false,
+                        size: PBadgeSize.small,
+                        type: PBadgeType.secondary,
+                      ),
+                  Text(
+                    videoItem.upNickName ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.outline,
                     ),
-                Text(
-                  videoItem.upNickName!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.outline,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

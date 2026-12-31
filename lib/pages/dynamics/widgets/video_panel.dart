@@ -96,22 +96,37 @@ Widget videoSeasonWidget(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (video.durationText case final durationText?) ...[
-                          DecoratedBox(
-                            decoration: const BoxDecoration(
-                              color: Colors.black45,
-                              borderRadius: .all(.circular(4)),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            heightFactor: 1,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (video.durationText
+                                      case final durationText?) ...[
+                                    DecoratedBox(
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black45,
+                                        borderRadius: .all(.circular(4)),
+                                      ),
+                                      child: Text(' $durationText '),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  if (video.stat case final stat?) ...[
+                                    Text('${NumUtils.numFormat(stat.play)}播放'),
+                                    const SizedBox(width: 6),
+                                    Text('${NumUtils.numFormat(stat.danmu)}弹幕'),
+                                  ],
+                                ],
+                              ),
                             ),
-                            child: Text(' $durationText '),
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        if (video.stat case final stat?) ...[
-                          Text('${NumUtils.numFormat(stat.play)}播放'),
-                          const SizedBox(width: 6),
-                          Text('${NumUtils.numFormat(stat.danmu)}弹幕'),
-                        ],
-                        const Spacer(),
+                        ),
+                        const SizedBox(width: 6),
                         const PlayIcon(size: 50),
                       ],
                     ),

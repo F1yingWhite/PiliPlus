@@ -104,6 +104,8 @@ class ReplySearchItem extends StatelessWidget {
                     if (upNickname != null)
                       Text(
                         'UP: $upNickname',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
                           color: Theme.of(context).colorScheme.outline,

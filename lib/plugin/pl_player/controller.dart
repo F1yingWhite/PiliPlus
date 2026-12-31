@@ -1,4 +1,4 @@
-import 'dart:async' show StreamSubscription, Timer;
+import 'dart:async' show StreamSubscription, Timer, unawaited;
 import 'dart:convert' show ascii, utf8;
 import 'dart:io' show Platform;
 import 'dart:math' show max, min;
@@ -10,6 +10,7 @@ import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
+import 'package:PiliPlus/main.dart' show ensureMediaKitInitialized;
 import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
@@ -46,6 +47,7 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -55,7 +57,6 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:canvas_danmaku/canvas_danmaku.dart';
-import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart'
     show DeviceOrientation, HapticFeedback, KeyDownEvent;
@@ -83,6 +84,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   static PlPlayerController? _instance;
 
   PlayerStatus playerStatus = .paused;
+  final Rx<PlayerStatus> playerStatusRx = Rx(.paused);
 
   final Rx<DataStatus> dataStatus = Rx(.none);
 
@@ -183,6 +185,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 听视频
   late final RxBool onlyPlayAudio = false.obs;
 
+  /// 后台纯音频模式（跨选集自动连播持久化）
+  bool isBackgroundAudioOnly = false;
+  StreamSubscription<bool>? _onlyPlayAudioSub;
+
   /// 镜像
   late final RxBool flipX = false.obs;
 
@@ -207,6 +213,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final bool autoPiP = Pref.autoPiP;
   bool get isPipMode =>
       (Platform.isAndroid && AndroidHelper.isPipMode) ||
+      (PlatformUtils.isOhos && OhosPipHelper.isActive) ||
       (PlatformUtils.isDesktop && isDesktopPip);
   late bool isDesktopPip = false;
   late nativeapi.Rectangle _lastWindowBounds;
@@ -276,6 +283,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void exitDesktopPip() {
+    if (!isDesktopPip) return;
     final window = WindowController.instance.window;
     if (window == null) return;
 
@@ -306,11 +314,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     const minShortSide = 160.0;
     final nativeapi.Size size;
     final nativeapi.Size minimumSize;
-    final state = videoPlayerController!.state;
-    int width = state.width;
-    int height = state.height;
-    if (width == 0) width = this.width ?? 16;
-    if (height == 0) height = this.height ?? 9;
+    final player = videoPlayerController;
+    final state = (player != null && !player.disposed) ? player.state : null;
+    int width = state?.width ?? 0;
+    int height = state?.height ?? 0;
+    if (width <= 0) width = (this.width ?? 0) > 0 ? this.width! : 16;
+    if (height <= 0) height = (this.height ?? 0) > 0 ? this.height! : 9;
     final aspectRatio = width / height;
     if (height > width) {
       size = nativeapi.Size(width: shortSide, height: shortSide / aspectRatio);
@@ -373,13 +382,25 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
         return;
       }
-      PageUtils.enterPip(
-        autoEnter: autoEnter,
-        width: state.width == 0 ? width : state.width,
-        height: state.height == 0 ? height : state.height,
-        isLive: isLive,
-        isPlaying: playerStatus.isPlaying,
-      );
+      if (PlatformUtils.isOhos) {
+        OhosPipHelper.enter(
+          width: state.width == 0 ? width : state.width,
+          height: state.height == 0 ? height : state.height,
+          autoEnter: autoEnter,
+          isLive: isLive,
+          isPlaying: playerStatus.isPlaying,
+        );
+        return;
+      }
+      if (Platform.isAndroid) {
+        PageUtils.enterPip(
+          autoEnter: autoEnter,
+          width: state.width == 0 ? width : state.width,
+          height: state.height == 0 ? height : state.height,
+          isLive: isLive,
+          isPlaying: playerStatus.isPlaying,
+        );
+      }
     }
   }
 
@@ -387,7 +408,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_isAutoEnterPip) {
       if (Platform.isIOS) {
         IOSPipHelper.disableAutoEnter();
-      } else {
+      } else if (PlatformUtils.isOhos) {
+        OhosPipHelper.stop();
+      } else if (Platform.isAndroid) {
         PiliAndroidHelper.disableAutoEnterPip();
       }
     }
@@ -439,6 +462,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late int subtitlePaddingH = Pref.subtitlePaddingH;
   int? tmpSubtitlePaddingB;
   late int subtitlePaddingB = Pref.subtitlePaddingB;
+  int get effectiveSubtitlePaddingB => tmpSubtitlePaddingB ?? subtitlePaddingB;
   late double subtitleBgOpacity = Pref.subtitleBgOpacity;
   final bool showVipDanmaku = Pref.showVipDanmaku; // loop unswitching
   late double subtitleStrokeWidth = Pref.subtitleStrokeWidth;
@@ -507,7 +531,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     letterSpacing: 0.1,
     wordSpacing: 0.1,
     color: Colors.white,
-    fontWeight: FontWeight.values[subtitleFontWeight],
+    fontWeight:
+        FontWeight.values[subtitleFontWeight.clamp(
+          0,
+          FontWeight.values.length - 1,
+        )],
     backgroundColor: subtitleBgOpacity == 0
         ? null
         : Colors.black.withValues(alpha: subtitleBgOpacity),
@@ -616,10 +644,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _orientationListener = null;
   }
 
+  DateTime? _lastFsTransitionAt;
+  static const Duration _fsCooldown = Duration(milliseconds: 250);
+
   void _onOrientationChanged(OrientationParams param) {
     _orientation = param.orientation;
-    if (Platform.isIOS && !visible) return;
+    if (!visible) return;
     if (controlsLock.value || _fsProcessing) return;
+    if (_lastFsTransitionAt != null &&
+        DateTime.now().difference(_lastFsTransitionAt!) < _fsCooldown) {
+      return;
+    }
     final orientation = param.orientation;
     final isFullScreen = this.isFullScreen.value;
     if (checkIsAutoRotate &&
@@ -674,6 +709,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       enableHeart = false;
     }
 
+    _onlyPlayAudioSub = onlyPlayAudio.listen((_) => syncWakeLock());
+
     if (Platform.isAndroid && autoPiP) {
       if (DeviceUtils.sdkInt < 31) {
         final func = Runnable.implement($Runnable(run: _onUserLeaveHint));
@@ -695,13 +732,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 获取实例 传参
   static PlPlayerController getInstance({bool isLive = false}) {
+    unawaited(GStorage.ensureVideoBox());
+    if (PlatformUtils.isOhos) {
+      unawaited(OhosPipHelper.init());
+    }
     // 如果实例尚未创建，则创建一个新实例
     return (_instance ??= PlPlayerController._())
       ..isLive = isLive
       .._playerCount += 1;
   }
 
+  int _sourceGen = 0;
   bool _processing = false;
+  bool _ohosOpenedWithAutoPlay = false;
   bool get processing => _processing;
 
   // offline
@@ -734,8 +777,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     bool autoFullScreenFlag = false,
     int? rotate,
   }) async {
+    final gen = ++_sourceGen;
+    final isSameMediaReload =
+        !isLive &&
+        seekTo != null &&
+        seekTo > Duration.zero &&
+        _videoPlayerController != null &&
+        _videoPlayerController!.current.isNotEmpty &&
+        cid != null &&
+        cid == this.cid &&
+        bvid == _bvid;
     try {
       _processing = true;
+      _ohosOpenedWithAutoPlay = false;
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
       this.width = width;
@@ -757,22 +811,42 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         _clearPreview();
       }
       cancelLongPressTimer();
-      if (_videoPlayerController != null &&
+      if (longPressStatus.value) {
+        longPressStatus.value = false;
+        _playbackSpeed.value = _preLongPressSpeed;
+      }
+      mountSeekBackwardButton.value = false;
+      mountSeekForwardButton.value = false;
+      isSeeking.value = false;
+      seekToPos = null;
+      hasToasted = false;
+      if (!(PlatformUtils.isOhos && autoplay) &&
+          _videoPlayerController != null &&
           _videoPlayerController!.state.playing) {
         await pause(notify: false);
       }
 
-      if (_playerCount == 0) {
+      if (_playerCount == 0 || gen != _sourceGen) {
         return;
       }
       // 配置Player 音轨、字幕等等
-      await _createVideoController(dataSource, seekTo, volume, rotate);
+      await _createVideoController(
+        dataSource,
+        seekTo,
+        volume,
+        rotate,
+        gen,
+        exactStart: isSameMediaReload,
+      );
 
       if (_playerCount == 0) {
         _removeListeners();
         _videoPlayerController?.dispose();
         _videoPlayerController = null;
         _videoController = null;
+        return;
+      }
+      if (gen != _sourceGen) {
         return;
       }
 
@@ -786,15 +860,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
 
       await _initializePlayer();
+      if (_playerCount == 0 || gen != _sourceGen) {
+        return;
+      }
       onInit?.call();
     } catch (err, stackTrace) {
-      dataStatus.value = DataStatus.error;
+      if (gen == _sourceGen) {
+        dataStatus.value = DataStatus.error;
+      }
       if (kDebugMode) {
         debugPrint(stackTrace.toString());
         debugPrint('plPlayer err:  $err');
       }
     } finally {
-      _processing = false;
+      if (gen == _sourceGen) {
+        _processing = false;
+      }
     }
   }
 
@@ -811,7 +892,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     );
   }
 
-  late final isAnim = _pgcType == 1 || _pgcType == 4;
+  bool get isAnim => _pgcType == 1 || _pgcType == 4;
   late final Rx<SuperResolutionType> superResolutionType =
       (isAnim ? Pref.superResolutionType : SuperResolutionType.disable).obs;
   Future<void> setShader([SuperResolutionType? type, NativePlayer? pp]) async {
@@ -823,27 +904,32 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         setting.put(SettingBoxKey.superResolutionType, type.index);
       }
     }
-    pp ??= _videoPlayerController!;
+    final player = pp ?? _videoPlayerController;
+    if (player == null || player.disposed) return;
     switch (type) {
       case SuperResolutionType.disable:
-        return pp.command(const ['change-list', 'glsl-shaders', 'clr', '']);
+        return player.command(const ['change-list', 'glsl-shaders', 'clr', '']);
       case SuperResolutionType.efficiency:
-        return pp.command([
+        final shadersDir = await copyShadersToExternalDirectory;
+        if (player.disposed) return;
+        return player.command([
           'change-list',
           'glsl-shaders',
           'set',
           PathUtils.buildShadersAbsolutePath(
-            await copyShadersToExternalDirectory,
+            shadersDir,
             Assets.mpvAnime4KShadersLite,
           ),
         ]);
       case SuperResolutionType.quality:
-        return pp.command([
+        final shadersDir = await copyShadersToExternalDirectory;
+        if (player.disposed) return;
+        return player.command([
           'change-list',
           'glsl-shaders',
           'set',
           PathUtils.buildShadersAbsolutePath(
-            await copyShadersToExternalDirectory,
+            shadersDir,
             Assets.mpvAnime4KShaders,
           ),
         ]);
@@ -852,6 +938,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
+    ensureMediaKitInitialized();
+    final locatorFuture = setupServiceLocator();
+    unawaited(GStorage.ensureVideoBox());
+    if (PlatformUtils.isOhos) {
+      unawaited(OhosPipHelper.init());
+      PaintingBinding.instance.imageCache
+        ..maximumSize = 90
+        ..maximumSizeBytes = 28 << 20;
+    }
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
@@ -868,22 +963,28 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       ),
     );
 
-    // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
-    await setVolumeCapped(
-      player,
-      PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value,
-    );
+    try {
+      // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
+      await setVolumeCapped(
+        player,
+        PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value,
+      );
 
-    assert(_videoController == null);
+      assert(_videoController == null);
 
-    _videoController = await VideoController.create(
-      player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: hwdec != null,
-        androidAttachSurfaceAfterVideoParameters: false,
-        hwdec: hwdec,
-      ),
-    );
+      _videoController = await VideoController.create(
+        player,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: hwdec != null,
+          androidAttachSurfaceAfterVideoParameters: false,
+          hwdec: hwdec,
+        ),
+      );
+    } catch (_) {
+      _videoController = null;
+      player.dispose();
+      rethrow;
+    }
 
     if (Platform.isAndroid) {
       // Avoid sizing the surface using mpv's idle window between media loads.
@@ -895,6 +996,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       headers: const {'Referer': HttpString.baseUrl},
     );
 
+    await locatorFuture;
     _startListeners(player);
 
     return player;
@@ -905,6 +1007,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   Future<Player>? _initPlayerFuture;
   Timer? _errorRetryTimer;
+  bool _errorRetryIsExternalAudio = false;
+  DateTime? _lastErrorRetryAt;
 
   // 配置播放器
   Future<void> _createVideoController(
@@ -912,9 +1016,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Duration? seekTo,
     Volume? volume,
     int? rotate,
-  ) async {
+    int gen, {
+    bool exactStart = false,
+  }) async {
     _errorRetryTimer?.cancel();
     _errorRetryTimer = null;
+    _errorRetryIsExternalAudio = false;
+    _lastErrorRetryAt = null;
     isBuffering.value = false;
     _heartDuration = 0;
     danmakuController?.clear();
@@ -944,6 +1052,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       } else {
         player = _videoPlayerController!;
+      }
+      if (_playerCount == 0 || gen != _sourceGen) {
+        return;
       }
     }
 
@@ -975,6 +1086,20 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       audioFilterExtras(volume, map: extras);
     }
 
+    if (PlatformUtils.isOhos) {
+      final hintW = width;
+      final hintH = height;
+      if (hintW != null && hintW > 0 && hintH != null && hintH > 0) {
+        extras['bili-hint-width'] = hintW.toString();
+        extras['bili-hint-height'] = hintH.toString();
+      }
+      extras['bili-is-live'] = isLive ? '1' : '0';
+      extras['bili-exact-start'] = exactStart ? '1' : '0';
+      if (onlyPlayAudio.value || isBackgroundAudioOnly) {
+        extras['vid'] = 'no';
+      }
+    }
+
     if (PlatformUtils.isOhos && dataSource is NetworkSource && !isLive) {
       if (onlyPlayAudio.value &&
           dataSource.audioSource != null &&
@@ -999,13 +1124,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     assert(!isLive || seekTo == null);
     BiliStreamEngine.applyMediaHeaders(player, dataSource);
+    final openPlay = PlatformUtils.isOhos && _autoPlay;
+    _ohosOpenedWithAutoPlay = openPlay;
     await player.open(
       Media(
         video,
         start: seekTo,
         extras: extras.isEmpty ? null : extras,
       ),
-      play: false,
+      play: openPlay,
     );
   }
 
@@ -1013,7 +1140,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (dataSource is FileSource) {
       return null;
     }
-    if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
+    if (_videoPlayerController case final ctr?
+        when (!ctr.disposed && ctr.current.isNotEmpty)) {
       var media = ctr.current.last;
       if (!isLive) media = media.copyWith(start: ctr.state.position);
       return ctr.open(media, play: true);
@@ -1037,6 +1165,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_autoPlay) {
       playIfExists();
     }
+    _ohosOpenedWithAutoPlay = false;
   }
 
   List<StreamSubscription>? _subscriptions;
@@ -1063,6 +1192,26 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _updatePlaybackState(debugLabel: 'onVideoPaused');
   }
 
+  /// Syncs screen wakelock with active foreground video playback.
+  /// Audio-only ("听视频") and background audio-only sessions must not hold
+  /// the screen awake.
+  void syncWakeLock() {
+    final shouldEnable =
+        playerStatus.isPlaying &&
+        !onlyPlayAudio.value &&
+        !isBackgroundAudioOnly;
+    final hadPendingPauseNotify = _wakeLockTimer?.isActive ?? false;
+    _stopWakeLockTimer();
+    if (shouldEnable) {
+      WakelockPlus.enable().catchError((_) {});
+    } else {
+      WakelockPlus.disable().catchError((_) {});
+      if (hadPendingPauseNotify) {
+        _updatePlaybackState(debugLabel: 'onVideoPaused');
+      }
+    }
+  }
+
   void _updatePlaybackState({Duration? position, String? debugLabel}) {
     final player = _videoPlayerController;
     if (player == null || player.disposed) return;
@@ -1080,15 +1229,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 播放事件监听
   void _startListeners(NativePlayer player) {
     assert(_subscriptions == null);
+    if (player.disposed) return;
     final stream = player.stream;
     _subscriptions = [
       /// playing
       stream.playing.listen((bool playing) {
+        if (player.disposed) return;
         if (playing) {
-          playerStatus = .playing;
+          playerStatus = playerStatusRx.value = .playing;
           _stopWakeLockTimer();
           _updatePlaybackState();
-          WakelockPlus.enable().catchError((_) {});
+          syncWakeLock();
 
           if (_isAutoEnterPip) {
             if (_isCurrVideoPage) {
@@ -1098,17 +1249,20 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             }
           }
         } else {
-          playerStatus = .paused;
+          playerStatus = playerStatusRx.value = .paused;
           _startWakeLockTimer();
           _disableAutoEnterPip();
           _updateIOSPip();
         }
 
-        for (final element in _statusListeners) {
-          element(playing ? .playing : .paused);
+        if (_statusListeners.isNotEmpty) {
+          final status = playing ? PlayerStatus.playing : PlayerStatus.paused;
+          for (final element in List.of(_statusListeners)) {
+            element(status);
+          }
         }
 
-        final seconds = videoPlayerController!.state.position.inSeconds;
+        final seconds = player.state.position.inSeconds;
         if (seconds != 0) {
           makeHeartBeat(seconds, type: .status);
         }
@@ -1116,12 +1270,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       ///completed
       stream.completed.listen((bool completed) {
+        if (player.disposed) return;
         if (completed) {
-          playerStatus = .completed;
+          playerStatus = playerStatusRx.value = .completed;
           _startWakeLockTimer();
 
-          for (final element in _statusListeners) {
-            element(.completed);
+          if (_statusListeners.isNotEmpty) {
+            for (final element in List.of(_statusListeners)) {
+              element(.completed);
+            }
           }
 
           makeHeartBeat(-1, type: .completed);
@@ -1130,6 +1287,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
+        if (player.disposed) return;
         final posInSeconds = position.inSeconds;
 
         if (posInSeconds != this.position.value) {
@@ -1142,8 +1300,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           makeHeartBeat(posInSeconds);
         }
 
-        for (final element in _positionListeners) {
-          element(position);
+        if (_positionListeners.isNotEmpty) {
+          for (final element in List.of(_positionListeners)) {
+            element(position);
+          }
         }
       }),
       stream.duration.listen((Duration duration) {
@@ -1184,6 +1344,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               event.startsWith("Failed to open http://") ||
               event.startsWith("Can not open external file https://")) {
             _errorRetryTimer?.cancel();
+            _errorRetryIsExternalAudio = false;
             _errorRetryTimer = Timer(
               const Duration(milliseconds: 3000),
               refreshPlayer,
@@ -1206,37 +1367,52 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               (event.startsWith("Failed to open https://") ||
                   event.startsWith("Failed to open http://") ||
                   event.startsWith('tcp: ffurl_read returned '));
-          EasyThrottle.throttle(
-            'controllerStream.error.listen',
-            const Duration(milliseconds: 10000),
-            () {
+          if (_errorRetryTimer?.isActive == true) {
+            if (isExternalAudioFailure && !_errorRetryIsExternalAudio) {
               _errorRetryTimer?.cancel();
-              _errorRetryTimer = Timer(
-                Duration(
-                  milliseconds: isExternalAudioFailure
-                      ? 300
-                      : (isOhosOpenFailure ? 800 : 3000),
-                ),
-                () {
-                  if (_playerCount == 0 ||
-                      _videoPlayerController == null ||
-                      _videoPlayerController!.disposed) {
-                    return;
-                  }
-                  if (isExternalAudioFailure ||
-                      (isOhosOpenFailure &&
-                          (!playerStatus.isPlaying || isBuffering.value)) ||
-                      (isBuffering.value && buffered.value == 0)) {
-                    BiliStreamEngine.failoverAndRefresh(
-                      _videoPlayerController,
-                      dataSource,
-                      event,
-                      fallbackRefresh: refreshPlayer,
-                      isLive: isLive,
-                    );
-                  }
-                },
-              );
+              _errorRetryTimer = null;
+              _errorRetryIsExternalAudio = false;
+            } else {
+              return;
+            }
+          }
+          final now = DateTime.now();
+          final cooldownMs = isExternalAudioFailure
+              ? 400
+              : (PlatformUtils.isOhos ? 1200 : 1500);
+          final elapsedMs = _lastErrorRetryAt == null
+              ? cooldownMs
+              : now.difference(_lastErrorRetryAt!).inMilliseconds;
+          final baseDelayMs = isExternalAudioFailure
+              ? 300
+              : (isOhosOpenFailure ? 800 : 3000);
+          final delayMs = elapsedMs < cooldownMs
+              ? max(baseDelayMs, cooldownMs - elapsedMs)
+              : baseDelayMs;
+          _errorRetryIsExternalAudio = isExternalAudioFailure;
+          _errorRetryTimer = Timer(
+            Duration(milliseconds: delayMs),
+            () {
+              _errorRetryTimer = null;
+              _errorRetryIsExternalAudio = false;
+              _lastErrorRetryAt = DateTime.now();
+              if (_playerCount == 0 ||
+                  _videoPlayerController == null ||
+                  _videoPlayerController!.disposed) {
+                return;
+              }
+              if (isExternalAudioFailure ||
+                  (isOhosOpenFailure &&
+                      (!playerStatus.isPlaying || isBuffering.value)) ||
+                  (isBuffering.value && buffered.value == 0)) {
+                BiliStreamEngine.failoverAndRefresh(
+                  _videoPlayerController,
+                  dataSource,
+                  event,
+                  fallbackRefresh: refreshPlayer,
+                  isLive: isLive,
+                );
+              }
             },
           );
         } else if (event.startsWith('Could not open codec')) {
@@ -1265,14 +1441,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 跳转至指定位置
-  Future<void> seekTo(Duration position) async {
+  Future<void> seekTo(Duration position, {bool precise = true}) async {
     if (_playerCount == 0) return;
 
     _heartDuration = position.inSeconds;
 
     danmakuController?.clear();
     try {
-      await _videoPlayerController?.seek(position);
+      if (PlatformUtils.isOhos && !precise) {
+        await (_videoPlayerController?.platform as dynamic)?.seek(
+          position,
+          precise: false,
+        );
+      } else {
+        await _videoPlayerController?.seek(position);
+      }
       _updatePlaybackState(position: position);
     } catch (e) {
       if (kDebugMode) debugPrint('seek failed: $e');
@@ -1281,9 +1464,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
-    lastPlaybackSpeed = playbackSpeed;
+    if (!speed.isFinite || speed <= 0) return;
+    if (speed != playbackSpeed) {
+      lastPlaybackSpeed = playbackSpeed;
+    }
 
-    if (speed == _videoPlayerController?.state.rate) return;
+    if (speed == _videoPlayerController?.state.rate) {
+      if (!isLive && _playbackSpeed.value != speed) {
+        _playbackSpeed.value = speed;
+      }
+      return;
+    }
 
     await _videoPlayerController?.setRate(speed);
     if (!isLive) _playbackSpeed.value = speed;
@@ -1303,6 +1494,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 播放视频
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
     if (_playerCount == 0) return;
+    final skipRedundantPlay = _ohosOpenedWithAutoPlay && !repeat;
+    _ohosOpenedWithAutoPlay = false;
     // 播放时自动隐藏控制条
     if (hideControls) controls = false;
     // repeat为true，将从头播放
@@ -1310,17 +1503,25 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       await seekTo(Duration.zero);
     }
 
-    await _videoPlayerController?.play();
+    await audioSessionHandler?.setActive(true);
+    if (_playerCount == 0) return;
 
-    audioSessionHandler?.setActive(true);
+    final player = _videoPlayerController;
+    if (!skipRedundantPlay ||
+        player == null ||
+        !player.state.playing ||
+        player.state.completed) {
+      await player?.play();
+    }
 
-    playerStatus = .playing;
+    playerStatus = playerStatusRx.value = .playing;
   }
 
   /// 暂停播放
   Future<void> pause({bool notify = true, bool isInterrupt = false}) async {
+    _ohosOpenedWithAutoPlay = false;
     await _videoPlayerController?.pause();
-    playerStatus = .paused;
+    playerStatus = playerStatusRx.value = .paused;
 
     // 主动暂停时让出音频焦点
     if (!isInterrupt) {
@@ -1355,7 +1556,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   final RxBool volumeIndicator = false.obs;
   Timer? volumeTimer;
+  Timer? _volumeInterceptTimer;
   bool volumeInterceptEventStream = false;
+
+  void cancelVolumeTimers() {
+    volumeTimer?.cancel();
+    volumeTimer = null;
+    _volumeInterceptTimer?.cancel();
+    _volumeInterceptTimer = null;
+  }
 
   final double maxVolume = PlatformUtils.isDesktop ? Pref.maxVolume : 1.0;
   Future<void> setVolume(double volume, {bool showIndicator = true}) async {
@@ -1376,10 +1585,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       volumeIndicator.value = true;
     }
     volumeInterceptEventStream = true;
+    _volumeInterceptTimer?.cancel();
+    _volumeInterceptTimer = Timer(
+      Duration(milliseconds: PlatformUtils.isOhos ? 400 : 200),
+      () {
+        volumeInterceptEventStream = false;
+      },
+    );
     volumeTimer?.cancel();
-    volumeTimer = Timer(const Duration(milliseconds: 200), () {
+    volumeTimer = Timer(const Duration(milliseconds: 700), () {
       volumeIndicator.value = false;
-      volumeInterceptEventStream = false;
       if (PlatformUtils.isDesktop) {
         setting.put(SettingBoxKey.desktopVolume, volume.toPrecision(3));
       }
@@ -1393,7 +1608,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 读取fit
-  var _prefFit = VideoFitType.values[Pref.cacheVideoFit];
+  var _prefFit =
+      VideoFitType.values[Pref.cacheVideoFit.clamp(
+        0,
+        VideoFitType.values.length - 1,
+      )];
   void _initVideoFit() {
     if (_prefFit == .fill && _isVertical) {
       videoFit.value = .contain;
@@ -1424,12 +1643,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     longPressTimer = null;
   }
 
+  double _preLongPressSpeed = 1.0;
+
   /// 设置长按倍速状态 live模式下禁用
   Future<void> setLongPressStatus(bool val) async {
-    if (isLive) {
-      return;
-    }
-    if (controlsLock.value) {
+    if (val && (isLive || controlsLock.value)) {
       return;
     }
     if (longPressStatus.value == val) {
@@ -1437,16 +1655,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     if (val) {
       if (playerStatus.isPlaying) {
-        longPressStatus.value = val;
+        _preLongPressSpeed = playbackSpeed;
+        lastPlaybackSpeed = _preLongPressSpeed;
+        longPressStatus.value = true;
         HapticFeedback.lightImpact();
-        await setPlaybackSpeed(
-          enableAutoLongPressSpeed ? playbackSpeed * 2 : longPressSpeed,
-        );
+        final speed = enableAutoLongPressSpeed
+            ? _preLongPressSpeed * 2
+            : longPressSpeed;
+        await setPlaybackSpeed(speed);
+        if (!longPressStatus.value) {
+          await setPlaybackSpeed(isLive ? 1.0 : _preLongPressSpeed);
+        }
       }
     } else {
       // if (kDebugMode) debugPrint('$playbackSpeed');
-      longPressStatus.value = val;
-      await setPlaybackSpeed(lastPlaybackSpeed);
+      longPressStatus.value = false;
+      await setPlaybackSpeed(isLive ? 1.0 : _preLongPressSpeed);
     }
   }
 
@@ -1500,15 +1724,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void onForward(Duration duration) {
-    onForwardBackward(videoPlayerController!.state.position + duration);
+    final player = _videoPlayerController;
+    if (player == null || player.disposed) return;
+    onForwardBackward(player.state.position + duration);
   }
 
   void onBackward(Duration duration) {
-    onForwardBackward(videoPlayerController!.state.position - duration);
+    final player = _videoPlayerController;
+    if (player == null || player.disposed) return;
+    onForwardBackward(player.state.position - duration);
   }
 
   void multiBackwardStart([_]) {
-    isSeeking.value = true;
+    if (!isSeeking.value) {
+      seekPosition.value = position.value;
+      isSeeking.value = true;
+    }
     seekPosition.value = max(0, seekPosition.value - fastForBackwardInSeconds);
   }
 
@@ -1522,9 +1753,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void onForwardBackward(Duration duration) {
-    seekTo(
-      duration.clamp(Duration.zero, videoPlayerController!.state.duration),
-    ).whenComplete(play);
+    final player = _videoPlayerController;
+    if (player == null || player.disposed) return;
+    final maxDur = player.state.duration > Duration.zero
+        ? player.state.duration
+        : Duration(milliseconds: max(0, durationInMilliseconds));
+    final target = duration.clamp(Duration.zero, maxDur);
+    position.value = target.inSeconds;
+    seekTo(target, precise: false).whenComplete(() {
+      if (_videoPlayerController == player && !player.disposed) {
+        play();
+      }
+    });
   }
 
   void doubleTapFuc(DoubleTapType type) {
@@ -1550,6 +1790,20 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 关闭控制栏
   void onLockControl(bool val) {
     feedBack();
+    if (val) {
+      cancelLongPressTimer();
+      if (longPressStatus.value) {
+        setLongPressStatus(false);
+      }
+      mountSeekBackwardButton.value = false;
+      mountSeekForwardButton.value = false;
+      if (isSeeking.value) {
+        hidePreviewIfNeeded();
+      }
+      hasToasted = false;
+      isSeeking.value = false;
+      seekToPos = null;
+    }
     controlsLock.value = val;
     if (!val && showControls.value) {
       showControls.refresh();
@@ -1607,7 +1861,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     DeviceOrientation? orientation,
     bool isManualFS = true,
   }) async {
-    if (isDesktopPip) return;
+    if (_playerCount == 0 || isDesktopPip) return;
     if (isFullScreen.value == status) return;
 
     if (_fsProcessing) return;
@@ -1616,7 +1870,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     try {
       if (status) {
         if (PlatformUtils.isMobile) {
-          hideSystemBar();
+          await hideSystemBar(force: PlatformUtils.isOhos);
+          if (_playerCount == 0) return;
           await changeOrientation(
             isVertical: isVertical,
             orientation: orientation,
@@ -1627,7 +1882,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       } else {
         if (PlatformUtils.isMobile) {
           if (!removeSafeArea) {
-            showSystemBar();
+            await showSystemBar(force: PlatformUtils.isOhos);
+            if (_playerCount == 0) return;
           }
           if (orientation == null && mode == .none) {
             return;
@@ -1638,7 +1894,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       }
     } finally {
-      _setFullScreen(status);
+      if (_playerCount == 0) {
+        if (status && PlatformUtils.isMobile) {
+          showSystemBar(force: PlatformUtils.isOhos);
+          resetScreenRotation();
+        }
+      } else {
+        _setFullScreen(status);
+      }
+      _lastFsTransitionAt = DateTime.now();
       _fsProcessing = false;
     }
   }
@@ -1723,7 +1987,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       SettingBoxKey.subtitleFontScale: subtitleFontScale,
       SettingBoxKey.subtitleFontScaleFS: subtitleFontScaleFS,
       SettingBoxKey.subtitlePaddingH: subtitlePaddingH,
-      SettingBoxKey.subtitlePaddingB: subtitlePaddingB,
+      SettingBoxKey.subtitlePaddingB: effectiveSubtitlePaddingB,
       SettingBoxKey.subtitleBgOpacity: subtitleBgOpacity,
       SettingBoxKey.subtitleStrokeWidth: subtitleStrokeWidth,
       SettingBoxKey.subtitleFontWeight: subtitleFontWeight,
@@ -1753,14 +2017,42 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     resetScreenRotation();
     cancelLongPressTimer();
     if (!_isCloseAll && _playerCount > 1) {
+      if (longPressStatus.value) {
+        setLongPressStatus(false);
+      }
+      mountSeekBackwardButton.value = false;
+      mountSeekForwardButton.value = false;
+      isSeeking.value = false;
+      seekToPos = null;
+      hasToasted = false;
+      volumeIndicator.value = false;
+      volumeInterceptEventStream = false;
+      cancelVolumeTimers();
+      showBrightnessStatus.value = false;
       _playerCount -= 1;
       _heartDuration = 0;
       return;
     }
 
+    longPressStatus.value = false;
+    mountSeekBackwardButton.value = false;
+    mountSeekForwardButton.value = false;
+    isSeeking.value = false;
+    seekToPos = null;
+    hasToasted = false;
+    volumeIndicator.value = false;
+    volumeInterceptEventStream = false;
+    cancelVolumeTimers();
+    showBrightnessStatus.value = false;
+
     _playerCount = 0;
-    if (removeSafeArea) {
-      showSystemBar();
+    _sourceGen++;
+    _ohosOpenedWithAutoPlay = false;
+    if (PlatformUtils.isDesktop && isDesktopPip) {
+      exitDesktopPip();
+    }
+    if (removeSafeArea || isFullScreen.value) {
+      showSystemBar(force: PlatformUtils.isOhos);
     }
     danmakuController = null;
     _stopOrientationListener();
@@ -1774,10 +2066,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       AndroidHelper$ToDart.onUserLeaveHint = null;
     } else if (Platform.isIOS) {
       IOSPipHelper.dispose();
+    } else if (PlatformUtils.isOhos) {
+      OhosPipHelper.stop();
+      PaintingBinding.instance.imageCache
+        ..maximumSize = 150
+        ..maximumSizeBytes = 48 << 20;
     }
     _timer?.cancel();
+    _timer = null;
     _errorRetryTimer?.cancel();
     _errorRetryTimer = null;
+    _errorRetryIsExternalAudio = false;
+    _lastErrorRetryAt = null;
+    _onlyPlayAudioSub?.cancel();
+    _onlyPlayAudioSub = null;
+    isBackgroundAudioOnly = false;
     // _position.close();
     // _playerEventSubs?.cancel();
     // _sliderPosition.close();
@@ -1814,8 +2117,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   static void updatePlayCount() {
     if (_instance?._playerCount == 1) {
       _instance?.dispose();
-    } else {
-      _instance?._playerCount -= 1;
+    } else if ((_instance?._playerCount ?? 0) > 1) {
+      _instance!._playerCount -= 1;
     }
   }
 
@@ -1829,12 +2132,56 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  static const int _maxPreviewCacheEntries = 4;
+  int _previewGen = 0;
+  int get previewGen => _previewGen;
+
   late final Map<String, ui.Image?> previewCache = {};
   LoadingState<VideoShotData>? videoShot;
   double? hoverDx;
   late final RxBool showPreview = false.obs;
   late final showSeekPreview = Pref.showSeekPreview;
   late final previewIndex = RxnInt();
+
+  ui.Image? getPreviewImage(String url) {
+    final image = previewCache[url];
+    if (image != null) {
+      previewCache.remove(url);
+      previewCache[url] = image;
+    }
+    return image;
+  }
+
+  bool storePreviewImage(String url, ui.Image image, int gen) {
+    if (gen != _previewGen || _playerCount == 0) {
+      image.dispose();
+      return false;
+    }
+    final existing = previewCache.remove(url);
+    if (existing != null && !identical(existing, image)) {
+      existing.dispose();
+    }
+    previewCache[url] = image;
+    int loadedCount = 0;
+    for (final v in previewCache.values) {
+      if (v != null) loadedCount++;
+    }
+    if (loadedCount > _maxPreviewCacheEntries) {
+      final toRemove = <String>[];
+      for (final entry in previewCache.entries) {
+        if (entry.key == url) continue;
+        if (entry.value != null) {
+          toRemove.add(entry.key);
+          loadedCount--;
+          if (loadedCount <= _maxPreviewCacheEntries) break;
+        }
+      }
+      for (final key in toRemove) {
+        previewCache.remove(key)?.dispose();
+      }
+    }
+    return true;
+  }
 
   void updatePreviewIndex(int seconds) {
     if (videoShot == null) {
@@ -1844,10 +2191,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     if (videoShot case Success(:final response)) {
       showPreview.value = true;
-      final index = max(
-        0,
-        (response.index.where((item) => item <= seconds).length - 2),
-      );
+      final idxList = response.index;
+      int lo = 0;
+      int hi = idxList.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >>> 1;
+        if (idxList[mid] <= seconds) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      final index = lo > 2 ? lo - 2 : 0;
       if (previewIndex.value != index) {
         previewIndex.value = index;
       } else if (hoverDx != null) {
@@ -1868,6 +2223,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void _clearPreview() {
+    _previewGen++;
     hidePreview();
     previewIndex.value = null;
     videoShot = null;
@@ -1878,66 +2234,95 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   Future<void> getVideoShot() async {
-    videoShot = await VideoHttp.videoshot(bvid: bvid, cid: cid!);
+    final gen = _previewGen;
+    final currentBvid = _bvid;
+    final currentCid = cid;
+    if (currentBvid == null || currentCid == null) return;
+    final res = await VideoHttp.videoshot(bvid: currentBvid, cid: currentCid);
+    if (gen == _previewGen && _playerCount > 0) {
+      videoShot = res;
+    }
   }
 
   int _screenshotState = 0;
   Future<void> takeScreenshot() async {
     if (_screenshotState > 0) return;
     _screenshotState = 1;
-    SmartDialog.showToast('截图中');
-    final image = await videoPlayerController?.screenshot();
-    if (image != null) {
-      SmartDialog.showToast('点击弹窗或按 Enter 保存截图');
-      await showDialog(
-        context: Get.context!,
-        requestFocus: true,
-        builder: (context) {
-          Future<void> save() async {
-            if (_screenshotState > 1) return;
-            _screenshotState = 2;
-            final bytes = await image.toByteData(format: .png);
-            if (bytes != null) {
-              final time = DurationUtils.formatDuration(
-                positionInMilliseconds / 1000,
-              ).replaceAll(':', '-');
-              ImageUtils.saveByteImg(
-                bytes: bytes.buffer.asUint8List(),
-                fileName: 'screenshot_${cid}_$time',
-              );
-            } else {
-              SmartDialog.showToast('保存失败');
-            }
-            Get.back();
-          }
-
-          return Focus(
-            autofocus: true,
-            onKeyEvent: (node, event) {
-              if (event is KeyDownEvent) {
-                final key = event.logicalKey;
-                if (key == .keyS || key == .enter || key == .numpadEnter) {
-                  save();
-                  return .handled;
+    ui.Image? image;
+    Future<void>? savingFuture;
+    try {
+      SmartDialog.showToast('截图中');
+      image = await videoPlayerController?.screenshot();
+      if (image != null) {
+        final capturedImage = image;
+        final dialogContext = Get.context;
+        if (dialogContext == null || !dialogContext.mounted) return;
+        SmartDialog.showToast('点击弹窗或按 Enter 保存截图');
+        await showDialog(
+          context: dialogContext,
+          requestFocus: true,
+          builder: (context) {
+            Future<void> save() {
+              if (_screenshotState > 1) return savingFuture ?? Future.value();
+              _screenshotState = 2;
+              return savingFuture = () async {
+                final bytes = await capturedImage.toByteData(format: .png);
+                if (bytes != null) {
+                  final time = DurationUtils.formatDuration(
+                    positionInMilliseconds / 1000,
+                  ).replaceAll(':', '-');
+                  ImageUtils.saveByteImg(
+                    bytes: bytes.buffer.asUint8List(),
+                    fileName: 'screenshot_${cid}_$time',
+                  );
+                } else {
+                  SmartDialog.showToast('保存失败');
                 }
-              }
-              return .ignored;
-            },
-            child: GestureDetector(
-              onTap: save,
-              child: ScreenshotLayout(
-                color: ColorScheme.of(context).onInverseSurface,
-                child: RawImage(image: image),
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                }
+              }();
+            }
+
+            return Focus(
+              autofocus: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent) {
+                  final key = event.logicalKey;
+                  if (key == .keyS || key == .enter || key == .numpadEnter) {
+                    save();
+                    return .handled;
+                  }
+                }
+                return .ignored;
+              },
+              child: GestureDetector(
+                onTap: save,
+                child: Builder(
+                  builder: (context) {
+                    final cs = ColorScheme.of(context);
+                    return ScreenshotLayout(
+                      color: cs.surface == Colors.black
+                          ? cs.surfaceContainerHigh
+                          : cs.onInverseSurface,
+                      child: RawImage(image: capturedImage),
+                    );
+                  },
+                ),
               ),
-            ),
-          );
-        },
-      );
-      image.dispose();
-    } else {
-      SmartDialog.showToast('截图失败');
+            );
+          },
+        );
+      } else {
+        SmartDialog.showToast('截图失败');
+      }
+    } finally {
+      try {
+        await savingFuture;
+      } catch (_) {}
+      image?.dispose();
+      _screenshotState = 0;
     }
-    _screenshotState = 0;
   }
 
   void onPopInvokedWithResult(bool didPop, Object? result) {

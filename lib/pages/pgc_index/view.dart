@@ -32,12 +32,26 @@ class _PgcIndexPageState extends State<PgcIndexPage>
 
   late double tagHeight;
   late ColorScheme colorScheme;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     colorScheme = ColorScheme.of(context);
-    tagHeight = MediaQuery.textScalerOf(context).scale(14) + 2 * 6;
+    final textScaler = MediaQuery.textScalerOf(context);
+    tagHeight = textScaler.scale(14) + 2 * 6;
+    final mainAxisExtent = textScaler.scale(50);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
+        childAspectRatio: 0.75,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
   }
 
   @override
@@ -64,50 +78,50 @@ class _PgcIndexPageState extends State<PgcIndexPage>
   }
 
   Widget _buildBody(LoadingState<PgcIndexConditionData> loadingState) {
-    return switch (loadingState) {
-      Loading() => m3eLoading,
-      Success(:final response) => Builder(
-        builder: (context) {
-          int count =
-              (response.order?.isNotEmpty == true ? 1 : 0) +
-              (response.filter?.length ?? 0);
-          if (count == 0) return const SizedBox.shrink();
-          return ViewSafeArea.horizontal(
-            child: CustomScrollView(
-              controller: _ctr.scrollController,
-              slivers: [
-                if (widget.indexType != null)
-                  const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                SliverToBoxAdapter(
-                  child: count > 5
-                      ? Obx(
-                          () => AnimatedHeightWidget(
-                            curve: Curves.easeInOut,
-                            expand: _ctr.isExpand.value,
-                            duration: const Duration(milliseconds: 200),
-                            child: _buildSortsWidget(count, response),
-                          ),
-                        )
-                      : _buildSortsWidget(count, response),
-                ),
-                ViewSliverSafeArea.bottom(
-                  minLeft: Style.safeSpace,
-                  minTop: Style.safeSpace,
-                  minRight: Style.safeSpace,
-                  sliver: Obx(() => _buildList(_ctr.loadingState.value)),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-      Error(:final errMsg) => scrollErrorWidget(
-        errMsg: errMsg,
-        onReload: () => _ctr
-          ..conditionState.value = LoadingState.loading()
-          ..getPgcIndexCondition(),
-      ),
-    };
+    switch (loadingState) {
+      case Loading():
+        return m3eLoading;
+      case Success(:final response):
+        int count =
+            (response.order?.isNotEmpty == true ? 1 : 0) +
+            (response.filter?.length ?? 0);
+        if (count == 0) return const SizedBox.shrink();
+        return ViewSafeArea.horizontal(
+          child: CustomScrollView(
+            controller: _ctr.scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+            slivers: [
+              if (widget.indexType != null)
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              SliverToBoxAdapter(
+                child: count > 5
+                    ? Obx(
+                        () => AnimatedHeightWidget(
+                          curve: Curves.easeInOut,
+                          expand: _ctr.isExpand.value,
+                          duration: const Duration(milliseconds: 200),
+                          child: _buildSortsWidget(count, response),
+                        ),
+                      )
+                    : _buildSortsWidget(count, response),
+              ),
+              ViewSliverSafeArea.bottom(
+                minLeft: Style.safeSpace,
+                minTop: Style.safeSpace,
+                minRight: Style.safeSpace,
+                sliver: Obx(() => _buildList(_ctr.loadingState.value)),
+              ),
+            ],
+          ),
+        );
+      case Error(:final errMsg):
+        return scrollErrorWidget(
+          errMsg: errMsg,
+          onReload: () => _ctr
+            ..conditionState.value = LoadingState.loading()
+            ..getPgcIndexCondition(),
+        );
+    }
   }
 
   Widget _buildSortWidget(
@@ -122,14 +136,22 @@ class _PgcIndexPageState extends State<PgcIndexPage>
     final bool isCurr;
 
     if (item is PgcConditionOrder) {
-      text = item.name!;
+      text = item.name ?? '';
       key = 'order';
       value = item.field;
       isCurr = indexParams[key] == item.field;
     } else if (item is PgcConditionValue) {
-      text = item.name!;
+      text = item.name ?? '';
       if (data.order?.isNotEmpty == true) index -= 1;
-      key = data.filter![index].field!;
+      final filters = data.filter;
+      if (filters == null || index < 0 || index >= filters.length) {
+        return const SizedBox.shrink();
+      }
+      final field = filters[index].field;
+      if (field == null) {
+        return const SizedBox.shrink();
+      }
+      key = field;
       value = item.keyword;
       isCurr = indexParams[key] == item.keyword;
     } else {
@@ -165,18 +187,29 @@ class _PgcIndexPageState extends State<PgcIndexPage>
             : count,
         (index) {
           final isFirst = index == 0;
-          List? item = data.order?.isNotEmpty == true
-              ? isFirst
-                    ? data.order
-                    : data.filter![index - 1].values
-              : data.filter![index].values;
+          final hasOrder = data.order?.isNotEmpty == true;
+          final List? item;
+          if (hasOrder && isFirst) {
+            item = data.order;
+          } else {
+            final filterIndex = hasOrder ? index - 1 : index;
+            final filters = data.filter;
+            item =
+                filters != null &&
+                    filterIndex >= 0 &&
+                    filterIndex < filters.length
+                ? filters[filterIndex].values
+                : null;
+          }
           if (item != null && item.isNotEmpty) {
+            final items = item;
             return SizedBox(
               height: isFirst ? tagHeight : tagHeight + 10,
               child: Obx(() {
                 // ignore: invalid_use_of_protected_member
                 final indexParams = _ctr.indexParams.value;
                 return ListView.separated(
+                  addAutomaticKeepAlives: false,
                   scrollDirection: .horizontal,
                   padding: isFirst
                       ? const .symmetric(horizontal: 12)
@@ -185,10 +218,10 @@ class _PgcIndexPageState extends State<PgcIndexPage>
                   itemBuilder: (context, childIndex) => _buildSortWidget(
                     index,
                     data,
-                    item[childIndex],
+                    items[childIndex],
                     indexParams,
                   ),
-                  itemCount: item.length,
+                  itemCount: items.length,
                 );
               }),
             );
@@ -223,23 +256,16 @@ class _PgcIndexPageState extends State<PgcIndexPage>
     ],
   );
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
-    childAspectRatio: 0.75,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(50),
-  );
-
   Widget _buildList(LoadingState<List<PgcIndexItem>?> loadingState) {
     return switch (loadingState) {
       Loading() => linearLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _ctr.onLoadMore();
                   }
                   return PgcCardVPgcIndex(item: response[index]);

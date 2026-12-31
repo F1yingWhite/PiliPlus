@@ -9,11 +9,12 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' show TabController;
 
 class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
-    with GetSingleTickerProviderStateMixin {
+    with GetTickerProviderStateMixin {
   late final isLogin = Accounts.main.isLogin;
 
   late final isEditing = false.obs;
   late final favInfo = {};
+  bool _isSavingFav = false;
 
   TabController? tabController;
 
@@ -36,7 +37,9 @@ class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
 
   @override
   bool customHandleResponse(bool isRefresh, Success<List<AreaList>?> response) {
-    assert(tabController == null);
+    if (isClosed) return true;
+    tabController?.dispose();
+    tabController = null;
     final length = response.response?.length;
     if (length != null && length != 0) {
       tabController = TabController(length: length, vsync: this);
@@ -52,22 +55,31 @@ class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
       LiveHttp.liveAreaList();
 
   Future<void> queryFavTags() async {
-    favState.value = await LiveHttp.getLiveFavTag();
+    final res = await LiveHttp.getLiveFavTag();
+    if (isClosed) return;
+    favState.value = res;
   }
 
   Future<void> setFavTag() async {
+    if (_isSavingFav) return;
     if (favState.value case Success(:final response)) {
-      final res = await LiveHttp.setLiveFavTag(
-        ids: response.map((e) => e.id).join(','),
-      );
-      if (res.isSuccess) {
-        isEditing.toggle();
-        SmartDialog.showToast('设置成功');
-      } else {
-        res.toast();
+      _isSavingFav = true;
+      try {
+        final res = await LiveHttp.setLiveFavTag(
+          ids: response.map((e) => e.id).join(','),
+        );
+        if (isClosed) return;
+        if (res.isSuccess) {
+          isEditing.value = false;
+          SmartDialog.showToast('设置成功');
+        } else {
+          res.toast();
+        }
+      } finally {
+        _isSavingFav = false;
       }
     } else {
-      isEditing.toggle();
+      isEditing.value = false;
     }
   }
 

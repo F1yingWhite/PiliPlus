@@ -13,12 +13,20 @@ class SpaceSsData {
   });
 
   factory SpaceSsData.fromJson(Map<String, dynamic> json) => SpaceSsData(
-    page: json["page"] == null ? null : SpaceSsPage.fromJson(json["page"]),
-    seasonsList: (json["seasons_list"] as List?)
-        ?.map((e) => SpaceSsModel.fromJson(e))
-        .toList(),
-    seriesList: (json["series_list"] as List?)
-        ?.map((e) => SpaceSsModel.fromJson(e))
-        .toList(),
+    page: json["page"] is Map<String, dynamic>
+        ? SpaceSsPage.fromJson(json["page"] as Map<String, dynamic>)
+        : null,
+    seasonsList: json["seasons_list"] is List
+        ? (json["seasons_list"] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceSsModel.fromJson)
+              .toList()
+        : null,
+    seriesList: json["series_list"] is List
+        ? (json["series_list"] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceSsModel.fromJson)
+              .toList()
+        : null,
   );
 }

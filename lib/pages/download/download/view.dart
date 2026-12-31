@@ -53,49 +53,35 @@ class _DownloadPageState extends State<DownloadPage>
   Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
-    if (checkUpdateCount(_controller.checkedCount)) return false;
+    final entries = [
+      for (final season in _controller.allChecked)
+        for (final page in season.pages) ...page.entries,
+    ];
+    if (checkUpdateCount(entries.length)) return false;
 
     bool dismiss = false;
     SmartDialog.showLoading(
       onDismiss: () {
         dismiss = true;
-        _controller.handleSelect();
+        if (mounted) _controller.handleSelect();
       },
     );
 
     bool isSuccess = true;
-    for (final chunk in _controller.allChecked.mapChunked(
-      kUpdateConcurrency,
-      (season) async {
-        bool isSuccess = true;
-        for (final chunk in season.pages.mapChunked(
-          kUpdateConcurrency,
-          (page) async {
-            bool isSuccess = true;
-            for (final chunk in page.entries.mapChunked(
-              kUpdateConcurrency,
-              toElement,
-            )) {
-              final res = await Future.wait(chunk);
-              if (res.any((e) => !e)) isSuccess = false;
-              if (dismiss) break;
-            }
-            return isSuccess;
-          },
-        )) {
-          final res = await Future.wait(chunk);
-          if (res.any((e) => !e)) isSuccess = false;
-          if (dismiss) break;
-        }
-        return isSuccess;
-      },
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
+    try {
+      for (final chunk in entries.mapChunked(
+        kUpdateConcurrency,
+        toElement,
+      )) {
+        final res = await Future.wait(chunk);
+        if (res.any((e) => !e)) isSuccess = false;
+        if (dismiss) break;
+      }
+    } catch (_) {
+      isSuccess = false;
+    } finally {
+      toastUpdateResult(dismiss, isSuccess);
     }
-
-    toastUpdateResult(dismiss, isSuccess);
 
     return isSuccess;
   }
@@ -124,9 +110,10 @@ class _DownloadPageState extends State<DownloadPage>
     DownloadSeasonInfo seasonInfo,
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
   ) async {
-    if (checkUpdateCount(
-      seasonInfo.pages.fold(0, (a, b) => a + b.entries.length),
-    )) {
+    final entries = [
+      for (final page in seasonInfo.pages) ...page.entries,
+    ];
+    if (checkUpdateCount(entries.length)) {
       return false;
     }
 
@@ -134,28 +121,20 @@ class _DownloadPageState extends State<DownloadPage>
     SmartDialog.showLoading(onDismiss: () => dismiss = true);
 
     bool isSuccess = true;
-
-    for (final chunk in seasonInfo.pages.mapChunked(
-      kUpdateConcurrency,
-      (page) async {
-        bool isSuccess = true;
-        for (final chunk in page.entries.mapChunked(
-          kUpdateConcurrency,
-          toElement,
-        )) {
-          final res = await Future.wait(chunk);
-          if (res.any((e) => !e)) isSuccess = false;
-          if (dismiss) break;
-        }
-        return isSuccess;
-      },
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
+    try {
+      for (final chunk in entries.mapChunked(
+        kUpdateConcurrency,
+        toElement,
+      )) {
+        final res = await Future.wait(chunk);
+        if (res.any((e) => !e)) isSuccess = false;
+        if (dismiss) break;
+      }
+    } catch (_) {
+      isSuccess = false;
+    } finally {
+      toastUpdateResult(dismiss, isSuccess);
     }
-
-    toastUpdateResult(dismiss, isSuccess);
 
     return isSuccess;
   }
@@ -257,6 +236,7 @@ class _DownloadPageState extends State<DownloadPage>
                           ),
                         ),
                         SliverGrid.builder(
+                          addAutomaticKeepAlives: false,
                           gridDelegate: gridDelegate,
                           itemBuilder: (context, index) {
                             final season = _controller.seasons[index];

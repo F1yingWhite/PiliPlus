@@ -46,6 +46,7 @@ class _CommonSettingState extends State<CommonSetting> {
       appBar: showAppBar ? AppBar(title: Text(widget.settingType.title)) : null,
       body: CustomScrollView(
         key: ValueKey(widget.settingType),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             left: showAppBar,

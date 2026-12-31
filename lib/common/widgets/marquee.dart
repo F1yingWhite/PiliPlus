@@ -120,13 +120,20 @@ abstract class MarqueeRender extends RenderBox
     required this._direction,
     required this._velocity,
     required double spacing,
-    required this.clipBehavior,
+    required this._clipBehavior,
     required ContextSingleTicker provider,
   }) : _ticker = provider,
-       _spacing = spacing,
+       _rawSpacing = spacing,
+       _resolvedSpacing = spacing.isNegative ? 0 : spacing,
        assert(spacing.isFinite && !spacing.isNaN);
 
-  Clip clipBehavior;
+  Clip _clipBehavior;
+  Clip get clipBehavior => _clipBehavior;
+  set clipBehavior(Clip value) {
+    if (_clipBehavior == value) return;
+    _clipBehavior = value;
+    markNeedsPaint();
+  }
 
   Axis _direction;
   Axis get direction => _direction;
@@ -160,19 +167,32 @@ abstract class MarqueeRender extends RenderBox
     _ticker.reset();
   }
 
-  double _spacing;
+  double _rawSpacing;
+  double _resolvedSpacing;
+
+  double _resolveSpacing(double extent) =>
+      _rawSpacing.isNegative ? -_rawSpacing * extent : _rawSpacing;
+
   set spacing(double value) {
-    if (value.isNegative) {
-      value *= _direction == Axis.horizontal ? -size.width : -size.height;
+    assert(value.isFinite && !value.isNaN);
+    if (_rawSpacing == value) return;
+    _rawSpacing = value;
+    if (!hasSize) {
+      markNeedsLayout();
+      return;
     }
-    if (_spacing == value) return;
+
+    final extent = _direction == Axis.horizontal ? size.width : size.height;
+    final resolved = _resolveSpacing(extent);
+    if (_resolvedSpacing == resolved) return;
 
     _simulation = _simulation?.copyWith(
       initialValue: _delta,
-      addSize: value - _spacing,
+      addSize: resolved - _resolvedSpacing,
     );
-    _spacing = value;
+    _resolvedSpacing = resolved;
     _ticker.reset();
+    markNeedsPaint();
   }
 
   double _delta = 0;
@@ -213,7 +233,7 @@ abstract class MarqueeRender extends RenderBox
       );
       size = constraints.constrain(child.size);
       _distance = child.size.width - size.width;
-      if (_spacing.isNegative) _spacing *= -size.width;
+      _resolvedSpacing = _resolveSpacing(size.width);
     } else {
       child.layout(
         BoxConstraints(maxWidth: constraints.maxWidth),
@@ -221,7 +241,7 @@ abstract class MarqueeRender extends RenderBox
       );
       size = constraints.constrain(child.size);
       _distance = child.size.height - size.height;
-      if (_spacing.isNegative) _spacing *= -size.height;
+      _resolvedSpacing = _resolveSpacing(size.height);
     }
 
     final hasTicker = this.hasTicker;
@@ -272,7 +292,7 @@ class _BounceMarqueeRender extends MarqueeRender {
 
   @override
   void updateSize() {
-    final size = _distance + _spacing;
+    final size = _distance + _resolvedSpacing;
     if (size == _simulation?.size) return;
     _simulation = _MarqueeSimulation(_delta, size, false, _velocity);
   }
@@ -282,7 +302,7 @@ class _BounceMarqueeRender extends MarqueeRender {
     if (child == null) return;
 
     if (_distance > 0) {
-      final delta = _spacing / 2.0 - _delta;
+      final delta = _resolvedSpacing / 2.0 - _delta;
       void paintChild() {
         if (_direction == Axis.horizontal) {
           context.paintChild(child!, Offset(offset.dx + delta, offset.dy));
@@ -294,7 +314,7 @@ class _BounceMarqueeRender extends MarqueeRender {
       if (clipBehavior == Clip.none) {
         paintChild();
       } else {
-        final rect = Rect.fromLTRB(0, 0, size.width, size.height);
+        final rect = offset & size;
         context.clipRectAndPaint(rect, clipBehavior, rect, paintChild);
       }
     } else {
@@ -318,7 +338,7 @@ class _NormalMarqueeRender extends MarqueeRender {
         (_direction == Axis.horizontal
             ? child!.size.width
             : child!.size.height) +
-        _spacing;
+        _resolvedSpacing;
     if (size == _simulation?.size) return;
     _simulation = _MarqueeSimulation(_delta, size, true, _velocity);
   }
@@ -354,7 +374,7 @@ class _NormalMarqueeRender extends MarqueeRender {
       if (clipBehavior == Clip.none) {
         paintChild();
       } else {
-        final rect = Rect.fromLTRB(0, 0, size.width, size.height);
+        final rect = offset & size;
         context.clipRectAndPaint(rect, clipBehavior, rect, paintChild);
       }
     } else {
@@ -465,9 +485,11 @@ class ContextSingleTicker implements TickerProvider {
   }
 
   void reset() {
-    _ticker
-      ?..stop()
-      ..start();
+    if (_ticker case final ticker? when ticker.isActive) {
+      ticker
+        ..stop()
+        ..start();
+    }
   }
 
   void cancel() {

@@ -70,7 +70,11 @@ class _MediaListPanelState extends State<MediaListPanel>
       widget.mediaList.indexWhere((item) => item.bvid == bvid),
     );
     if (itemIndex > 0) {
-      WidgetsBinding.instance.addPostFrameCallback(jumpToCurrent);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && scrollController.hasClients) {
+          jumpToCurrent();
+        }
+      });
     }
   }
 
@@ -142,28 +146,35 @@ class _MediaListPanelState extends State<MediaListPanel>
   }
 
   Widget _buildList() {
-    final showDelBtn = widget.onDelete != null && widget.mediaList.length > 1;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final itemHeight = max(110.0, textScaler.scale(100.0) + 12);
     return CustomScrollView(
       controller: scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         ViewSliverSafeArea.bottom(
           minTop: 7,
           sliver: Obx(
-            () => SliverFixedExtentList.builder(
-              itemExtent: 112,
-              itemCount: widget.mediaList.length,
-              itemBuilder: (context, index) {
-                if (index == widget.mediaList.length - 1 &&
-                    (widget.count == null ||
-                        widget.mediaList.length < widget.count!)) {
-                  widget.loadMoreMedia();
-                }
-                final item = widget.mediaList[index];
-                final isCurr = item.bvid == widget.bvid;
-                return _buildItem(index, item, isCurr, showDelBtn);
-              },
-            ),
+            () {
+              final showDelBtn =
+                  widget.onDelete != null && widget.mediaList.length > 1;
+              return SliverFixedExtentList.builder(
+                itemExtent: itemHeight + 2,
+                itemCount: widget.mediaList.length,
+                addAutomaticKeepAlives: false,
+                itemBuilder: (context, index) {
+                  if (index >= widget.mediaList.length - 3 &&
+                      (widget.count == null ||
+                          widget.mediaList.length < widget.count!)) {
+                    widget.loadMoreMedia();
+                  }
+                  final item = widget.mediaList[index];
+                  final isCurr = item.bvid == widget.bvid;
+                  return _buildItem(item, isCurr, showDelBtn, itemHeight);
+                },
+              );
+            },
           ),
         ),
       ],
@@ -171,10 +182,10 @@ class _MediaListPanelState extends State<MediaListPanel>
   }
 
   Widget _buildItem(
-    int index,
     MediaListItemModel item,
     bool isCurr,
     bool showDelBtn,
+    double itemHeight,
   ) {
     void onLongPress() => imageSaveDialog(
       title: item.title,
@@ -185,7 +196,7 @@ class _MediaListPanelState extends State<MediaListPanel>
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: SizedBox(
-        height: 110,
+        height: itemHeight,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -244,7 +255,7 @@ class _MediaListPanelState extends State<MediaListPanel>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              item.title!,
+                              item.title ?? '',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -259,7 +270,7 @@ class _MediaListPanelState extends State<MediaListPanel>
                               const SizedBox(height: 3),
                               Text(
                                 item.intro!,
-                                maxLines: 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 13,
@@ -269,7 +280,7 @@ class _MediaListPanelState extends State<MediaListPanel>
                             ],
                             const Spacer(),
                             Text(
-                              item.upper!.name!,
+                              item.upper?.name ?? '',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -284,11 +295,11 @@ class _MediaListPanelState extends State<MediaListPanel>
                                 children: [
                                   StatWidget(
                                     type: StatType.play,
-                                    value: item.cntInfo!.play,
+                                    value: item.cntInfo?.play,
                                   ),
                                   StatWidget(
                                     type: StatType.danmaku,
-                                    value: item.cntInfo!.danmaku,
+                                    value: item.cntInfo?.danmaku,
                                   ),
                                 ],
                               ),
@@ -301,22 +312,37 @@ class _MediaListPanelState extends State<MediaListPanel>
                 ),
                 if (showDelBtn && !isCurr)
                   Positioned(
-                    right: 12,
-                    bottom: -6,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => showConfirmDialog(
-                        context: context,
-                        title: const Text('确定移除该视频？'),
-                        onConfirm: () => widget.onDelete!(item, index),
-                      ),
-                      onLongPress: () => widget.onDelete!(item, index),
-                      child: Padding(
-                        padding: const EdgeInsets.all(9),
-                        child: Icon(
-                          Icons.clear,
-                          size: 18,
-                          color: theme.colorScheme.outline,
+                    right: 8,
+                    bottom: 0,
+                    child: Tooltip(
+                      message: '移除',
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => showConfirmDialog(
+                          context: context,
+                          title: const Text('确定移除该视频？'),
+                          onConfirm: () {
+                            final idx = widget.mediaList.indexOf(item);
+                            if (idx != -1) {
+                              widget.onDelete!(item, idx);
+                            }
+                          },
+                        ),
+                        onLongPress: () {
+                          final idx = widget.mediaList.indexOf(item);
+                          if (idx != -1) {
+                            widget.onDelete!(item, idx);
+                          }
+                        },
+                        child: SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: Icon(
+                            Icons.clear,
+                            size: 18,
+                            semanticLabel: '移除',
+                            color: theme.colorScheme.outline,
+                          ),
                         ),
                       ),
                     ),

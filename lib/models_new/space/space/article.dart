@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/space/space/list.dart';
 import 'package:PiliPlus/models_new/space/space_article/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Article {
   int? count;
@@ -10,13 +11,19 @@ class Article {
   Article({this.count, this.item, this.listsCount, this.lists});
 
   factory Article.fromJson(Map<String, dynamic> json) => Article(
-    count: json['count'] as int?,
-    item: (json['item'] as List<dynamic>?)
-        ?.map((e) => SpaceArticleItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    listsCount: json['lists_count'] as int?,
-    lists: (json['lists'] as List<dynamic>?)
-        ?.map((e) => ListItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    count: safeToInt(json['count']),
+    item: json['item'] is List
+        ? (json['item'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceArticleItem.fromJson)
+              .toList()
+        : null,
+    listsCount: safeToInt(json['lists_count']),
+    lists: json['lists'] is List
+        ? (json['lists'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ListItem.fromJson)
+              .toList()
+        : null,
   );
 }

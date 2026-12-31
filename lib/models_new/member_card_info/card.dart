@@ -16,16 +16,16 @@ class Card {
   });
 
   factory Card.fromJson(Map<String, dynamic> json) => Card(
-    mid: json['mid'] as String?,
-    name: json['name'] as String?,
-    face: json['face'] as String?,
-    official: json['Official'] == null
-        ? null
-        : BaseOfficialVerify.fromJson(
+    mid: json['mid'] is String ? json['mid'] as String : null,
+    name: json['name'] is String ? json['name'] as String : null,
+    face: json['face'] is String ? json['face'] as String : null,
+    official: json['Official'] is Map<String, dynamic>
+        ? BaseOfficialVerify.fromJson(
             json['Official'] as Map<String, dynamic>,
-          ),
-    vip: json['vip'] == null
-        ? null
-        : Vip.fromJson(json['vip'] as Map<String, dynamic>),
+          )
+        : null,
+    vip: json['vip'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip'] as Map<String, dynamic>)
+        : null,
   );
 }

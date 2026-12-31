@@ -21,8 +21,17 @@ class PgcCardVTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      shape: colorScheme.surface == Colors.black
+          ? RoundedRectangleBorder(
+              borderRadius: Style.mdRadius,
+              side: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                width: 0.5,
+              ),
+            )
+          : const RoundedRectangleBorder(borderRadius: Style.mdRadius),
       child: InkWell(
         borderRadius: Style.mdRadius,
         onLongPress: onLongPress,
@@ -48,12 +57,13 @@ class PgcCardVTimeline extends StatelessWidget {
                     right: 6,
                     top: 6,
                   ),
-                PBadge(
-                  text: '${item.pubTime}',
-                  left: 6,
-                  bottom: 6,
-                  type: PBadgeType.gray,
-                ),
+                if (item.pubTime != null)
+                  PBadge(
+                    text: item.pubTime,
+                    left: 6,
+                    bottom: 6,
+                    type: PBadgeType.gray,
+                  ),
               ],
             ),
             content(context),

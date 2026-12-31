@@ -104,7 +104,10 @@ class VideoReplyReplyController extends ReplyController
   }
 
   Iterable<ReplyInfo> getParentChain(int index, ReplyInfo? firstFloor) {
-    final data = loadingState.value.data!;
+    final data = loadingState.value.dataOrNull;
+    if (data == null || index < 0 || index >= data.length) {
+      return const Iterable.empty();
+    }
     final item = data[index];
     final replies = [item];
     for (var i = index - 1, parent = item.parent; i >= 0; i--) {
@@ -121,7 +124,9 @@ class VideoReplyReplyController extends ReplyController
   }
 
   bool setIndexById(Int64 id64, [List<ReplyInfo>? replies]) {
-    final index = (replies ?? loadingState.value.data!).indexWhere(
+    final list = replies ?? loadingState.value.dataOrNull;
+    if (list == null || list.isEmpty) return false;
+    final index = list.indexWhere(
       (item) => item.id == id64,
     );
     if (index != -1) {
@@ -137,6 +142,7 @@ class VideoReplyReplyController extends ReplyController
   @pragma('vm:notify-debugger-on-exception')
   void jumpToItem(int index) {
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (isClosed) return;
       colorAnimController.forward(from: 0);
       try {
         // ignore: invalid_use_of_visible_for_testing_member
@@ -184,8 +190,11 @@ class VideoReplyReplyController extends ReplyController
     if (inputDisable) return null;
 
     final oid = replyItem.oid.toInt();
-    final root = replyItem.id.toInt();
-    final key = oid + root;
+    final rootId = replyItem.root == Int64.ZERO
+        ? replyItem.id.toInt()
+        : replyItem.root.toInt();
+    final parentId = replyItem.id.toInt();
+    final key = oid + parentId;
 
     final replyInfo = await Get.key.currentState!.push(
       PublishRoute<ReplyInfo>(
@@ -193,8 +202,8 @@ class VideoReplyReplyController extends ReplyController
           return ReplyPage(
             hint: hint,
             oid: oid,
-            root: root,
-            parent: root,
+            root: rootId,
+            parent: parentId,
             replyType: replyType,
             replyItem: replyItem,
             items: savedReplies[key],
@@ -210,6 +219,7 @@ class VideoReplyReplyController extends ReplyController
       ),
     );
 
+    if (isClosed) return null;
     if (replyInfo != null) {
       savedReplies.remove(key);
       count.value += 1;
@@ -228,12 +238,24 @@ class VideoReplyReplyController extends ReplyController
     covariant int index = -1,
     MentionItem? mentionItem,
   }) async {
-    assert(index != -1 || replyItem.root == replyItem.id);
+    assert(
+      index != -1 ||
+          replyItem.root == Int64.ZERO ||
+          replyItem.root == replyItem.id,
+    );
 
-    if (await _sendReply(replyItem) case final replyInfo?) {
-      loadingState
-        ..value.dataOrNull?.insert(index + 1, replyInfo)
-        ..refresh();
+    final replyInfo = await _sendReply(replyItem);
+    if (isClosed) return;
+    if (replyInfo != null) {
+      final data = loadingState.value.dataOrNull;
+      if (data != null) {
+        final insertIndex = (index + 1).clamp(0, data.length);
+        data.insert(insertIndex, replyInfo);
+        loadingState.refresh();
+      }
+      if (showReplyTree) {
+        buildTree();
+      }
     }
   }
 
@@ -249,7 +271,8 @@ class VideoReplyReplyController extends ReplyController
   }
 
   void nextReplyRound() {
-    _replyTimer = null;
+    if (isClosed || _inflightReply != null) return;
+    _cancelReplyTimer();
     _inflightReply = _fetchNextReply();
   }
 
@@ -258,8 +281,12 @@ class VideoReplyReplyController extends ReplyController
   }
 
   Future<void> _fetchNextReply() async {
+    final prevPage = page;
+    final prevOffset = nextOffset;
+    final hadFoldCard = foldCard != null;
+    final wasEnd = isEnd;
     try {
-      if (isEnd && foldCard != null) {
+      if (isEnd && hadFoldCard) {
         await loadFoldList(toast: false);
       } else {
         await queryData(false);
@@ -271,7 +298,14 @@ class VideoReplyReplyController extends ReplyController
       if (isEnd && foldCard == null) {
         buildTree();
       } else {
-        _createReplyTimer();
+        final madeProgress =
+            page != prevPage ||
+            nextOffset != prevOffset ||
+            (hadFoldCard && foldCard == null) ||
+            (!wasEnd && isEnd);
+        if (loadingState.rawValue.isSuccess && madeProgress) {
+          _createReplyTimer();
+        }
       }
     }
   }
@@ -279,11 +313,13 @@ class VideoReplyReplyController extends ReplyController
   @override
   Future<void> queryData([bool isRefresh = true]) async {
     await super.queryData(isRefresh);
+    if (isClosed) return;
     if (isEnd) {
-      progress.value = 1;
+      progress.value = 1.0;
     } else if (count.rawValue > 0) {
       progress.value =
-          (loadingState.rawValue.dataOrNull?.length ?? 0) / count.rawValue;
+          ((loadingState.rawValue.dataOrNull?.length ?? 0) / count.rawValue)
+              .clamp(0.0, 1.0);
     }
   }
 
@@ -308,14 +344,20 @@ class VideoReplyReplyController extends ReplyController
   @override
   Future<void> onRefresh() async {
     if (showReplyTree) return Future.syncValue(null);
-    if (_inflightReply != null) await _inflightReply;
+    if (_inflightReply != null) {
+      await _inflightReply;
+      if (isClosed || showReplyTree) return;
+    }
     _cancelReplyTimer();
+    replyTree.value = null;
+    progress.value = 0;
     return super.onRefresh();
   }
 
   @override
   void onClose() {
     _cancelReplyTimer();
+    listController.dispose();
     super.onClose();
   }
 
@@ -323,8 +365,8 @@ class VideoReplyReplyController extends ReplyController
   final replyTree = Rxn<ReplyTree>();
 
   void buildTree() {
-    final data = loadingState.rawValue.data!;
-    if (data.isEmpty) return;
+    final data = loadingState.rawValue.dataOrNull;
+    if (data == null || data.isEmpty) return;
     final seen = HashSet<Int64>();
     data.retainWhere((i) => seen.add(i.id));
     showReplyTree = true;
@@ -355,29 +397,56 @@ class VideoReplyReplyController extends ReplyController
     return false;
   }
 
+  int _findTreeNodeIndex(ReplyTree tree, ReplyInfo replyItem) {
+    for (int i = 0; i < tree.length; i++) {
+      if (identical(tree[i].reply, replyItem)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   Future<void> onReplyByTreeNode(int index, ReplyInfo replyItem) async {
-    if (await _sendReply(replyItem) case final replyInfo?) {
-      replyTree
-        ..rawValue!.appendLeaf(replyInfo, index)
-        ..refresh();
+    final replyInfo = await _sendReply(replyItem);
+    if (isClosed) return;
+    if (replyInfo != null) {
+      final tree = replyTree.rawValue;
+      if (tree != null) {
+        final idx = _findTreeNodeIndex(tree, replyItem);
+        if (idx != -1) {
+          tree.appendLeaf(replyInfo, idx);
+          replyTree.refresh();
+        }
+      }
 
       final data = loadingState.rawValue.dataOrNull;
       if (data != null) {
-        final index = data.reverseIdentityIndexOf(replyItem);
-        data.insert(index + 1, replyInfo);
+        final dataIdx = data.reverseIdentityIndexOf(replyItem);
+        if (dataIdx != -1) {
+          data.insert(dataIdx + 1, replyInfo);
+        } else {
+          data.add(replyInfo);
+        }
       }
     }
   }
 
   void onRemoveByTreeNode(int index, ReplyInfo replyItem) {
-    replyTree
-      ..rawValue!.remove(index)
-      ..refresh();
+    final tree = replyTree.rawValue;
+    if (tree != null) {
+      final idx = _findTreeNodeIndex(tree, replyItem);
+      if (idx != -1) {
+        tree.remove(idx);
+        replyTree.refresh();
+      }
+    }
 
     final data = loadingState.rawValue.dataOrNull;
     if (data != null) {
-      final index = data.reverseIdentityIndexOf(replyItem);
-      onRemove(index, replyItem, null);
+      final dataIdx = data.reverseIdentityIndexOf(replyItem);
+      if (dataIdx != -1) {
+        onRemove(dataIdx, replyItem, null);
+      }
     }
   }
 }

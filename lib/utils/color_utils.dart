@@ -1,13 +1,20 @@
 import 'package:flutter/rendering.dart' show Color;
 
 abstract final class ColourUtils {
-  static int parse2Int(String color) =>
-      0xFF000000 | int.parse(color.substring(1), radix: 16);
+  static String _stripHash(String color) =>
+      color.startsWith('#') ? color.substring(1) : color;
+
+  static int parse2Int(String color) {
+    final parsed = int.tryParse(_stripHash(color), radix: 16);
+    if (parsed == null) return 0xFF000000;
+    return 0xFF000000 | parsed;
+  }
 
   static Color parseColor(String color) => Color(parse2Int(color));
 
   static Color parseMedalColor(String color) {
-    final rgba = int.parse(color.substring(1), radix: 16);
+    final rgba = int.tryParse(_stripHash(color), radix: 16);
+    if (rgba == null) return const Color(0xFF000000);
     return Color.fromARGB(rgba, rgba >> 24, rgba >> 16, rgba >> 8);
   }
 

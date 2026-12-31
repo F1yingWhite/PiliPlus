@@ -148,71 +148,94 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                     return Row(
                       spacing: 10,
                       children: [
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            overlayColor: hasTopic ? Colors.transparent : null,
-                            splashFactory: hasTopic
-                                ? NoSplash.splashFactory
-                                : null,
-                            shape: hasTopic
-                                ? null
-                                : RoundedRectangleBorder(
-                                    side: BorderSide(
-                                      color: hasTopic
-                                          ? Colors.transparent
-                                          : theme.colorScheme.outline
-                                                .withValues(alpha: 0.2),
+                        Flexible(
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              overlayColor: hasTopic
+                                  ? Colors.transparent
+                                  : null,
+                              splashFactory: hasTopic
+                                  ? NoSplash.splashFactory
+                                  : null,
+                              shape: hasTopic
+                                  ? null
+                                  : RoundedRectangleBorder(
+                                      side: BorderSide(
+                                        color: hasTopic
+                                            ? Colors.transparent
+                                            : theme.colorScheme.outline
+                                                  .withValues(alpha: 0.2),
+                                      ),
+                                      borderRadius: const BorderRadius.all(
+                                        Radius.circular(25),
+                                      ),
                                     ),
-                                    borderRadius: const BorderRadius.all(
-                                      Radius.circular(25),
+                              minimumSize: Size.zero,
+                              padding: hasTopic
+                                  ? const EdgeInsets.symmetric(vertical: 12)
+                                  : const EdgeInsets.all(12),
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: _onSelectTopic,
+                            child: Text.rich(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              TextSpan(
+                                children: [
+                                  WidgetSpan(
+                                    alignment: .middle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 5),
+                                      child: Icon(
+                                        CustomIcons.topic_tag,
+                                        size: 18,
+                                        color: hasTopic
+                                            ? null
+                                            : theme.colorScheme.outline,
+                                      ),
                                     ),
                                   ),
-                            minimumSize: Size.zero,
-                            padding: hasTopic
-                                ? const EdgeInsets.symmetric(vertical: 12)
-                                : const EdgeInsets.all(12),
-                            visualDensity: VisualDensity.compact,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: _onSelectTopic,
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                WidgetSpan(
-                                  alignment: .middle,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(right: 5),
-                                    child: Icon(
-                                      CustomIcons.topic_tag,
-                                      size: 18,
+                                  TextSpan(
+                                    text: hasTopic
+                                        ? _topic.value!.second
+                                        : '选择话题',
+                                    style: TextStyle(
                                       color: hasTopic
                                           ? null
                                           : theme.colorScheme.outline,
                                     ),
                                   ),
-                                ),
-                                TextSpan(
-                                  text: hasTopic
-                                      ? _topic.value!.second
-                                      : '选择话题',
-                                  style: TextStyle(
-                                    color: hasTopic
-                                        ? null
-                                        : theme.colorScheme.outline,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                         if (hasTopic)
-                          iconButton(
-                            size: 22,
-                            iconSize: 16,
-                            icon: const Icon(Icons.clear),
-                            bgColor: theme.colorScheme.onInverseSurface,
-                            iconColor: theme.colorScheme.onSurfaceVariant,
-                            onPressed: () => _topic.value = null,
+                          SizedBox.square(
+                            dimension: 40,
+                            child: IconButton(
+                              tooltip: '清除话题',
+                              padding: EdgeInsets.zero,
+                              onPressed: () => _topic.value = null,
+                              icon: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color:
+                                      theme.colorScheme.surface == Colors.black
+                                      ? theme.colorScheme.surfaceContainerHigh
+                                      : theme.colorScheme.onInverseSurface,
+                                ),
+                                child: SizedBox.square(
+                                  dimension: 24,
+                                  child: Icon(
+                                    Icons.clear,
+                                    size: 16,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                       ],
                     );
@@ -520,27 +543,21 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                         minute: (nowTime.minute + 6) % 60,
                       ),
                     );
+                    if (!mounted) return;
                     if (selectedTime != null) {
-                      if (selectedDate.day == nowDate.day) {
-                        if (selectedTime.hour < nowTime.hour) {
-                          SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
-                          return;
-                        } else if (selectedTime.hour == nowTime.hour) {
-                          if (selectedTime.minute < nowTime.minute + 6) {
-                            if (selectedDate.day == nowDate.day) {
-                              SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
-                            }
-                            return;
-                          }
-                        }
-                      }
-                      _publishTime.value = DateTime(
+                      final scheduled = DateTime(
                         selectedDate.year,
                         selectedDate.month,
                         selectedDate.day,
                         selectedTime.hour,
                         selectedTime.minute,
                       );
+                      if (scheduled.difference(DateTime.now()) <
+                          const Duration(minutes: 6)) {
+                        SmartDialog.showToast('时间设置错误，至少选择6分钟之后');
+                        return;
+                      }
+                      _publishTime.value = scheduled;
                     }
                   }
                 },
@@ -604,7 +621,9 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               aspectRatio: 1,
               child: Container(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.onInverseSurface,
+                  color: theme.colorScheme.surface == Colors.black
+                      ? theme.colorScheme.surfaceContainerHigh
+                      : theme.colorScheme.onInverseSurface,
                   borderRadius: const BorderRadius.all(Radius.circular(6)),
                 ),
                 alignment: Alignment.center,
@@ -653,10 +672,11 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
       final voteInfo = await Navigator.of(context).push<VoteInfo>(
         GetPageRoute(
           page: () => CreateVotePage(
-            voteId: voteItem?.id == null ? null : int.parse(voteItem!.id!),
+            voteId: voteItem?.id == null ? null : int.tryParse(voteItem!.id!),
           ),
         ),
       );
+      if (!mounted) return;
       if (voteInfo != null) {
         if (voteItem != null) {
           final range = voteItem.range;
@@ -724,73 +744,81 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
   @override
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading(msg: '正在发布');
-    List<Map<String, dynamic>>? extraContent = getRichContent();
-    final hasRichText = extraContent != null;
+    try {
+      List<Map<String, dynamic>>? extraContent = getRichContent();
+      final hasRichText = extraContent != null;
 
-    if (_isEdit) {
-      final editConfig = widget.editConfig!;
-      final res = await DynamicsHttp.editDyn(
-        dynId: editConfig.dynId,
-        repostDynId: editConfig.repostDynId,
+      if (_isEdit) {
+        final editConfig = widget.editConfig!;
+        final res = await DynamicsHttp.editDyn(
+          dynId: editConfig.dynId,
+          repostDynId: editConfig.repostDynId,
+          rawText: hasRichText ? null : editController.text,
+          pics: pictures,
+          replyOption: _replyOption.value,
+          privatePub: _isPrivate.value ? 1 : null,
+          title: _titleEditCtr.text,
+          topic: _topic.value,
+          extraContent: extraContent,
+        );
+        SmartDialog.dismiss(status: SmartStatus.loading);
+        if (res.isSuccess) {
+          hasPub = true;
+          SmartDialog.showToast('发布成功');
+          widget.onSuccess?.call();
+          if (!mounted) return;
+          Get.back();
+        } else {
+          res.toast();
+        }
+        return;
+      }
+
+      final reserveCard = _reserveCard.value;
+      final res = await DynamicsHttp.createDynamic(
+        mid: Accounts.main.mid,
         rawText: hasRichText ? null : editController.text,
         pics: pictures,
+        publishTime: _publishTime.value != null
+            ? _publishTime.value!.millisecondsSinceEpoch ~/ 1000
+            : null,
         replyOption: _replyOption.value,
         privatePub: _isPrivate.value ? 1 : null,
         title: _titleEditCtr.text,
         topic: _topic.value,
         extraContent: extraContent,
+        attachCard: reserveCard == null
+            ? null
+            : {
+                "common_card": {
+                  "type": 14,
+                  "biz_id": reserveCard.id,
+                  "reserve_source": 0,
+                  "reserve_lottery": 0,
+                },
+              },
       );
-      SmartDialog.dismiss();
-      if (res.isSuccess) {
+      SmartDialog.dismiss(status: SmartStatus.loading);
+      if (res case Success(:final response)) {
         hasPub = true;
-        Get.back();
         SmartDialog.showToast('发布成功');
-        widget.onSuccess?.call();
+        final id = response?['dyn_id'];
+        RequestUtils.insertCreatedDyn(id);
+        if (!mounted) return;
+        final rawText = editController.rawText;
+        final shouldCheck = !_isPrivate.value && _publishTime.value == null;
+        Get.back();
+        if (shouldCheck) {
+          RequestUtils.checkCreatedDyn(
+            id: id,
+            dynText: rawText,
+          );
+        }
       } else {
         res.toast();
       }
-      return;
-    }
-
-    final reserveCard = _reserveCard.value;
-    final res = await DynamicsHttp.createDynamic(
-      mid: Accounts.main.mid,
-      rawText: hasRichText ? null : editController.text,
-      pics: pictures,
-      publishTime: _publishTime.value != null
-          ? _publishTime.value!.millisecondsSinceEpoch ~/ 1000
-          : null,
-      replyOption: _replyOption.value,
-      privatePub: _isPrivate.value ? 1 : null,
-      title: _titleEditCtr.text,
-      topic: _topic.value,
-      extraContent: extraContent,
-      attachCard: reserveCard == null
-          ? null
-          : {
-              "common_card": {
-                "type": 14,
-                "biz_id": reserveCard.id,
-                "reserve_source": 0,
-                "reserve_lottery": 0,
-              },
-            },
-    );
-    SmartDialog.dismiss();
-    if (res case Success(:final response)) {
-      hasPub = true;
-      Get.back();
-      SmartDialog.showToast('发布成功');
-      final id = response?['dyn_id'];
-      RequestUtils.insertCreatedDyn(id);
-      if (!_isPrivate.value && _publishTime.value == null) {
-        RequestUtils.checkCreatedDyn(
-          id: id,
-          dynText: editController.rawText,
-        );
-      }
-    } else {
-      res.toast();
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
   }
 
@@ -801,6 +829,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
       offset: _topicOffset,
       onCachePos: (offset) => _topicOffset = offset,
     );
+    if (!mounted) return;
     if (res != null) {
       _topic.value = Pair(first: res.id, second: res.name);
     }
@@ -825,10 +854,12 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: const BorderRadius.all(Radius.circular(8)),
-                  color: theme.colorScheme.onInverseSurface,
+                  color: theme.colorScheme.surface == Colors.black
+                      ? theme.colorScheme.surfaceContainerHigh
+                      : theme.colorScheme.onInverseSurface,
                 ),
                 margin: const EdgeInsets.only(left: 16, right: 16, bottom: 10),
-                padding: const EdgeInsets.fromLTRB(12, 12, 30, 12),
+                padding: const EdgeInsets.fromLTRB(12, 12, 40, 12),
                 child: Column(
                   spacing: 3,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -844,11 +875,12 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               ),
             ),
             Positioned(
-              right: 18,
-              top: 2,
+              right: 16,
+              top: 0,
               child: iconButton(
-                size: 30,
+                size: 40,
                 iconSize: 18,
+                tooltip: '移除预约',
                 icon: const Icon(Icons.clear),
                 onPressed: () => _reserveCard.value = null,
                 iconColor: theme.colorScheme.onSurfaceVariant,
@@ -866,6 +898,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         page: () => CreateReservePage(sid: _reserveCard.value?.id),
       ),
     );
+    if (!mounted) return;
     if (reserveInfo != null) {
       _reserveCard.value = reserveInfo;
     }

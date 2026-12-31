@@ -57,6 +57,7 @@ class LikeMeController
   Future<void> onRefresh() {
     cursor = null;
     cursorTime = null;
+    isEnd = false;
     return super.onRefresh();
   }
 
@@ -64,31 +65,44 @@ class LikeMeController
   Future<LoadingState<MsgLikeData>> customGetData() =>
       MsgHttp.msgFeedLikeMe(cursor: cursor, cursorTime: cursorTime);
 
+  final Set<Object> _removingIds = {};
+
   Future<void> onRemove(dynamic id, int index, bool isLatest) async {
+    if (id == null || !_removingIds.add(id)) return;
     try {
       final res = await MsgHttp.delMsgfeed(0, id);
+      if (isClosed) return;
       if (res.isSuccess) {
-        Pair<List<MsgLikeItem>, List<MsgLikeItem>> pair =
-            loadingState.value.data;
-        if (isLatest) {
-          pair.first.removeAt(index);
-        } else {
-          pair.second.removeAt(index);
+        if (loadingState.value case Success(:final response)) {
+          final list = isLatest ? response.first : response.second;
+          final targetIndex =
+              index >= 0 && index < list.length && list[index].id == id
+              ? index
+              : list.indexWhere((e) => e.id == id);
+          if (targetIndex != -1) {
+            list.removeAt(targetIndex);
+            loadingState.refresh();
+          }
         }
-        loadingState.refresh();
         SmartDialog.showToast('删除成功');
       } else {
         res.toast();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _removingIds.remove(id);
+    }
   }
 
   Future<void> onSetNotice(MsgLikeItem item, bool isNotice) async {
+    final id = item.id;
+    if (id == null) return;
     int noticeState = isNotice ? 1 : 0;
     final res = await MsgHttp.msgSetNotice(
-      id: item.id!,
+      id: id,
       noticeState: noticeState,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       item.noticeState = noticeState;
       loadingState.refresh();

@@ -20,16 +20,26 @@ class FavArticleItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final outline = theme.colorScheme.outline;
+    final subStyle = TextStyle(
+      fontSize: 13,
+      height: 1,
+      color: outline,
+    );
     return Material(
       type: MaterialType.transparency,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           InkWell(
-            onTap: () => ArticlePage.toArticlePage(
-              id: item.opusId!.toString(),
-              type: .opus,
-            ),
+            onTap: () {
+              if (item.opusId case final opusId?) {
+                ArticlePage.toArticlePage(
+                  id: opusId,
+                  type: .opus,
+                );
+              }
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: Style.safeSpace,
@@ -53,7 +63,7 @@ class FavArticleItem extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            item.content!,
+                            item.content ?? '',
                             style: TextStyle(
                               fontSize: theme.textTheme.bodyMedium!.fontSize,
                               height: 1.42,
@@ -64,32 +74,31 @@ class FavArticleItem extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          item.author!.name!,
+                          item.author?.name ?? '',
                           maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1,
-                            color: theme.colorScheme.outline,
-                          ),
+                          overflow: TextOverflow.ellipsis,
+                          style: subStyle,
                         ),
                         const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            StatWidget(
-                              type: StatType.like,
-                              value: item.stat!.like,
-                              color: theme.colorScheme.outline,
-                            ),
-                            Text(
-                              '  ·  ${item.pubTime}',
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1,
-                                color: theme.colorScheme.outline,
+                        Padding(
+                          padding: const EdgeInsets.only(right: 36),
+                          child: Row(
+                            children: [
+                              StatWidget(
+                                type: StatType.like,
+                                value: item.stat?.like,
+                                color: outline,
                               ),
-                            ),
-                          ],
+                              Flexible(
+                                child: Text(
+                                  '  ·  ${item.pubTime ?? ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: subStyle,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -99,13 +108,15 @@ class FavArticleItem extends StatelessWidget {
             ),
           ),
           Positioned(
-            right: 12,
-            bottom: -6,
+            right: 8,
+            bottom: 0,
             child: iconButton(
+              size: 40,
               iconSize: 18,
+              tooltip: '取消收藏',
               onPressed: onDelete,
               icon: const Icon(Icons.clear),
-              iconColor: theme.colorScheme.outline,
+              iconColor: outline,
             ),
           ),
         ],

@@ -6,11 +6,13 @@ import 'package:PiliPlus/models/dynamics/article_content_model.dart';
 import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
-import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/parse_bool.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+
+int? _safeFiniteInt(dynamic value) =>
+    value is num && !value.isFinite ? null : safeToInt(value);
 
 class DynamicsDataModel {
   bool? hasMore;
@@ -39,10 +41,16 @@ class DynamicsDataModel {
     return title ?? '';
   }
 
-  static RegExp banWordForDyn = RegExp(
-    Pref.banWordForDyn,
-    caseSensitive: false,
-  );
+  static RegExp _safeRegExp(String pattern) {
+    if (pattern.isEmpty) return RegExp('');
+    try {
+      return RegExp(pattern, caseSensitive: false);
+    } on FormatException {
+      return RegExp('');
+    }
+  }
+
+  static RegExp banWordForDyn = _safeRegExp(Pref.banWordForDyn);
   static bool enableFilter = banWordForDyn.pattern.isNotEmpty;
 
   static bool antiGoodsDyn = Pref.antiGoodsDyn;
@@ -52,14 +60,15 @@ class DynamicsDataModel {
     DynamicsTabType type = DynamicsTabType.all,
     Set<int>? tempBannedList,
   }) {
-    hasMore = json['has_more'];
+    hasMore = json['has_more'] is bool ? json['has_more'] as bool : null;
 
-    List? list = json['items'] as List?;
-    if (list != null && list.isNotEmpty) {
+    final list = json['items'];
+    if (list is List && list.isNotEmpty) {
       items = <DynamicItemModel>[];
       late final filterBan =
           type != DynamicsTabType.up && tempBannedList?.isNotEmpty == true;
       for (final e in list) {
+        if (e is! Map<String, dynamic>) continue;
         DynamicItemModel item = DynamicItemModel.fromJson(e);
         if (antiGoodsDyn &&
             (item.orig?.modules.moduleDynamic?.additional?.type ==
@@ -90,8 +99,8 @@ class DynamicsDataModel {
       }
     }
 
-    offset = json['offset'];
-    total = safeToInt(json['total']);
+    offset = json['offset'] is String ? json['offset'] as String : null;
+    total = _safeFiniteInt(json['total']);
   }
 }
 
@@ -111,31 +120,38 @@ class DynamicItemModel {
   Fallback? fallback;
 
   DynamicItemModel.fromJson(Map<String, dynamic> json) {
-    if (json['basic'] != null) basic = Basic.fromJson(json['basic']);
-    idStr = json['id_str'];
-    modules = json['modules'] == null
-        ? ItemModulesModel()
-        : ItemModulesModel.fromJson(json['modules']);
-    if (json['orig'] != null) {
-      orig = DynamicItemModel.fromJson(json['orig']);
+    if (json['basic'] is Map<String, dynamic>) {
+      basic = Basic.fromJson(json['basic'] as Map<String, dynamic>);
     }
-    type = json['type'];
-    visible = json['visible'];
+    idStr = json['id_str'];
+    modules = json['modules'] is Map<String, dynamic>
+        ? ItemModulesModel.fromJson(json['modules'] as Map<String, dynamic>)
+        : ItemModulesModel();
+    if (json['orig'] is Map<String, dynamic>) {
+      orig = DynamicItemModel.fromJson(json['orig'] as Map<String, dynamic>);
+    }
+    type = json['type'] is String ? json['type'] as String : null;
+    visible = json['visible'] is bool ? json['visible'] as bool : null;
   }
 
   DynamicItemModel.fromOpusJson(Map<String, dynamic> json) {
-    if (json['item']?['basic'] != null) {
-      basic = Basic.fromJson(json['item']['basic']);
-    }
-    idStr = json['item']?['id_str'];
-    if (json['item']?['modules'] case List list) {
-      modules = ItemModulesModel.fromOpusJson(list);
+    final item = json['item'];
+    if (item is Map) {
+      if (item['basic'] is Map<String, dynamic>) {
+        basic = Basic.fromJson(item['basic'] as Map<String, dynamic>);
+      }
+      idStr = item['id_str'];
+      if (item['modules'] case final List list) {
+        modules = ItemModulesModel.fromOpusJson(list);
+      } else {
+        modules = ItemModulesModel();
+      }
     } else {
       modules = ItemModulesModel();
     }
 
-    if (json['fallback'] != null) {
-      fallback = Fallback.fromJson(json['fallback']);
+    if (json['fallback'] is Map<String, dynamic>) {
+      fallback = Fallback.fromJson(json['fallback'] as Map<String, dynamic>);
     }
   }
 }
@@ -148,7 +164,7 @@ class Fallback {
   });
 
   factory Fallback.fromJson(Map<String, dynamic> json) => Fallback(
-    id: json['id'],
+    id: json['id'] is String ? json['id'] as String : null,
   );
 }
 
@@ -179,80 +195,107 @@ class ItemModulesModel {
   static bool showDynInteraction = Pref.showDynInteraction;
 
   ItemModulesModel.fromJson(Map<String, dynamic> json) {
-    moduleAuthor = json['module_author'] != null
-        ? ModuleAuthorModel.fromJson(json['module_author'])
+    moduleAuthor = json['module_author'] is Map<String, dynamic>
+        ? ModuleAuthorModel.fromJson(
+            json['module_author'] as Map<String, dynamic>,
+          )
         : null;
-    moduleDynamic = json['module_dynamic'] != null
-        ? ModuleDynamicModel.fromJson(json['module_dynamic'])
+    moduleDynamic = json['module_dynamic'] is Map<String, dynamic>
+        ? ModuleDynamicModel.fromJson(
+            json['module_dynamic'] as Map<String, dynamic>,
+          )
         : null;
-    moduleStat = json['module_stat'] != null
-        ? ModuleStatModel.fromJson(json['module_stat'])
+    moduleStat = json['module_stat'] is Map<String, dynamic>
+        ? ModuleStatModel.fromJson(json['module_stat'] as Map<String, dynamic>)
         : null;
-    moduleTag = json['module_tag'] != null
-        ? ModuleTag.fromJson(json['module_tag'])
+    moduleTag = json['module_tag'] is Map<String, dynamic>
+        ? ModuleTag.fromJson(json['module_tag'] as Map<String, dynamic>)
         : null;
-    moduleFold = json['module_fold'] != null
-        ? ModuleFold.fromJson(json['module_fold'])
+    moduleFold = json['module_fold'] is Map<String, dynamic>
+        ? ModuleFold.fromJson(json['module_fold'] as Map<String, dynamic>)
         : null;
     if (showDynInteraction) {
-      moduleInteraction = json['module_interaction'] != null
-          ? ModuleInteraction.fromJson(json['module_interaction'])
+      moduleInteraction = json['module_interaction'] is Map<String, dynamic>
+          ? ModuleInteraction.fromJson(
+              json['module_interaction'] as Map<String, dynamic>,
+            )
           : null;
     }
     if (showDynDispute) {
-      moduleDispute = json['module_dispute'] != null
-          ? ModuleDispute.fromJson(json['module_dispute'])
+      moduleDispute = json['module_dispute'] is Map<String, dynamic>
+          ? ModuleDispute.fromJson(
+              json['module_dispute'] as Map<String, dynamic>,
+            )
           : null;
     }
   }
 
   ItemModulesModel.fromOpusJson(List json) {
-    for (Map<String, dynamic> i in json) {
+    for (final i in json) {
+      if (i is! Map<String, dynamic>) continue;
       switch (i['module_type']) {
         case 'MODULE_TYPE_TOP':
-          moduleTop = i['module_top'] == null
-              ? null
-              : ModuleTop.fromJson(i['module_top']);
+          moduleTop = i['module_top'] is Map<String, dynamic>
+              ? ModuleTop.fromJson(i['module_top'] as Map<String, dynamic>)
+              : null;
           break;
         case 'MODULE_TYPE_TITLE':
-          moduleTag = i['module_title'] == null
-              ? null
-              : ModuleTag.fromJson(i['module_title']);
+          moduleTag = i['module_title'] is Map<String, dynamic>
+              ? ModuleTag.fromJson(i['module_title'] as Map<String, dynamic>)
+              : null;
           break;
         case 'MODULE_TYPE_COLLECTION':
-          moduleCollection = i['module_collection'] == null
-              ? null
-              : ModuleCollection.fromJson(i['module_collection']);
+          moduleCollection = i['module_collection'] is Map<String, dynamic>
+              ? ModuleCollection.fromJson(
+                  i['module_collection'] as Map<String, dynamic>,
+                )
+              : null;
           break;
         case 'MODULE_TYPE_AUTHOR':
-          moduleAuthor = i['module_author'] == null
-              ? null
-              : ModuleAuthorModel.fromJson(i['module_author']);
+          moduleAuthor = i['module_author'] is Map<String, dynamic>
+              ? ModuleAuthorModel.fromJson(
+                  i['module_author'] as Map<String, dynamic>,
+                )
+              : null;
           break;
         case 'MODULE_TYPE_CONTENT':
-          moduleContent = (i['module_content']?['paragraphs'] as List?)
-              ?.map((i) => ArticleContentModel.fromJson(i))
-              .toList();
+          final content = i['module_content'];
+          if (content is Map && content['paragraphs'] is List) {
+            moduleContent = (content['paragraphs'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(ArticleContentModel.fromJson)
+                .toList();
+          }
           break;
         case 'MODULE_TYPE_BLOCKED':
-          moduleBlocked = i['module_blocked'] == null
-              ? null
-              : ModuleBlocked.fromJson(i['module_blocked']);
+          moduleBlocked = i['module_blocked'] is Map<String, dynamic>
+              ? ModuleBlocked.fromJson(
+                  i['module_blocked'] as Map<String, dynamic>,
+                )
+              : null;
           break;
         case 'MODULE_TYPE_EXTEND':
-          moduleExtend = (i['module_extend']?['items'] as List?)
-              ?.map((i) => ModuleTag.fromJson(i))
-              .toList();
+          final extend = i['module_extend'];
+          if (extend is Map && extend['items'] is List) {
+            moduleExtend = (extend['items'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(ModuleTag.fromJson)
+                .toList();
+          }
           break;
         case 'MODULE_TYPE_STAT':
-          moduleStat = i['module_stat'] == null
-              ? null
-              : ModuleStatModel.fromJson(i['module_stat']);
+          moduleStat = i['module_stat'] is Map<String, dynamic>
+              ? ModuleStatModel.fromJson(
+                  i['module_stat'] as Map<String, dynamic>,
+                )
+              : null;
           break;
         case 'MODULE_TYPE_TRIBEE':
-          moduleTribee = i['module_tribee'] == null
-              ? null
-              : ModuleTribee.fromJson(i['module_tribee']);
+          moduleTribee = i['module_tribee'] is Map<String, dynamic>
+              ? ModuleTribee.fromJson(
+                  i['module_tribee'] as Map<String, dynamic>,
+                )
+              : null;
           break;
       }
     }
@@ -263,7 +306,12 @@ class ModuleTribee {
   List<Tribee>? items;
 
   ModuleTribee.fromJson(Map<String, dynamic> json) {
-    items = (json['items'] as List?)?.map((e) => Tribee.fromJson(e)).toList();
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Tribee.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -277,13 +325,17 @@ class Tribee {
   String? latestTimeText;
 
   Tribee.fromJson(Map<String, dynamic> json) {
-    tribeeId = json['tribee_id'];
-    name = json['name'];
-    suffix = json['suffix'];
-    faceUrl = json['face_url'];
-    jumpUrl = json['jump_url'];
-    dynCountText = json['dyn_count_text'];
-    latestTimeText = json['latest_time_text'];
+    tribeeId = json['tribee_id'] is String ? json['tribee_id'] as String : null;
+    name = json['name'] is String ? json['name'] as String : null;
+    suffix = json['suffix'] is String ? json['suffix'] as String : null;
+    faceUrl = json['face_url'] is String ? json['face_url'] as String : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    dynCountText = json['dyn_count_text'] is String
+        ? json['dyn_count_text'] as String
+        : null;
+    latestTimeText = json['latest_time_text'] is String
+        ? json['latest_time_text'] as String
+        : null;
   }
 }
 
@@ -293,9 +345,9 @@ class ModuleDispute {
   String? jumpUrl;
 
   ModuleDispute.fromJson(Map<String, dynamic> json) {
-    title = json['title'];
-    desc = json['desc'];
-    jumpUrl = json['jump_url'];
+    title = json['title'] is String ? json['title'] as String : null;
+    desc = json['desc'] is String ? json['desc'] as String : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
   }
 }
 
@@ -303,9 +355,12 @@ class ModuleInteraction {
   List<ModuleInteractionItem>? items;
 
   ModuleInteraction.fromJson(Map<String, dynamic> json) {
-    items = (json['items'] as List?)
-        ?.map((e) => ModuleInteractionItem.fromJson(e))
-        .toList();
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ModuleInteractionItem.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -314,10 +369,10 @@ class ModuleInteractionItem {
   DynamicDescModel? desc;
 
   ModuleInteractionItem.fromJson(Map<String, dynamic> json) {
-    type = json['type'];
-    desc = json["desc"] == null
-        ? null
-        : DynamicDescModel.fromJson(json["desc"]);
+    type = _safeFiniteInt(json['type']);
+    desc = json["desc"] is Map<String, dynamic>
+        ? DynamicDescModel.fromJson(json["desc"] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -327,9 +382,18 @@ class ModuleFold {
   List<Owner>? users;
 
   ModuleFold.fromJson(Map<String, dynamic> json) {
-    ids = (json['ids'] as List?)?.fromCast();
-    statement = json['statement'];
-    users = (json['users'] as List?)?.map((e) => Owner.fromJson(e)).toList();
+    ids = json['ids'] is List
+        ? (json['ids'] as List).whereType<String>().toList()
+        : null;
+    statement = json['statement'] is String
+        ? json['statement'] as String
+        : null;
+    users = json['users'] is List
+        ? (json['users'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Owner.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -340,10 +404,10 @@ class ModuleCollection {
   String? title;
 
   ModuleCollection.fromJson(Map<String, dynamic> json) {
-    count = json['count'];
-    id = safeToInt(json['id']);
-    name = json['name'];
-    title = json['title'];
+    count = json['count'] is String ? json['count'] as String : null;
+    id = _safeFiniteInt(json['id']);
+    name = json['name'] is String ? json['name'] as String : null;
+    title = json['title'] is String ? json['title'] as String : null;
   }
 }
 
@@ -351,9 +415,9 @@ class ModuleTop {
   ModuleTopDisplay? display;
 
   ModuleTop.fromJson(Map<String, dynamic> json) {
-    display = json['display'] == null
-        ? null
-        : ModuleTopDisplay.fromJson(json['display']);
+    display = json['display'] is Map<String, dynamic>
+        ? ModuleTopDisplay.fromJson(json['display'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -361,9 +425,9 @@ class ModuleTopDisplay {
   ModuleTopAlbum? album;
 
   ModuleTopDisplay.fromJson(Map<String, dynamic> json) {
-    album = json['album'] == null
-        ? null
-        : ModuleTopAlbum.fromJson(json['album']);
+    album = json['album'] is Map<String, dynamic>
+        ? ModuleTopAlbum.fromJson(json['album'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -371,7 +435,12 @@ class ModuleTopAlbum {
   List<Pic>? pics;
 
   ModuleTopAlbum.fromJson(Map<String, dynamic> json) {
-    pics = (json['pics'] as List?)?.map((e) => Pic.fromJson(e)).toList();
+    pics = json['pics'] is List
+        ? (json['pics'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Pic.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -384,12 +453,20 @@ class ModuleBlocked {
   BgImg? icon;
 
   ModuleBlocked.fromJson(Map<String, dynamic> json) {
-    bgImg = json['bg_img'] == null ? null : BgImg.fromJson(json['bg_img']);
-    blockedType = safeToInt(json['blocked_type']);
-    button = json['button'] == null ? null : Button.fromJson(json['button']);
-    title = json['title'];
-    hintMessage = json['hint_message'];
-    icon = json['icon'] == null ? null : BgImg.fromJson(json['icon']);
+    bgImg = json['bg_img'] is Map<String, dynamic>
+        ? BgImg.fromJson(json['bg_img'] as Map<String, dynamic>)
+        : null;
+    blockedType = _safeFiniteInt(json['blocked_type']);
+    button = json['button'] is Map<String, dynamic>
+        ? Button.fromJson(json['button'] as Map<String, dynamic>)
+        : null;
+    title = json['title'] is String ? json['title'] as String : null;
+    hintMessage = json['hint_message'] is String
+        ? json['hint_message'] as String
+        : null;
+    icon = json['icon'] is Map<String, dynamic>
+        ? BgImg.fromJson(json['icon'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -401,13 +478,15 @@ class Button {
   Check? check;
 
   Button.fromJson(Map<String, dynamic> json) {
-    icon = json['icon'];
-    jumpUrl = json['jump_url'];
-    text = json['text'];
-    jumpStyle = json['jump_style'] == null
-        ? null
-        : JumpStyle.fromJson(json['jump_style']);
-    check = json['check'] == null ? null : Check.fromJson(json['check']);
+    icon = json['icon'] is String ? json['icon'] as String : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    text = json['text'] is String ? json['text'] as String : null;
+    jumpStyle = json['jump_style'] is Map<String, dynamic>
+        ? JumpStyle.fromJson(json['jump_style'] as Map<String, dynamic>)
+        : null;
+    check = json['check'] is Map<String, dynamic>
+        ? Check.fromJson(json['check'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -415,7 +494,7 @@ class Check {
   String? text;
 
   Check.fromJson(Map<String, dynamic> json) {
-    text = json['text'];
+    text = json['text'] is String ? json['text'] as String : null;
   }
 }
 
@@ -424,8 +503,8 @@ class BgImg {
   String? imgDay;
 
   BgImg.fromJson(Map<String, dynamic> json) {
-    imgDark = json['img_dark'];
-    imgDay = json['img_day'];
+    imgDark = json['img_dark'] is String ? json['img_dark'] as String : null;
+    imgDay = json['img_day'] is String ? json['img_day'] as String : null;
   }
 }
 
@@ -447,9 +526,11 @@ class Basic {
   }
 
   Basic.fromJson(Map<String, dynamic> json) {
-    commentIdStr = json['comment_id_str'];
-    commentType = safeToInt(json['comment_type']);
-    ridStr = json['rid_str'];
+    commentIdStr = json['comment_id_str'] is String
+        ? json['comment_id_str'] as String
+        : null;
+    commentType = _safeFiniteInt(json['comment_type']);
+    ridStr = json['rid_str'] is String ? json['rid_str'] as String : null;
   }
 }
 
@@ -464,25 +545,34 @@ class ModuleAuthorModel extends Avatar {
   String? badgeText;
 
   ModuleAuthorModel.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    if (json['official'] != null) {
-      officialVerify ??= BaseOfficialVerify.fromJson(json['official']); // opus
+    if (json['official'] is Map<String, dynamic>) {
+      officialVerify ??= BaseOfficialVerify.fromJson(
+        json['official'] as Map<String, dynamic>,
+      ); // opus
     }
-    pubAction = json['pub_action'];
-    pubTime = nonNullOrEmptyString(json['pub_time']);
-    if (safeToInt(json['pub_ts']) case final pubTs? when pubTs > 0) {
+    pubAction = json['pub_action'] is String
+        ? json['pub_action'] as String
+        : null;
+    pubTime = json['pub_time'] is String
+        ? nonNullOrEmptyString(json['pub_time'] as String)
+        : null;
+    if (_safeFiniteInt(json['pub_ts']) case final pubTs? when pubTs > 0) {
       this.pubTs = pubTs;
     }
-    type = json['type'];
+    type = json['type'] is String ? json['type'] as String : null;
     if (PendantAvatar.showDecorate) {
       final decorate = json['decorate'] ?? json['decoration_card'];
-      if (decorate != null) {
+      if (decorate is Map<String, dynamic>) {
         this.decorate = Decorate.fromJson(decorate);
       }
     } else {
       pendant = null;
     }
-    isTop = json['is_top'];
-    badgeText = nonNullOrEmptyString(json['icon_badge']?['text']);
+    isTop = json['is_top'] is bool ? json['is_top'] as bool : null;
+    final iconBadge = json['icon_badge'];
+    badgeText = iconBadge is Map && iconBadge['text'] is String
+        ? nonNullOrEmptyString(iconBadge['text'] as String)
+        : null;
   }
 }
 
@@ -496,8 +586,10 @@ class Decorate {
   });
 
   factory Decorate.fromJson(Map<String, dynamic> json) => Decorate(
-    cardUrl: json["card_url"],
-    fan: json["fan"] == null ? null : Fan.fromJson(json["fan"]),
+    cardUrl: json["card_url"] is String ? json["card_url"] as String : null,
+    fan: json["fan"] is Map<String, dynamic>
+        ? Fan.fromJson(json["fan"] as Map<String, dynamic>)
+        : null,
   );
 }
 
@@ -511,8 +603,10 @@ class Fan {
   });
 
   factory Fan.fromJson(Map<String, dynamic> json) => Fan(
-    color: json["color"],
-    numStr: json["num_str"] ?? json['num_desc'],
+    color: json["color"] is String ? json["color"] as String : null,
+    numStr: json["num_str"] is String
+        ? json["num_str"] as String
+        : (json['num_desc'] is String ? json['num_desc'] as String : null),
   );
 }
 
@@ -531,17 +625,17 @@ class ModuleDynamicModel {
   DynamicTopicModel? topic;
 
   ModuleDynamicModel.fromJson(Map<String, dynamic> json) {
-    additional = json['additional'] != null
-        ? DynamicAddModel.fromJson(json['additional'])
+    additional = json['additional'] is Map<String, dynamic>
+        ? DynamicAddModel.fromJson(json['additional'] as Map<String, dynamic>)
         : null;
-    desc = json['desc'] != null
-        ? DynamicDescModel.fromJson(json['desc'])
+    desc = json['desc'] is Map<String, dynamic>
+        ? DynamicDescModel.fromJson(json['desc'] as Map<String, dynamic>)
         : null;
-    if (json['major'] != null) {
-      major = DynamicMajorModel.fromJson(json['major']);
+    if (json['major'] is Map<String, dynamic>) {
+      major = DynamicMajorModel.fromJson(json['major'] as Map<String, dynamic>);
     }
-    topic = json['topic'] != null
-        ? DynamicTopicModel.fromJson(json['topic'])
+    topic = json['topic'] is Map<String, dynamic>
+        ? DynamicTopicModel.fromJson(json['topic'] as Map<String, dynamic>)
         : null;
   }
 }
@@ -565,21 +659,31 @@ class DynamicAddModel {
   AddMatch? match;
 
   DynamicAddModel.fromJson(Map<String, dynamic> json) {
-    type = json['type'];
-    vote = json['vote'] != null ? Vote.fromJson(json['vote']) : null;
-    ugc = json['ugc'] != null ? Ugc.fromJson(json['ugc']) : null;
-    reserve = json['reserve'] != null
-        ? Reserve.fromJson(json['reserve'])
+    type = json['type'] is String ? json['type'] as String : null;
+    vote = json['vote'] is Map<String, dynamic>
+        ? Vote.fromJson(json['vote'] as Map<String, dynamic>)
         : null;
-    goods = json['goods'] != null ? Good.fromJson(json['goods']) : null;
-    upowerLottery = json['upower_lottery'] != null
-        ? UpowerLottery.fromJson(json['upower_lottery'])
+    ugc = json['ugc'] is Map<String, dynamic>
+        ? Ugc.fromJson(json['ugc'] as Map<String, dynamic>)
+        : null;
+    reserve = json['reserve'] is Map<String, dynamic>
+        ? Reserve.fromJson(json['reserve'] as Map<String, dynamic>)
+        : null;
+    goods = json['goods'] is Map<String, dynamic>
+        ? Good.fromJson(json['goods'] as Map<String, dynamic>)
+        : null;
+    upowerLottery = json['upower_lottery'] is Map<String, dynamic>
+        ? UpowerLottery.fromJson(
+            json['upower_lottery'] as Map<String, dynamic>,
+          )
         : null;
     final common = json['common'];
-    if (common != null && common['sub_type'] != 'game') {
+    if (common is Map<String, dynamic> && common['sub_type'] != 'game') {
       this.common = AddCommon.fromJson(common);
     }
-    match = json['match'] != null ? AddMatch.fromJson(json['match']) : null;
+    match = json['match'] is Map<String, dynamic>
+        ? AddMatch.fromJson(json['match'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -595,11 +699,13 @@ class AddMatch {
   });
 
   factory AddMatch.fromJson(Map<String, dynamic> json) => AddMatch(
-    button: json["button"] == null ? null : Button.fromJson(json["button"]),
-    jumpUrl: json["jump_url"],
-    matchInfo: json["match_info"] == null
-        ? null
-        : MatchInfo.fromJson(json["match_info"]),
+    button: json["button"] is Map<String, dynamic>
+        ? Button.fromJson(json["button"] as Map<String, dynamic>)
+        : null,
+    jumpUrl: json["jump_url"] is String ? json["jump_url"] as String : null,
+    matchInfo: json["match_info"] is Map<String, dynamic>
+        ? MatchInfo.fromJson(json["match_info"] as Map<String, dynamic>)
+        : null,
   );
 }
 
@@ -621,16 +727,18 @@ class MatchInfo {
   });
 
   factory MatchInfo.fromJson(Map<String, dynamic> json) => MatchInfo(
-    centerBottom: json["center_bottom"],
-    centerTop: json["center_top"],
-    leftTeam: json["left_team"] == null
-        ? null
-        : TTeam.fromJson(json["left_team"]),
-    rightTeam: json["right_team"] == null
-        ? null
-        : TTeam.fromJson(json["right_team"]),
+    centerBottom: json["center_bottom"] is String
+        ? json["center_bottom"] as String
+        : null,
+    centerTop: json["center_top"] is List ? json["center_top"] as List : null,
+    leftTeam: json["left_team"] is Map<String, dynamic>
+        ? TTeam.fromJson(json["left_team"] as Map<String, dynamic>)
+        : null,
+    rightTeam: json["right_team"] is Map<String, dynamic>
+        ? TTeam.fromJson(json["right_team"] as Map<String, dynamic>)
+        : null,
     subTitle: json["sub_title"],
-    title: json["title"],
+    title: json["title"] is String ? json["title"] as String : null,
   );
 }
 
@@ -644,8 +752,8 @@ class TTeam {
   });
 
   factory TTeam.fromJson(Map<String, dynamic> json) => TTeam(
-    name: json["name"],
-    pic: json["pic"],
+    name: json["name"] is String ? json["name"] as String : null,
+    pic: json["pic"] is String ? json["pic"] as String : null,
   );
 }
 
@@ -667,12 +775,14 @@ class AddCommon {
   });
 
   factory AddCommon.fromJson(Map<String, dynamic> json) => AddCommon(
-    button: json["button"] == null ? null : Button.fromJson(json["button"]),
-    cover: json["cover"],
-    desc1: json["desc1"],
-    desc2: json["desc2"],
-    jumpUrl: json["jump_url"],
-    title: json["title"],
+    button: json["button"] is Map<String, dynamic>
+        ? Button.fromJson(json["button"] as Map<String, dynamic>)
+        : null,
+    cover: json["cover"] is String ? json["cover"] as String : null,
+    desc1: json["desc1"] is String ? json["desc1"] as String : null,
+    desc2: json["desc2"] is String ? json["desc2"] as String : null,
+    jumpUrl: json["jump_url"] is String ? json["jump_url"] as String : null,
+    title: json["title"] is String ? json["title"] as String : null,
   );
 }
 
@@ -692,11 +802,17 @@ class UpowerLottery {
   });
 
   factory UpowerLottery.fromJson(Map<String, dynamic> json) => UpowerLottery(
-    button: json["button"] == null ? null : Button.fromJson(json["button"]),
-    desc: json["desc"] == null ? null : Desc.fromJson(json["desc"]),
-    hint: json["hint"] == null ? null : Hint.fromJson(json["hint"]),
-    jumpUrl: json["jump_url"],
-    title: json["title"],
+    button: json["button"] is Map<String, dynamic>
+        ? Button.fromJson(json["button"] as Map<String, dynamic>)
+        : null,
+    desc: json["desc"] is Map<String, dynamic>
+        ? Desc.fromJson(json["desc"] as Map<String, dynamic>)
+        : null,
+    hint: json["hint"] is Map<String, dynamic>
+        ? Hint.fromJson(json["hint"] as Map<String, dynamic>)
+        : null,
+    jumpUrl: json["jump_url"] is String ? json["jump_url"] as String : null,
+    title: json["title"] is String ? json["title"] as String : null,
   );
 }
 
@@ -708,7 +824,7 @@ class Hint {
   });
 
   factory Hint.fromJson(Map<String, dynamic> json) => Hint(
-    text: json["text"],
+    text: json["text"] is String ? json["text"] as String : null,
   );
 }
 
@@ -720,7 +836,7 @@ class JumpStyle {
   });
 
   factory JumpStyle.fromJson(Map<String, dynamic> json) => JumpStyle(
-    text: json["text"],
+    text: json["text"] is String ? json["text"] as String : null,
   );
 }
 
@@ -736,11 +852,15 @@ class Vote {
   String? title;
 
   Vote.fromJson(Map<String, dynamic> json) {
-    joinNum = safeToInt(json['join_num']);
-    voteId = safeToInt(json['vote_id']);
+    joinNum = _safeFiniteInt(json['join_num']);
+    voteId = _safeFiniteInt(json['vote_id']);
     title =
-        nonNullOrEmptyString(json['title']) ??
-        nonNullOrEmptyString(json['desc']);
+        (json['title'] is String
+            ? nonNullOrEmptyString(json['title'] as String)
+            : null) ??
+        (json['desc'] is String
+            ? nonNullOrEmptyString(json['desc'] as String)
+            : null);
   }
 }
 
@@ -758,10 +878,12 @@ class Ugc {
   String? title;
 
   Ugc.fromJson(Map<String, dynamic> json) {
-    cover = json['cover'];
-    descSecond = json['desc_second'];
-    jumpUrl = json['jump_url'];
-    title = json['title'];
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    descSecond = json['desc_second'] is String
+        ? json['desc_second'] as String
+        : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    title = json['title'] is String ? json['title'] as String : null;
   }
 }
 
@@ -787,17 +909,22 @@ class Reserve {
   String? title;
 
   Reserve.fromJson(Map<String, dynamic> json) {
-    button = json['button'] == null
-        ? null
-        : ReserveBtn.fromJson(json['button']);
-    desc1 = json['desc1'] == null ? null : Desc.fromJson(json['desc1']);
-    desc2 = json['desc2'] == null ? null : Desc.fromJson(json['desc2']);
-    desc3 = json['desc3'] == null ? null : Desc.fromJson(json['desc3']);
-    reserveTotal = safeToInt(json['reserve_total']);
-    rid = safeToInt(json['rid']);
-    state = safeToInt(json['state']);
-    state = safeToInt(json['state']);
-    title = json['title'];
+    button = json['button'] is Map<String, dynamic>
+        ? ReserveBtn.fromJson(json['button'] as Map<String, dynamic>)
+        : null;
+    desc1 = json['desc1'] is Map<String, dynamic>
+        ? Desc.fromJson(json['desc1'] as Map<String, dynamic>)
+        : null;
+    desc2 = json['desc2'] is Map<String, dynamic>
+        ? Desc.fromJson(json['desc2'] as Map<String, dynamic>)
+        : null;
+    desc3 = json['desc3'] is Map<String, dynamic>
+        ? Desc.fromJson(json['desc3'] as Map<String, dynamic>)
+        : null;
+    reserveTotal = _safeFiniteInt(json['reserve_total']);
+    rid = _safeFiniteInt(json['rid']);
+    state = _safeFiniteInt(json['state']);
+    title = json['title'] is String ? json['title'] as String : null;
   }
 }
 
@@ -818,13 +945,22 @@ class ReserveBtn {
   String? jumpUrl;
 
   ReserveBtn.fromJson(Map<String, dynamic> json) {
-    status = safeToInt(json['status']);
-    type = safeToInt(json['type']);
-    checkText = json['check']?['text'] ?? '已预约';
-    uncheckText = json['uncheck']?['text'] ?? '预约';
-    disable = safeToInt(json['uncheck']?['disable']);
-    jumpText = json['jump_style']?['text'];
-    jumpUrl = json['jump_url'];
+    status = _safeFiniteInt(json['status']);
+    type = _safeFiniteInt(json['type']);
+    final check = json['check'];
+    final uncheck = json['uncheck'];
+    final jumpStyle = json['jump_style'];
+    checkText = check is Map && check['text'] is String
+        ? check['text'] as String
+        : '已预约';
+    uncheckText = uncheck is Map && uncheck['text'] is String
+        ? uncheck['text'] as String
+        : '预约';
+    disable = uncheck is Map ? _safeFiniteInt(uncheck['disable']) : null;
+    jumpText = jumpStyle is Map && jumpStyle['text'] is String
+        ? jumpStyle['text'] as String
+        : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
   }
 }
 
@@ -838,8 +974,8 @@ class Desc {
   String? jumpUrl;
 
   Desc.fromJson(Map<String, dynamic> json) {
-    text = json['text'];
-    jumpUrl = json["jump_url"];
+    text = json['text'] is String ? json['text'] as String : null;
+    jumpUrl = json["jump_url"] is String ? json["jump_url"] as String : null;
   }
 }
 
@@ -851,9 +987,12 @@ class Good {
   List<GoodItem>? items;
 
   Good.fromJson(Map<String, dynamic> json) {
-    items = (json['items'] as List?)
-        ?.map<GoodItem>((e) => GoodItem.fromJson(e))
-        .toList();
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(GoodItem.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -873,11 +1012,11 @@ class GoodItem {
   String? price;
 
   GoodItem.fromJson(Map<String, dynamic> json) {
-    cover = json['cover'];
-    jumpDesc = json['jump_desc'];
-    jumpUrl = json['jump_url'];
-    name = json['name'];
-    price = json['price'];
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    jumpDesc = json['jump_desc'] is String ? json['jump_desc'] as String : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    name = json['name'] is String ? json['name'] as String : null;
+    price = json['price'] is String ? json['price'] as String : null;
   }
 }
 
@@ -891,10 +1030,13 @@ class DynamicDescModel {
   String? text;
 
   DynamicDescModel.fromJson(Map<String, dynamic> json) {
-    richTextNodes = (json['rich_text_nodes'] as List?)
-        ?.map<RichTextNodeItem>((e) => RichTextNodeItem.fromJson(e))
-        .toList();
-    text = json['text'];
+    richTextNodes = json['rich_text_nodes'] is List
+        ? (json['rich_text_nodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(RichTextNodeItem.fromJson)
+              .toList()
+        : null;
+    text = json['text'] is String ? json['text'] as String : null;
   }
 }
 
@@ -933,45 +1075,53 @@ class DynamicMajorModel {
   SubscriptionNew? subscriptionNew;
 
   DynamicMajorModel.fromJson(Map<String, dynamic> json) {
-    archive = json['archive'] != null
-        ? DynamicArchiveModel.fromJson(json['archive'])
+    archive = json['archive'] is Map<String, dynamic>
+        ? DynamicArchiveModel.fromJson(json['archive'] as Map<String, dynamic>)
         : null;
-    ugcSeason = json['ugc_season'] != null
-        ? DynamicArchiveModel.fromJson(json['ugc_season'])
+    ugcSeason = json['ugc_season'] is Map<String, dynamic>
+        ? DynamicArchiveModel.fromJson(
+            json['ugc_season'] as Map<String, dynamic>,
+          )
         : null;
-    opus = json['opus'] != null
-        ? DynamicOpusModel.fromJson(json['opus'])
+    opus = json['opus'] is Map<String, dynamic>
+        ? DynamicOpusModel.fromJson(json['opus'] as Map<String, dynamic>)
         : null;
-    pgc = json['pgc'] != null
-        ? DynamicArchiveModel.fromJson(json['pgc'])
+    pgc = json['pgc'] is Map<String, dynamic>
+        ? DynamicArchiveModel.fromJson(json['pgc'] as Map<String, dynamic>)
         : null;
-    liveRcmd = json['live_rcmd'] != null
-        ? DynamicLiveModel.fromJson(json['live_rcmd'])
+    liveRcmd = json['live_rcmd'] is Map<String, dynamic>
+        ? DynamicLiveModel.fromJson(json['live_rcmd'] as Map<String, dynamic>)
         : null;
-    live = json['live'] != null
-        ? DynamicLive2Model.fromJson(json['live'])
+    live = json['live'] is Map<String, dynamic>
+        ? DynamicLive2Model.fromJson(json['live'] as Map<String, dynamic>)
         : null;
-    none = json['none'] != null
-        ? DynamicNoneModel.fromJson(json['none'])
+    none = json['none'] is Map<String, dynamic>
+        ? DynamicNoneModel.fromJson(json['none'] as Map<String, dynamic>)
         : null;
-    type = json['type'];
-    courses = json['courses'] == null
-        ? null
-        : DynamicArchiveModel.fromJson(json['courses']);
-    common = json['common'] == null ? null : Common.fromJson(json['common']);
-    upowerCommon = json['upower_common'] == null
-        ? null
-        : Common.fromJson(json['upower_common']);
-    music = json['music'] == null ? null : Music.fromJson(json['music']);
-    blocked = json['blocked'] == null
-        ? null
-        : ModuleBlocked.fromJson(json['blocked']);
-    medialist = json['medialist'] == null
-        ? null
-        : Medialist.fromJson(json['medialist']);
-    subscriptionNew = json['subscription_new'] == null
-        ? null
-        : SubscriptionNew.fromJson(json['subscription_new']);
+    type = json['type'] is String ? json['type'] as String : null;
+    courses = json['courses'] is Map<String, dynamic>
+        ? DynamicArchiveModel.fromJson(json['courses'] as Map<String, dynamic>)
+        : null;
+    common = json['common'] is Map<String, dynamic>
+        ? Common.fromJson(json['common'] as Map<String, dynamic>)
+        : null;
+    upowerCommon = json['upower_common'] is Map<String, dynamic>
+        ? Common.fromJson(json['upower_common'] as Map<String, dynamic>)
+        : null;
+    music = json['music'] is Map<String, dynamic>
+        ? Music.fromJson(json['music'] as Map<String, dynamic>)
+        : null;
+    blocked = json['blocked'] is Map<String, dynamic>
+        ? ModuleBlocked.fromJson(json['blocked'] as Map<String, dynamic>)
+        : null;
+    medialist = json['medialist'] is Map<String, dynamic>
+        ? Medialist.fromJson(json['medialist'] as Map<String, dynamic>)
+        : null;
+    subscriptionNew = json['subscription_new'] is Map<String, dynamic>
+        ? SubscriptionNew.fromJson(
+            json['subscription_new'] as Map<String, dynamic>,
+          )
+        : null;
   }
 }
 
@@ -982,10 +1132,10 @@ class Music {
   String? label;
 
   Music.fromJson(Map<String, dynamic> json) {
-    id = safeToInt(json['id']);
-    cover = json['cover'];
-    title = json['title'];
-    label = json['label'];
+    id = _safeFiniteInt(json['id']);
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    title = json['title'] is String ? json['title'] as String : null;
+    label = json['label'] is String ? json['label'] as String : null;
   }
 }
 
@@ -999,11 +1149,13 @@ class Medialist {
 
   Medialist.fromJson(Map<String, dynamic> json) {
     id = json['id'];
-    cover = json['cover'];
-    title = json['title'];
-    subTitle = json['sub_title'];
-    jumpUrl = json['jump_url'];
-    badge = json['badge'] == null ? null : Badge.fromJson(json['badge']);
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    title = json['title'] is String ? json['title'] as String : null;
+    subTitle = json['sub_title'] is String ? json['sub_title'] as String : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    badge = json['badge'] is Map<String, dynamic>
+        ? Badge.fromJson(json['badge'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -1016,9 +1168,9 @@ class SubscriptionNew {
 
   factory SubscriptionNew.fromJson(Map<String, dynamic> json) =>
       SubscriptionNew(
-        liveRcmd: json["live_rcmd"] == null
-            ? null
-            : LiveRcmd.fromJson(json["live_rcmd"]),
+        liveRcmd: json["live_rcmd"] is Map<String, dynamic>
+            ? LiveRcmd.fromJson(json["live_rcmd"] as Map<String, dynamic>)
+            : null,
       );
 }
 
@@ -1029,11 +1181,19 @@ class LiveRcmd {
     this.content,
   });
 
-  factory LiveRcmd.fromJson(Map<String, dynamic> json) => LiveRcmd(
-    content: json["content"] == null
-        ? null
-        : LiveRcmdContent.fromJson(jsonDecode(json["content"])),
-  );
+  factory LiveRcmd.fromJson(Map<String, dynamic> json) {
+    LiveRcmdContent? content;
+    final raw = json["content"];
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          content = LiveRcmdContent.fromJson(decoded);
+        }
+      } catch (_) {}
+    }
+    return LiveRcmd(content: content);
+  }
 }
 
 class LiveRcmdContent {
@@ -1045,9 +1205,11 @@ class LiveRcmdContent {
 
   factory LiveRcmdContent.fromJson(Map<String, dynamic> json) =>
       LiveRcmdContent(
-        livePlayInfo: json["live_play_info"] == null
-            ? null
-            : LivePlayInfo.fromJson(json["live_play_info"]),
+        livePlayInfo: json["live_play_info"] is Map<String, dynamic>
+            ? LivePlayInfo.fromJson(
+                json["live_play_info"] as Map<String, dynamic>,
+              )
+            : null,
       );
 }
 
@@ -1069,14 +1231,14 @@ class LivePlayInfo {
   });
 
   factory LivePlayInfo.fromJson(Map<String, dynamic> json) => LivePlayInfo(
-    roomId: safeToInt(json["room_id"]),
-    liveStatus: safeToInt(json["live_status"]),
-    title: json["title"],
-    cover: json["cover"],
-    areaName: json["area_name"],
-    watchedShow: json["watched_show"] == null
-        ? null
-        : WatchedShow.fromJson(json["watched_show"]),
+    roomId: _safeFiniteInt(json["room_id"]),
+    liveStatus: _safeFiniteInt(json["live_status"]),
+    title: json["title"] is String ? json["title"] as String : null,
+    cover: json["cover"] is String ? json["cover"] as String : null,
+    areaName: json["area_name"] is String ? json["area_name"] as String : null,
+    watchedShow: json["watched_show"] is Map<String, dynamic>
+        ? WatchedShow.fromJson(json["watched_show"] as Map<String, dynamic>)
+        : null,
   );
 }
 
@@ -1090,8 +1252,8 @@ class DynamicTopicModel {
   String? name;
 
   DynamicTopicModel.fromJson(Map<String, dynamic> json) {
-    id = safeToInt(json['id']);
-    name = json['name'];
+    id = _safeFiniteInt(json['id']);
+    name = json['name'] is String ? json['name'] as String : null;
   }
 }
 
@@ -1125,18 +1287,26 @@ class DynamicArchiveModel {
   int? seasonId;
 
   DynamicArchiveModel.fromJson(Map<String, dynamic> json) {
-    id = safeToInt(json['id']);
-    aid = safeToInt(json['aid']);
-    badge = json['badge'] == null ? null : Badge.fromJson(json['badge']);
-    bvid = json['bvid'] ?? json['epid'].toString() ?? ' ';
-    cover = json['cover'];
-    durationText = json['duration_text'];
-    jumpUrl = json['jump_url'];
-    stat = json['stat'] != null ? Stat.fromJson(json['stat']) : null;
-    title = json['title'];
-    type = safeToInt(json['type']);
-    epid = safeToInt(json['epid']);
-    seasonId = safeToInt(json['season_id']);
+    id = _safeFiniteInt(json['id']);
+    aid = _safeFiniteInt(json['aid']);
+    badge = json['badge'] is Map<String, dynamic>
+        ? Badge.fromJson(json['badge'] as Map<String, dynamic>)
+        : null;
+    bvid = json['bvid'] is String
+        ? json['bvid'] as String
+        : (json['epid']?.toString() ?? ' ');
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    durationText = json['duration_text'] is String
+        ? json['duration_text'] as String
+        : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
+    stat = json['stat'] is Map<String, dynamic>
+        ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+        : null;
+    title = json['title'] is String ? json['title'] as String : null;
+    type = _safeFiniteInt(json['type']);
+    epid = _safeFiniteInt(json['epid']);
+    seasonId = _safeFiniteInt(json['season_id']);
   }
 }
 
@@ -1148,7 +1318,8 @@ class Badge {
   String? text;
 
   Badge.fromJson(Map<String, dynamic> json) {
-    text = json['text'] == '投稿视频' ? null : json['text'];
+    final rawText = json['text'];
+    text = rawText is String && rawText != '投稿视频' ? rawText : null;
   }
 }
 
@@ -1167,13 +1338,16 @@ class DynamicOpusModel {
   static const redirectText = '全文';
 
   DynamicOpusModel.fromJson(Map<String, dynamic> json) {
-    pics = (json['pics'] as List?)
-        ?.map<OpusPicModel>((e) => OpusPicModel.fromJson(e))
-        .toList();
-    summary = json['summary'] != null
-        ? SummaryModel.fromJson(json['summary'])
+    pics = json['pics'] is List
+        ? (json['pics'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(OpusPicModel.fromJson)
+              .toList()
         : null;
-    title = json['title'];
+    summary = json['summary'] is Map<String, dynamic>
+        ? SummaryModel.fromJson(json['summary'] as Map<String, dynamic>)
+        : null;
+    title = json['title'] is String ? json['title'] as String : null;
     if (json['fold_action'] case final List list when list.length == 1) {
       if (list.first == redirectText) {
         redirect = true;
@@ -1192,10 +1366,13 @@ class SummaryModel {
   String? text;
 
   SummaryModel.fromJson(Map<String, dynamic> json) {
-    richTextNodes = (json['rich_text_nodes'] as List?)
-        ?.map<RichTextNodeItem>((e) => RichTextNodeItem.fromJson(e))
-        .toList();
-    text = json['text'];
+    richTextNodes = json['rich_text_nodes'] is List
+        ? (json['rich_text_nodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(RichTextNodeItem.fromJson)
+              .toList()
+        : null;
+    text = json['text'] is String ? json['text'] as String : null;
   }
 }
 
@@ -1218,15 +1395,20 @@ class RichTextNodeItem {
   String? jumpUrl;
 
   RichTextNodeItem.fromJson(Map<String, dynamic> json) {
-    emoji = json['emoji'] != null ? Emoji.fromJson(json['emoji']) : null;
-    origText = json['orig_text'];
-    text = json['text'];
-    type = json['type'];
-    rid = json['rid'];
-    pics = (json['pics'] as List?)
-        ?.map((e) => OpusPicModel.fromJson(e))
-        .toList();
-    jumpUrl = json['jump_url'];
+    emoji = json['emoji'] is Map<String, dynamic>
+        ? Emoji.fromJson(json['emoji'] as Map<String, dynamic>)
+        : null;
+    origText = json['orig_text'] is String ? json['orig_text'] as String : null;
+    text = json['text'] is String ? json['text'] as String : null;
+    type = json['type'] is String ? json['type'] as String : null;
+    rid = json['rid'] is String ? json['rid'] as String : null;
+    pics = json['pics'] is List
+        ? (json['pics'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(OpusPicModel.fromJson)
+              .toList()
+        : null;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
   }
 }
 
@@ -1237,11 +1419,18 @@ class Emoji {
 
   Emoji.fromJson(Map<String, dynamic> json) {
     url =
-        nonNullOrEmptyString(json['webp_url']) ??
-        nonNullOrEmptyString(json['gif_url']) ??
-        nonNullOrEmptyString(json['icon_url']);
-    size = json['size'] ?? 1;
-    jumpUrl = json['jump_url'];
+        (json['webp_url'] is String
+            ? nonNullOrEmptyString(json['webp_url'] as String)
+            : null) ??
+        (json['gif_url'] is String
+            ? nonNullOrEmptyString(json['gif_url'] as String)
+            : null) ??
+        (json['icon_url'] is String
+            ? nonNullOrEmptyString(json['icon_url'] as String)
+            : null);
+    final rawSize = json['size'];
+    size = rawSize is num && rawSize.isFinite ? rawSize : 1;
+    jumpUrl = json['jump_url'] is String ? json['jump_url'] as String : null;
   }
 }
 
@@ -1253,7 +1442,7 @@ class DynamicNoneModel {
   String? tips;
 
   DynamicNoneModel.fromJson(Map<String, dynamic> json) {
-    tips = json['tips'];
+    tips = json['tips'] is String ? json['tips'] as String : null;
   }
 }
 
@@ -1284,12 +1473,13 @@ class OpusPicModel extends PicModel {
   num? size;
 
   OpusPicModel.fromJson(Map<String, dynamic> json) {
-    width = safeToInt(json['width']);
-    height = safeToInt(json['height']);
-    src = json['src'];
-    url = json['url'];
-    liveUrl = json['live_url'];
-    size = json['size'];
+    width = _safeFiniteInt(json['width']);
+    height = _safeFiniteInt(json['height']);
+    src = json['src'] is String ? json['src'] as String : null;
+    url = json['url'] is String ? json['url'] as String : null;
+    liveUrl = json['live_url'] is String ? json['live_url'] as String : null;
+    final rawSize = json['size'];
+    size = rawSize is num && rawSize.isFinite ? rawSize : null;
   }
 
   Map<String, dynamic> toJson() => {
@@ -1309,18 +1499,30 @@ class DynamicLiveModel {
   WatchedShow? watchedShow;
 
   DynamicLiveModel.fromJson(Map<String, dynamic> json) {
-    if (json['content'] != null) {
-      Map<String, dynamic> data = jsonDecode(json['content']);
-      Map livePlayInfo = data['live_play_info'];
-
-      roomId = safeToInt(livePlayInfo['room_id']);
-      liveStatus = safeToInt(livePlayInfo['live_status']);
-      cover = livePlayInfo['cover'];
-      areaName = livePlayInfo['area_name'];
-      title = livePlayInfo['title'];
-      watchedShow = livePlayInfo['watched_show'] == null
-          ? null
-          : WatchedShow.fromJson(livePlayInfo['watched_show']);
+    final content = json['content'];
+    if (content is String && content.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(content);
+        if (decoded is Map && decoded['live_play_info'] is Map) {
+          final livePlayInfo = decoded['live_play_info'] as Map;
+          roomId = _safeFiniteInt(livePlayInfo['room_id']);
+          liveStatus = _safeFiniteInt(livePlayInfo['live_status']);
+          cover = livePlayInfo['cover'] is String
+              ? livePlayInfo['cover'] as String
+              : null;
+          areaName = livePlayInfo['area_name'] is String
+              ? livePlayInfo['area_name'] as String
+              : null;
+          title = livePlayInfo['title'] is String
+              ? livePlayInfo['title'] as String
+              : null;
+          watchedShow = livePlayInfo['watched_show'] is Map<String, dynamic>
+              ? WatchedShow.fromJson(
+                  livePlayInfo['watched_show'] as Map<String, dynamic>,
+                )
+              : null;
+        }
+      } catch (_) {}
     }
   }
 }
@@ -1343,12 +1545,16 @@ class DynamicLive2Model {
   String? title;
 
   DynamicLive2Model.fromJson(Map<String, dynamic> json) {
-    badge = json['badge'] == null ? null : Badge.fromJson(json['badge']);
-    cover = json['cover'];
-    descFirst = json['desc_first'];
-    id = safeToInt(json['id']);
-    liveState = safeToInt(json['live_state']);
-    title = json['title'];
+    badge = json['badge'] is Map<String, dynamic>
+        ? Badge.fromJson(json['badge'] as Map<String, dynamic>)
+        : null;
+    cover = json['cover'] is String ? json['cover'] as String : null;
+    descFirst = json['desc_first'] is String
+        ? json['desc_first'] as String
+        : null;
+    id = _safeFiniteInt(json['id']);
+    liveState = _safeFiniteInt(json['live_state']);
+    title = json['title'] is String ? json['title'] as String : null;
   }
 }
 
@@ -1360,7 +1566,9 @@ class ModuleTag {
   String? text;
 
   ModuleTag.fromJson(Map<String, dynamic> json) {
-    text = nonNullOrEmptyString(json['text']);
+    text = json['text'] is String
+        ? nonNullOrEmptyString(json['text'] as String)
+        : null;
   }
 }
 
@@ -1379,15 +1587,17 @@ class ModuleStatModel {
   DynamicStat? favorite;
 
   ModuleStatModel.fromJson(Map<String, dynamic> json) {
-    comment = json['comment'] == null
-        ? null
-        : DynamicStat.fromJson(json['comment']);
-    forward = json['forward'] == null
-        ? null
-        : DynamicStat.fromJson(json['forward']);
-    like = json['like'] == null ? null : DynamicStat.fromJson(json['like']);
-    if (json['favorite'] != null) {
-      favorite = DynamicStat.fromJson(json['favorite']);
+    comment = json['comment'] is Map<String, dynamic>
+        ? DynamicStat.fromJson(json['comment'] as Map<String, dynamic>)
+        : null;
+    forward = json['forward'] is Map<String, dynamic>
+        ? DynamicStat.fromJson(json['forward'] as Map<String, dynamic>)
+        : null;
+    like = json['like'] is Map<String, dynamic>
+        ? DynamicStat.fromJson(json['like'] as Map<String, dynamic>)
+        : null;
+    if (json['favorite'] is Map<String, dynamic>) {
+      favorite = DynamicStat.fromJson(json['favorite'] as Map<String, dynamic>);
     }
   }
 }
@@ -1403,7 +1613,7 @@ class DynamicStat {
   bool? status;
 
   DynamicStat.fromJson(Map<String, dynamic> json) {
-    if (safeToInt(json['count']) case final count? when count >= 0) {
+    if (_safeFiniteInt(json['count']) case final count? when count >= 0) {
       this.count = count;
     }
     status = safeToBool(json['status'], () => 'STATE_LIKE');
@@ -1420,7 +1630,7 @@ class Stat {
   String? play;
 
   Stat.fromJson(Map<String, dynamic> json) {
-    danmu = json['danmaku'];
-    play = json['play'];
+    danmu = json['danmaku'] is String ? json['danmaku'] as String : null;
+    play = json['play'] is String ? json['play'] as String : null;
   }
 }

@@ -6,8 +6,11 @@ class PgcTimeline {
   PgcTimeline({this.result});
 
   factory PgcTimeline.fromJson(Map<String, dynamic> json) => PgcTimeline(
-    result: (json['result'] as List<dynamic>?)
-        ?.map((e) => TimelineResult.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    result: json['result'] is List
+        ? (json['result'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(TimelineResult.fromJson)
+              .toList()
+        : null,
   );
 }

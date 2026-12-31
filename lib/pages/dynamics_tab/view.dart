@@ -56,6 +56,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
       child: CustomScrollView(
         physics: ReloadScrollPhysics(controller: controller),
         controller: controller.scrollController,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.only(bottom: 100),
@@ -80,9 +81,11 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
                       delegate: SliverChildBuilderDelegate(
                         (context, index) => _itemBuilder(response, index),
                         childCount: response.length,
+                        addAutomaticKeepAlives: false,
                       ),
                     )
                   : SliverList.builder(
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) =>
                           _itemBuilder(response, index),
                       itemCount: response.length,
@@ -96,7 +99,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
   }
 
   Widget _itemBuilder(List<DynamicItemModel> list, int index) {
-    if (index == list.length - 1) {
+    if (index >= list.length - 3) {
       controller.onLoadMore();
     }
     final item = list[index];

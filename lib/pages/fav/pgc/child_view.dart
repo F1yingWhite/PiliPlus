@@ -46,87 +46,73 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
-    return PgcLayout(
-      body: refreshIndicator(
-        onRefresh: _favPgcController.onRefresh,
-        child: CustomScrollView(
-          controller: _favPgcController.scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            ViewSliverSafeArea.bottom(
-              sliver: Obx(
-                () => _buildBody(_favPgcController.loadingState.value),
-              ),
-            ),
-          ],
+    final toolbarChild = DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface == Colors.black
+            ? theme.colorScheme.surfaceContainerHigh
+            : theme.colorScheme.onInverseSurface,
+        border: Border(
+          top: BorderSide(
+            width: 0.5,
+            color: theme.colorScheme.outline.withValues(alpha: 0.5),
+          ),
         ),
       ),
-      toolbar: Obx(
-        () => AnimatedSlide(
-          offset: _favPgcController.enableMultiSelect.value
-              ? const Offset(0, -1)
-              : Offset.zero,
-          duration: const Duration(milliseconds: 150),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.onInverseSurface,
-              border: Border(
-                top: BorderSide(
-                  width: 0.5,
-                  color: theme.colorScheme.outline.withValues(alpha: 0.5),
-                ),
+      child: ViewSafeArea.bottom(
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            iconButton(
+              size: 32,
+              tooltip: '取消',
+              context: context,
+              icon: const Icon(Icons.clear),
+              onPressed: _favPgcController.onDisable,
+            ),
+            const SizedBox(width: 12),
+            Obx(
+              () => Checkbox(
+                value: _favPgcController.allSelected.value,
+                onChanged: (value) {
+                  _favPgcController.handleSelect(
+                    checked: !_favPgcController.allSelected.value,
+                    disableSelect: false,
+                  );
+                },
               ),
             ),
-            child: ViewSafeArea.bottom(
-              child: Row(
-                children: [
-                  const SizedBox(width: 16),
-                  iconButton(
-                    size: 32,
-                    tooltip: '取消',
-                    context: context,
-                    icon: const Icon(Icons.clear),
-                    onPressed: _favPgcController.onDisable,
-                  ),
-                  const SizedBox(width: 12),
-                  Obx(
-                    () => Checkbox(
-                      value: _favPgcController.allSelected.value,
-                      onChanged: (value) {
-                        _favPgcController.handleSelect(
-                          checked: !_favPgcController.allSelected.value,
-                          disableSelect: false,
-                        );
-                      },
-                    ),
-                  ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _favPgcController.handleSelect(
-                      checked: !_favPgcController.allSelected.value,
-                      disableSelect: false,
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.only(
-                        top: 14,
-                        bottom: 14,
-                        right: 12,
-                      ),
-                      child: Text('全选'),
-                    ),
-                  ),
-                  const Spacer(),
-                  ...const [
-                        (followStatus: 1, title: '想看'),
-                        (followStatus: 2, title: '在看'),
-                        (followStatus: 3, title: '看过'),
-                      ]
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _favPgcController.handleSelect(
+                checked: !_favPgcController.allSelected.value,
+                disableSelect: false,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.only(
+                  top: 14,
+                  bottom: 14,
+                  right: 12,
+                ),
+                child: Text('全选'),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    (followStatus: 1, title: '想看'),
+                    (followStatus: 2, title: '在看'),
+                    (followStatus: 3, title: '看过'),
+                  ]
                       .where(
                         (item) => item.followStatus != widget.followStatus,
                       )
                       .map(
                         (item) => Padding(
-                          padding: const EdgeInsets.only(left: 25),
+                          padding: const EdgeInsets.only(left: 12),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
@@ -150,12 +136,39 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                             ),
                           ),
                         ),
-                      ),
-                  const SizedBox(width: 20),
-                ],
+                      )
+                      .toList(),
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 20),
+          ],
+        ),
+      ),
+    );
+    return PgcLayout(
+      body: refreshIndicator(
+        onRefresh: _favPgcController.onRefresh,
+        child: CustomScrollView(
+          controller: _favPgcController.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          slivers: [
+            ViewSliverSafeArea.bottom(
+              sliver: Obx(
+                () => _buildBody(_favPgcController.loadingState.value),
+              ),
+            ),
+          ],
+        ),
+      ),
+      toolbar: Obx(
+        () => AnimatedSlide(
+          offset: _favPgcController.enableMultiSelect.value
+              ? const Offset(0, -1)
+              : Offset.zero,
+          duration: const Duration(milliseconds: 150),
+          child: toolbarChild,
         ),
       ),
     );
@@ -173,9 +186,10 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _favPgcController.onLoadMore();
                   }
                   final item = response[index];
@@ -185,17 +199,13 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
                     onSelect: () => _favPgcController.onSelect(item),
                     onUpdateStatus: () => showPgcFollowDialog(
                       context: context,
-                      type: widget.type == 0 ? '追番' : '追剧',
+                      type: widget.type == 1 ? '追番' : '追剧',
                       followStatus: widget.followStatus,
                       onUpdateStatus: (followStatus) {
                         if (followStatus == -1) {
-                          _favPgcController.pgcDel(
-                            index,
-                            item.seasonId,
-                          );
+                          _favPgcController.pgcDel(item.seasonId);
                         } else {
                           _favPgcController.onUpdate(
-                            index,
                             followStatus,
                             item.seasonId,
                           );

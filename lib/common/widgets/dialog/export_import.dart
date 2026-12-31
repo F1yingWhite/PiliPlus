@@ -127,7 +127,13 @@ Future<void> importFromLocalFile<T>({
     allowedExtensions: const ['json', 'txt'],
   );
   if (result != null) {
-    final data = await result.xFile.readAsString();
+    final String data;
+    try {
+      data = await result.xFile.readAsString();
+    } catch (e) {
+      SmartDialog.showToast('读取文件失败：$e');
+      return;
+    }
     final T json;
     try {
       json = jsonDecode(data);
@@ -192,7 +198,7 @@ void importFromInput<T>(
             if (key.currentState?.validate() == true) {
               try {
                 await onImport(json);
-                Get.back();
+                if (context.mounted) Navigator.of(context).pop();
                 SmartDialog.showToast('导入成功');
                 return;
               } catch (e) {
@@ -222,19 +228,32 @@ Future<void> _exportAllDataToArchive() async {
       SmartDialog.showToast("取消保存");
       return;
     }
+    OutputFileStream? out;
+    var failed = false;
+    var closed = false;
     try {
-      final out = OutputFileStream(path.toFilePath());
-      ConfigArchive.export(out);
+      out = OutputFileStream(path.toFilePath());
+      await ConfigArchive.export(out);
       await out.close();
+      closed = true;
     } catch (e) {
+      failed = true;
       SmartDialog.showToast('导出失败：$e');
-      File.fromUri(path).tryDel();
-      return;
+    } finally {
+      if (!closed) {
+        try {
+          await out?.close();
+        } catch (_) {}
+      }
+      if (failed) {
+        File.fromUri(path).tryDel();
+      }
     }
+    if (failed) return;
   } else {
     final out = OutputMemoryStream();
     try {
-      ConfigArchive.export(out);
+      await ConfigArchive.export(out);
     } catch (e) {
       out.closeSync();
       SmartDialog.showToast('导出失败：$e');
@@ -353,59 +372,65 @@ Future<void> showImportExportDialog<T>(
   required ValueGetter<String> onExport,
   required FutureOr<void> Function(T json) onImport,
   required ValueGetter<String> localFileName,
-}) => showDialog(
-  context: context,
-  builder: (context) {
-    const style = TextStyle(fontSize: 15);
-    return SimpleDialog(
-      clipBehavior: .hardEdge,
-      title: Text('导入/导出$title'),
-      children: [
-        DialogOption(
-          child: const Text('导出至剪贴板', style: style),
-          onPressed: () {
-            Get.back();
-            exportToClipBoard(onExport: onExport);
-          },
-        ),
-        DialogOption(
-          child: const Text('导出文件至本地', style: style),
-          onPressed: () {
-            Get.back();
-            exportToLocalFile(onExport: onExport, localFileName: localFileName);
-          },
-        ),
-        Divider(
-          height: 1,
-          color: ColorScheme.of(context).outline.withValues(alpha: 0.1),
-        ),
-        DialogOption(
-          child: const Text('输入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromInput<T>(context, title: title, onImport: onImport);
-          },
-        ),
-        DialogOption(
-          child: const Text('从剪贴板导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromClipBoard<T>(
-              context,
-              title: title,
-              onExport: onExport,
-              onImport: onImport,
-            );
-          },
-        ),
-        DialogOption(
-          child: const Text('从本地文件导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromLocalFile<T>(onImport: onImport);
-          },
-        ),
-      ],
-    );
-  },
-);
+}) {
+  final pageContext = context;
+  return showDialog(
+    context: context,
+    builder: (dialogContext) {
+      const style = TextStyle(fontSize: 15);
+      return SimpleDialog(
+        clipBehavior: .hardEdge,
+        title: Text('导入/导出$title'),
+        children: [
+          DialogOption(
+            child: const Text('导出至剪贴板', style: style),
+            onPressed: () {
+              Get.back();
+              exportToClipBoard(onExport: onExport);
+            },
+          ),
+          DialogOption(
+            child: const Text('导出文件至本地', style: style),
+            onPressed: () {
+              Get.back();
+              exportToLocalFile(
+                onExport: onExport,
+                localFileName: localFileName,
+              );
+            },
+          ),
+          Divider(
+            height: 1,
+            color: ColorScheme.of(dialogContext).outline.withValues(alpha: 0.1),
+          ),
+          DialogOption(
+            child: const Text('输入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromInput<T>(pageContext, title: title, onImport: onImport);
+            },
+          ),
+          DialogOption(
+            child: const Text('从剪贴板导入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromClipBoard<T>(
+                pageContext,
+                title: title,
+                onExport: onExport,
+                onImport: onImport,
+              );
+            },
+          ),
+          DialogOption(
+            child: const Text('从本地文件导入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromLocalFile<T>(onImport: onImport);
+            },
+          ),
+        ],
+      );
+    },
+  );
+}

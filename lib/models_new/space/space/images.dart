@@ -12,12 +12,14 @@ class SpaceImages {
   });
 
   factory SpaceImages.fromJson(Map<String, dynamic> json) => SpaceImages(
-    imgUrl: json['imgUrl'] as String?,
-    nightImgurl: json['night_imgurl'] as String?,
-    collectionTopSimple: json['collection_top_simple'] == null
-        ? null
-        : CollectionTopSimple.fromJson(
+    imgUrl: json['imgUrl'] is String ? json['imgUrl'] as String : null,
+    nightImgurl: json['night_imgurl'] is String
+        ? json['night_imgurl'] as String
+        : null,
+    collectionTopSimple: json['collection_top_simple'] is Map<String, dynamic>
+        ? CollectionTopSimple.fromJson(
             json['collection_top_simple'] as Map<String, dynamic>,
-          ),
+          )
+        : null,
   );
 }

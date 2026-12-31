@@ -56,6 +56,11 @@ class BaseSearchController extends GetxController {
     GStorage.historyWord.get('cacheList') ?? const <String>[],
   ).obs;
 
+  bool _isHistoryHydrated = GStorage.isHistoryWordReady;
+  bool _historyClearedBeforeHydrate = false;
+  bool _historyDirtyBeforeHydrate = false;
+  final Set<String> _removedBeforeHydrate = <String>{};
+
   late final Rx<LoadingState<SearchTrendingData>> trendingState;
 
   final recordSearchHistory = Pref.recordSearchHistory.obs;
@@ -67,15 +72,100 @@ class BaseSearchController extends GetxController {
   void onInit() {
     super.onInit();
 
+    if (!_isHistoryHydrated) {
+      unawaited(_hydrateHistoryList());
+    }
+
     if (enableTrending) {
       trendingState = LoadingState<SearchTrendingData>.loading().obs;
       queryTrendingList();
     }
   }
 
+  Future<void> _hydrateHistoryList() async {
+    final box = await GStorage.ensureHistoryWordBox();
+    if (box == null || !box.isOpen) return;
+    _isHistoryHydrated = true;
+
+    final merged = <String>[];
+    final seen = <String>{};
+    for (final item in historyList) {
+      if (seen.add(item)) {
+        merged.add(item);
+      }
+    }
+
+    if (!_historyClearedBeforeHydrate) {
+      final raw = box.get('cacheList');
+      if (raw is Iterable) {
+        for (final entry in raw) {
+          if (entry is String &&
+              !_removedBeforeHydrate.contains(entry) &&
+              seen.add(entry)) {
+            merged.add(entry);
+          }
+        }
+      }
+    }
+
+    final dirty = _historyDirtyBeforeHydrate;
+    final cleared = _historyClearedBeforeHydrate;
+    _historyDirtyBeforeHydrate = false;
+    _historyClearedBeforeHydrate = false;
+    _removedBeforeHydrate.clear();
+
+    if (!isClosed) {
+      historyList.assignAll(merged);
+    }
+
+    if (dirty) {
+      if (merged.isEmpty && cleared) {
+        await box.delete('cacheList');
+      } else {
+        await box.put('cacheList', merged);
+      }
+    }
+  }
+
+  void addHistory(String text) {
+    final index = historyList.indexOf(text);
+    if (index == 0) return;
+    if (index != -1) historyList.removeAt(index);
+    historyList.insert(0, text);
+    if (_isHistoryHydrated) {
+      GStorage.historyWord.put('cacheList', List<String>.of(historyList));
+    } else {
+      _removedBeforeHydrate.remove(text);
+      _historyDirtyBeforeHydrate = true;
+    }
+  }
+
+  void removeHistory(String word) {
+    historyList.remove(word);
+    if (_isHistoryHydrated) {
+      GStorage.historyWord.put('cacheList', List<String>.of(historyList));
+    } else {
+      _removedBeforeHydrate.add(word);
+      _historyDirtyBeforeHydrate = true;
+    }
+  }
+
+  void clearHistory() {
+    historyList.clear();
+    if (_isHistoryHydrated) {
+      GStorage.historyWord.delete('cacheList');
+    } else {
+      _historyClearedBeforeHydrate = true;
+      _historyDirtyBeforeHydrate = true;
+      _removedBeforeHydrate.clear();
+    }
+  }
+
   // 获取热搜关键词
   Future<void> queryTrendingList() async {
-    trendingState.value = await SearchHttp.searchTrending(limit: 10);
+    final res = await SearchHttp.searchTrending(limit: 10);
+    if (isClosed) return;
+    trendingState.value = res;
   }
 }
 
@@ -175,14 +265,10 @@ class SSearchController extends GetxController
     if (await PiliScheme.routePushFromUrl(text, selfHandle: true)) {
       return;
     }
+    if (isClosed) return;
 
     if (recordSearchHistory.value) {
-      final index = historyList.indexOf(text);
-      if (index != 0) {
-        if (index != -1) historyList.removeAt(index);
-        historyList.insert(0, text);
-        GStorage.historyWord.put('cacheList', historyList);
-      }
+      _baseCtr.addHistory(text);
     }
 
     searchFocusNode.unfocus();
@@ -191,15 +277,18 @@ class SSearchController extends GetxController
       parameters: {'tag': tag, 'keyword': text},
       arguments: {'initIndex': initIndex, 'fromSearch': true},
     )?.then((val) {
+      if (isClosed) return;
       searchFocusNode.requestFocus();
-      if (val is bool && val) {
+      if (searchSuggestion && val is bool && val) {
         onValueChanged(text);
       }
     });
   }
 
   Future<void> queryRecommendList() async {
-    recommendData.value = await SearchHttp.searchRecommend();
+    final res = await SearchHttp.searchRecommend();
+    if (isClosed) return;
+    recommendData.value = res;
   }
 
   void onClickKeyword(String keyword, {bool clearSuggest = true}) {
@@ -213,6 +302,7 @@ class SSearchController extends GetxController
   @override
   Future<void> onValueChanged(String value) async {
     final res = await SearchHttp.searchSuggest(term: value);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (response.tag?.isNotEmpty == true) {
         searchSuggestList.value = response.tag!;
@@ -221,18 +311,16 @@ class SSearchController extends GetxController
   }
 
   void onLongSelect(String word) {
-    historyList.remove(word);
-    GStorage.historyWord.put('cacheList', historyList);
+    _baseCtr.removeHistory(word);
   }
 
   void onClearHistory() {
+    final context = Get.context;
+    if (context == null) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('确定清空搜索历史？'),
-      onConfirm: () {
-        historyList.clear();
-        GStorage.historyWord.delete('cacheList');
-      },
+      onConfirm: _baseCtr.clearHistory,
     );
   }
 

@@ -59,27 +59,32 @@ abstract final class Utils {
   }
 
   static String getFileName(String uri, {bool fileExt = true}) {
-    int slash = -1;
-    int dot = -1;
-    int qMark = uri.length;
-
-    loop:
-    for (int index = uri.length - 1; index >= 0; index--) {
-      switch (uri.codeUnitAt(index)) {
-        case 0x2F: // `/`
-          slash = index;
-          break loop;
-        case 0x2E: // `.`
-          if (dot == -1) dot = index;
-          break;
-        case 0x3F: // `?`
-          qMark = index;
-          if (dot > qMark) dot = -1;
-          break;
+    int end = uri.length;
+    for (int i = 0; i < uri.length; i++) {
+      final code = uri.codeUnitAt(i);
+      if (code == 0x3F || code == 0x23) {
+        // `?` or `#`
+        end = i;
+        break;
       }
     }
-    RangeError.checkNotNegative(slash, '/');
-    return uri.substring(slash + 1, (fileExt || dot == -1) ? qMark : dot);
+
+    int slash = -1;
+    int dot = -1;
+    for (int index = end - 1; index >= 0; index--) {
+      final code = uri.codeUnitAt(index);
+      if (code == 0x2F) {
+        // `/`
+        slash = index;
+        break;
+      } else if (code == 0x2E && dot == -1) {
+        // `.`
+        dot = index;
+      }
+    }
+    final start = slash == -1 ? 0 : slash + 1;
+    final hasValidDot = dot >= start && dot <= end;
+    return uri.substring(start, (fileExt || !hasValidDot) ? end : dot);
   }
 
   /// When calling this from a `catch` block consider annotating the method

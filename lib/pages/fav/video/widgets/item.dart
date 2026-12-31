@@ -53,43 +53,44 @@ class FavVideoItem extends StatelessWidget {
 
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
-    final fontSize = theme.textTheme.labelMedium!.fontSize;
-    final color = theme.colorScheme.outline;
+    final subStyle = TextStyle(
+      fontSize: theme.textTheme.labelMedium!.fontSize,
+      color: theme.colorScheme.outline,
+    );
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            item.title,
-            textAlign: TextAlign.start,
-            style: const TextStyle(
-              letterSpacing: 0.3,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    item.title,
+                    textAlign: TextAlign.start,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                if (item.intro?.isNotEmpty == true)
+                  Text(
+                    item.intro!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: subStyle,
+                  ),
+              ],
             ),
           ),
-          if (item.intro?.isNotEmpty == true)
-            Text(
-              item.intro!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: fontSize,
-                color: color,
-              ),
-            ),
           Text(
-            '${item.mediaCount}个内容',
-            style: TextStyle(
-              fontSize: fontSize,
-              color: color,
-            ),
-          ),
-          const Spacer(),
-          Text(
-            BiliUtils.isPublicFavText(item.attr),
-            style: TextStyle(
-              fontSize: fontSize,
-              color: color,
-            ),
+            '${item.mediaCount}个内容 · ${BiliUtils.isPublicFavText(item.attr)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: subStyle,
           ),
         ],
       ),

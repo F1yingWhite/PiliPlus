@@ -42,16 +42,18 @@ class _VotePanelState extends State<_VotePanel> {
   late bool anonymous = false;
 
   late VoteInfo _voteInfo;
-  late final RxList<int> groupValue =
-      (_voteInfo.myVotes?.toList() ?? <int>[]).obs;
+  late final groupValue = ValueNotifier<List<int>>(
+    _voteInfo.myVotes?.toList() ?? <int>[],
+  );
   late var _percentage = _cnt2Percentage(_voteInfo.options);
   late bool _enabled =
-      groupValue.isEmpty &&
-      _voteInfo.endTime! * 1000 > DateTime.now().millisecondsSinceEpoch;
+      groupValue.value.isEmpty &&
+      (_voteInfo.endTime ?? 0) * 1000 > DateTime.now().millisecondsSinceEpoch;
   late bool _showPercentage = !_enabled;
   late final _maxCnt = _voteInfo.choiceCnt ?? _voteInfo.options.length;
   final isLogin = Accounts.main.isLogin;
-  late final followeeVote = Rxn<List<FolloweeVote>>();
+  late final followeeVote = ValueNotifier<List<FolloweeVote>?>(null);
+  bool _isVoting = false;
 
   late ColorScheme colorScheme;
 
@@ -73,6 +75,13 @@ class _VotePanelState extends State<_VotePanel> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    groupValue.dispose();
+    followeeVote.dispose();
+    super.dispose();
   }
 
   @override
@@ -101,83 +110,85 @@ class _VotePanelState extends State<_VotePanel> {
         if (isLogin)
           Padding(
             padding: const .only(left: 4),
-            child: Obx(() {
-              final list = followeeVote.value;
-              if (list != null && list.isNotEmpty) {
-                return GestureDetector(
-                  behavior: .opaque,
-                  onTap: () => showDialog(
-                    context: context,
-                    builder: (context) {
-                      final colorScheme = ColorScheme.of(context);
-                      return SimpleDialog(
-                        clipBehavior: .hardEdge,
-                        contentPadding: const .only(bottom: 12),
-                        titlePadding: const .fromLTRB(20, 20, 20, 10),
-                        title: const Text('关注的人的投票'),
-                        children: list
-                            .map(
-                              (e) => ListTile(
-                                dense: true,
-                                onTap: () =>
-                                    Get.toNamed('/member?mid=${e.mid}'),
-                                leading: NetworkImgLayer(
-                                  src: e.face,
-                                  width: 40,
-                                  height: 40,
-                                  type: .avatar,
-                                ),
-                                title: Text.rich(
-                                  style: const TextStyle(fontSize: 13),
-                                  TextSpan(
-                                    children: [
-                                      TextSpan(text: e.name),
-                                      TextSpan(
-                                        text: ' 投给了',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: colorScheme.outline,
+            child: ValueListenableBuilder<List<FolloweeVote>?>(
+              valueListenable: followeeVote,
+              builder: (context, list, _) {
+                if (list != null && list.isNotEmpty) {
+                  return GestureDetector(
+                    behavior: .opaque,
+                    onTap: () => showDialog(
+                      context: context,
+                      builder: (context) {
+                        final colorScheme = ColorScheme.of(context);
+                        return SimpleDialog(
+                          clipBehavior: .hardEdge,
+                          contentPadding: const .only(bottom: 12),
+                          titlePadding: const .fromLTRB(20, 20, 20, 10),
+                          title: const Text('关注的人的投票'),
+                          children: list
+                              .map(
+                                (e) => ListTile(
+                                  dense: true,
+                                  onTap: () =>
+                                      Get.toNamed('/member?mid=${e.mid}'),
+                                  leading: NetworkImgLayer(
+                                    src: e.face,
+                                    width: 40,
+                                    height: 40,
+                                    type: .avatar,
+                                  ),
+                                  title: Text.rich(
+                                    style: const TextStyle(fontSize: 13),
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(text: e.name),
+                                        TextSpan(
+                                          text: ' 投给了',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: colorScheme.outline,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    style: const TextStyle(fontSize: 13),
+                                    e.votes
+                                        .map(
+                                          (vote) => _voteInfo.options
+                                              .firstWhereOrNull(
+                                                (e) => e.optIdx == vote,
+                                              )
+                                              ?.optDesc,
+                                        )
+                                        .join('、'),
                                   ),
                                 ),
-                                subtitle: Text(
-                                  style: const TextStyle(fontSize: 13),
-                                  e.votes
-                                      .map(
-                                        (vote) => _voteInfo.options
-                                            .firstWhereOrNull(
-                                              (e) => e.optIdx == vote,
-                                            )
-                                            ?.optDesc,
-                                      )
-                                      .join('、'),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      );
-                    },
-                  ),
-                  child: Row(
-                    mainAxisSize: .min,
-                    children: [
-                      avatars(
-                        colorScheme: colorScheme,
-                        users: list.take(3),
-                      ),
-                      Icon(
-                        size: 18,
-                        color: colorScheme.outline.withValues(alpha: .7),
-                        Icons.keyboard_arrow_right,
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return const SizedBox.shrink();
-            }),
+                              )
+                              .toList(),
+                        );
+                      },
+                    ),
+                    child: Row(
+                      mainAxisSize: .min,
+                      children: [
+                        avatars(
+                          colorScheme: colorScheme,
+                          users: list.take(3),
+                        ),
+                        Icon(
+                          size: 18,
+                          color: colorScheme.outline.withValues(alpha: .7),
+                          Icons.keyboard_arrow_right,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
           ),
       ],
     );
@@ -230,11 +241,15 @@ class _VotePanelState extends State<_VotePanel> {
               Text(
                 _enabled
                     ? '投票选项'
-                    : groupValue.isEmpty
+                    : groupValue.value.isEmpty
                     ? '已结束'
                     : '已完成',
               ),
-              if (_enabled) Obx(() => Text('${groupValue.length} / $_maxCnt')),
+              if (_enabled)
+                ValueListenableBuilder<List<int>>(
+                  valueListenable: groupValue,
+                  builder: (_, value, _) => Text('${value.length} / $_maxCnt'),
+                ),
             ],
           ),
           Flexible(
@@ -268,23 +283,32 @@ class _VotePanelState extends State<_VotePanel> {
             _checkBoxes,
             Padding(
               padding: const .only(top: 8),
-              child: Obx(
-                () => OutlinedButton(
-                  onPressed: groupValue.isNotEmpty
+              child: ValueListenableBuilder<List<int>>(
+                valueListenable: groupValue,
+                builder: (_, value, _) => OutlinedButton(
+                  onPressed: value.isNotEmpty && !_isVoting
                       ? () async {
-                          final res = await widget.onVote(
-                            groupValue.toSet(),
-                            anonymous,
-                          );
-                          if (!mounted) return;
-                          if (res case Success(:final response)) {
-                            _enabled = false;
-                            _showPercentage = true;
-                            _voteInfo = response;
-                            _percentage = _cnt2Percentage(_voteInfo.options);
-                            setState(() {});
-                          } else {
-                            res.toast();
+                          if (_isVoting) return;
+                          setState(() => _isVoting = true);
+                          try {
+                            final res = await widget.onVote(
+                              value.toSet(),
+                              anonymous,
+                            );
+                            if (!mounted) return;
+                            if (res case Success(:final response)) {
+                              _enabled = false;
+                              _showPercentage = true;
+                              _voteInfo = response;
+                              _percentage = _cnt2Percentage(_voteInfo.options);
+                            } else {
+                              res.toast();
+                            }
+                          } finally {
+                            _isVoting = false;
+                            if (mounted) {
+                              setState(() {});
+                            }
                           }
                         }
                       : null,
@@ -319,20 +343,29 @@ class _VotePanelState extends State<_VotePanel> {
   );
 
   Widget _buildPicOptions(int index, ColorScheme colorScheme) {
-    void onLongPress() => PageUtils.imageView(
-      initialPage: index,
-      imgList: _voteInfo.options
+    void onLongPress() {
+      final opt = _voteInfo.options[index];
+      final validImgList = _voteInfo.options
+          .where((e) => e.imgUrl?.isNotEmpty == true)
           .map((e) => SourceModel(url: e.imgUrl!))
-          .toList(),
-    );
+          .toList();
+      if (validImgList.isEmpty) return;
+      final initialPage = opt.imgUrl != null
+          ? validImgList.indexWhere((e) => e.url == opt.imgUrl)
+          : 0;
+      PageUtils.imageView(
+        initialPage: initialPage < 0 ? 0 : initialPage,
+        imgList: validImgList,
+      );
+    }
     return Card(
       shape: const RoundedRectangleBorder(borderRadius: .all(.circular(6))),
       child: Builder(
         builder: (context) {
           final opt = _voteInfo.options[index];
-          final selected = groupValue.contains(opt.optIdx);
+          final selected = groupValue.value.contains(opt.optIdx);
           return InkWell(
-            onTap: !_enabled
+            onTap: !_enabled || opt.optIdx == null
                 ? null
                 : () => _onSelected(context, !selected, opt.optIdx!),
             onLongPress: PlatformUtils.isMobile ? onLongPress : null,
@@ -407,7 +440,7 @@ class _VotePanelState extends State<_VotePanel> {
                 Padding(
                   padding: const .symmetric(horizontal: 5),
                   child: Text(
-                    opt.optDesc!,
+                    opt.optDesc ?? '',
                     maxLines: 2,
                     overflow: .ellipsis,
                     style: const TextStyle(fontSize: 13),
@@ -425,12 +458,12 @@ class _VotePanelState extends State<_VotePanel> {
     return Builder(
       builder: (context) {
         final opt = _voteInfo.options[index];
-        final selected = groupValue.contains(opt.optIdx);
+        final selected = groupValue.value.contains(opt.optIdx);
         return _PercentageChip(
-          label: opt.optDesc!,
+          label: opt.optDesc ?? '',
           percentage: _showPercentage ? _percentage[index] : null,
           selected: selected,
-          onSelected: !_enabled
+          onSelected: !_enabled || opt.optIdx == null
               ? null
               : () => _onSelected(context, !selected, opt.optIdx!),
         );
@@ -439,19 +472,22 @@ class _VotePanelState extends State<_VotePanel> {
   }
 
   void _onSelected(BuildContext itemCtx, bool value, int optidx) {
-    final bool isMax = groupValue.length >= _maxCnt;
-    if (isMax && value && !groupValue.contains(optidx)) {
-      groupValue
-        ..removeAt(0)
-        ..add(optidx);
+    if (_maxCnt <= 0) return;
+    final current = groupValue.value;
+    final bool isMax = current.length >= _maxCnt;
+    if (isMax && value && !current.contains(optidx)) {
+      groupValue.value = [
+        if (current.length > 1) ...current.sublist(1),
+        optidx,
+      ];
       setState(() {});
       return;
     }
 
     if (value) {
-      groupValue.add(optidx);
+      groupValue.value = [...current, optidx];
     } else {
-      groupValue.remove(optidx);
+      groupValue.value = current.where((e) => e != optidx).toList();
     }
     (itemCtx as Element).markNeedsBuild();
   }

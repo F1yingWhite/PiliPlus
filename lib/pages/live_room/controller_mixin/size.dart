@@ -10,7 +10,7 @@ mixin _LiveSizeMixin on GetxController, _LiveDataMixin {
   }
 
   void _startSizeSub() {
-    if (isVertical.value) return;
+    if (isClosed || isVertical.value) return;
     _stopSizeSub();
     _sizeSub = plPlayerController.videoPlayerController?.stream.size.listen(
       _onSizeChanged,

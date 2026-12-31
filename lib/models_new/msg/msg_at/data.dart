@@ -8,11 +8,14 @@ class MsgAtData {
   MsgAtData({this.cursor, this.items});
 
   factory MsgAtData.fromJson(Map<String, dynamic> json) => MsgAtData(
-    cursor: json['cursor'] == null
-        ? null
-        : Cursor.fromJson(json['cursor'] as Map<String, dynamic>),
-    items: (json['items'] as List<dynamic>?)
-        ?.map((e) => MsgAtItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    cursor: json['cursor'] is Map<String, dynamic>
+        ? Cursor.fromJson(json['cursor'] as Map<String, dynamic>)
+        : null,
+    items: json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(MsgAtItem.fromJson)
+              .toList()
+        : null,
   );
 }

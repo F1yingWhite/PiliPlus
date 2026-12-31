@@ -1,65 +1,74 @@
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
-class Skeleton extends StatefulWidget {
+class _SharedSkeletonPulse extends Animation<double>
+    with
+        AnimationLazyListenerMixin,
+        AnimationLocalListenersMixin,
+        AnimationLocalStatusListenersMixin {
+  _SharedSkeletonPulse._();
+
+  static final _SharedSkeletonPulse instance = _SharedSkeletonPulse._();
+
+  static const int _periodMicros = 1400000;
+  static const double _minOpacity = 0.45;
+  static const double _maxOpacity = 1.0;
+
+  Ticker? _ticker;
+  double _value = _maxOpacity;
+
+  @override
+  double get value => _value;
+
+  @override
+  AnimationStatus get status => AnimationStatus.forward;
+
+  void _onTick(Duration elapsed) {
+    final phase = (elapsed.inMicroseconds % _periodMicros) / _periodMicros;
+    final t = 0.5 * (1.0 + math.cos(phase * 2.0 * math.pi));
+    _value = _minOpacity + (_maxOpacity - _minOpacity) * t;
+    notifyListeners();
+  }
+
+  @override
+  void didStartListening() {
+    _ticker ??= Ticker(_onTick, debugLabel: 'SharedSkeletonPulse');
+    if (!_ticker!.isActive) {
+      _ticker!.start();
+    }
+  }
+
+  @override
+  void didStopListening() {
+    _ticker?.stop();
+    _ticker?.dispose();
+    _ticker = null;
+    _value = _maxOpacity;
+  }
+}
+
+class Skeleton extends StatelessWidget {
   final Widget child;
 
   const Skeleton({super.key, required this.child});
 
-  @override
-  State<Skeleton> createState() => _SkeletonState();
-}
-
-class _SkeletonState extends State<Skeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late Color color;
-  final matrix = Matrix4.identity();
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController.unbounded(vsync: this)
-      ..repeat(min: -0.5, max: 1.5, period: const Duration(milliseconds: 1000))
-      ..addListener(_setState);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _setState() {
-    setState(() {});
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    color = ColorScheme.of(context).surface.withAlpha(10);
-  }
+  static Color blockColor(ColorScheme colorScheme) =>
+      colorScheme.surface == Colors.black
+      ? colorScheme.surfaceContainerHigh
+      : colorScheme.onInverseSurface;
 
   @override
   Widget build(BuildContext context) {
-    final colors = [Colors.transparent, color, color, Colors.transparent];
-    return ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (Rect bounds) {
-        final width = bounds.width;
-        final height = bounds.height;
-        matrix[12] = width * _controller.value;
-        return ui.Gradient.linear(
-          Offset(0, 0.35 * height),
-          Offset(width, 0.95 * height),
-          colors,
-          const [0.1, 0.3, 0.5, 0.7],
-          TileMode.clamp,
-          matrix.storage,
-        );
-      },
-      child: widget.child,
+    final enabled = TickerMode.valuesOf(context).enabled;
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: enabled
+            ? _SharedSkeletonPulse.instance
+            : kAlwaysCompleteAnimation,
+        child: child,
+      ),
     );
   }
 }

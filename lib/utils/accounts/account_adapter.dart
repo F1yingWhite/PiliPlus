@@ -14,10 +14,12 @@ class LoginAccountAdapter extends TypeAdapter<LoginAccount> {
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
     return LoginAccount(
-      cookieJar: fields[0] as DefaultCookieJar,
+      cookieJar: fields[0] is DefaultCookieJar
+          ? fields[0] as DefaultCookieJar
+          : DefaultCookieJar(),
       accessKey: fields[1] as String?,
       refresh: fields[2] as String?,
-      type: (fields[3] as List?)?.cast<AccountType>().toSet(),
+      type: (fields[3] as List?)?.whereType<AccountType>().toSet(),
       buvid: fields[4] as String?,
       expiresIn: fields[5] as int?,
     );

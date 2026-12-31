@@ -84,28 +84,48 @@ class MemberFavItem extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.title ?? '',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const Spacer(),
-                    Text(
-                      item.type == 0
-                          ? '${item.mediaCount}个内容 · ${BiliUtils.isPublicFavText(item.attr)}'
-                          : item.type == 11
-                          ? '${item.mediaCount}个内容 · ${item.upper?.name}'
-                          : item.type == 21
-                          ? '创建者: ${item.upper?.name}\n${item.mediaCount}个视频 · ${NumUtils.numFormat(item.viewCount)}播放'
-                          : '${item.mediaCount}个内容',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.outline,
+                    Expanded(
+                      child: Text(
+                        item.title ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (item.type == 21) ...[
+                      Text(
+                        '创建者: ${item.upper?.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                      Text(
+                        '${item.mediaCount}个视频 · ${NumUtils.numFormat(item.viewCount)}播放',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ] else
+                      Text(
+                        item.type == 0
+                            ? '${item.mediaCount}个内容 · ${BiliUtils.isPublicFavText(item.attr)}'
+                            : item.type == 11
+                            ? '${item.mediaCount}个内容 · ${item.upper?.name}'
+                            : '${item.mediaCount}个内容',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
                   ],
                 ),
               ),

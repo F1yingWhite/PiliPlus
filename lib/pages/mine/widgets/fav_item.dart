@@ -37,8 +37,10 @@ class FavFolderItem extends StatelessWidget {
               borderRadius: const BorderRadius.all(Radius.circular(12)),
               boxShadow: [
                 BoxShadow(
-                  color: theme.colorScheme.onInverseSurface.withValues(
-                    alpha: 0.4,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: theme.colorScheme.surface == Colors.black
+                        ? 0.35
+                        : 0.55,
                   ),
                   offset: const Offset(6, -8),
                   blurRadius: 0.0,

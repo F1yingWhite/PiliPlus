@@ -90,7 +90,10 @@ class PlayerOverlayLayout
     BuildContext context,
     _RenderPlayerOverlayLayout renderObject,
   ) {
-    renderObject.color = color;
+    renderObject
+      ..color = color
+      ..onPlay = onPlay
+      ..onScrollRatioChanged = onScrollRatioChanged;
   }
 }
 
@@ -112,15 +115,25 @@ class _RenderPlayerOverlayLayout extends RenderBox
 
   bool _invisible = true;
   double _scrollRatio = 0.0;
-  final ValueChanged<double> _onScrollRatioChanged;
+  ValueChanged<double> _onScrollRatioChanged;
+  set onScrollRatioChanged(ValueChanged<double> value) {
+    _onScrollRatioChanged = value;
+  }
+
+  set onPlay(VoidCallback value) {
+    _tapGestureRecognizer.onTap = value;
+  }
+
   void _updateScrollRatio(double scrollRatio) {
     if (_scrollRatio == scrollRatio) return;
 
     _scrollRatio = scrollRatio;
     _invisible = scrollRatio <= 0;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _onScrollRatioChanged(scrollRatio),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) {
+        _onScrollRatioChanged(scrollRatio);
+      }
+    });
   }
 
   Color _color;
@@ -191,10 +204,13 @@ class _RenderPlayerOverlayLayout extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (_invisible) return;
+    if (_invisible) {
+      layer = null;
+      return;
+    }
 
-    if (_scrollRatio > 0) {
-      context.pushOpacity(
+    if (_scrollRatio < 1.0) {
+      layer = context.pushOpacity(
         offset,
         (_scrollRatio * 255.0).round().clamp(0, 255),
         _onPaint,
@@ -210,6 +226,7 @@ class _RenderPlayerOverlayLayout extends RenderBox
 
   @override
   void dispose() {
+    layer = null;
     _tapGestureRecognizer
       ..onTap = null
       ..dispose();

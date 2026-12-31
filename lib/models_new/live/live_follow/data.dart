@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_follow/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class LiveFollowData {
   String? title;
@@ -18,15 +19,17 @@ class LiveFollowData {
   });
 
   LiveFollowData.fromJson(Map<String, dynamic> json) {
-    title = json['title'] as String?;
-    pageSize = json['pageSize'] as int?;
-    totalPage = json['totalPage'] as int?;
-    list = (json['list'] as List<dynamic>?)
-        ?.cast<Map<String, dynamic>>()
-        .where((i) => i['live_status'] == 1)
-        .map(LiveFollowItem.fromJson)
-        .toList();
-    count = json['count'] as int?;
-    liveCount = json['live_count'] as int?;
+    title = json['title'] is String ? json['title'] as String : null;
+    pageSize = safeToInt(json['pageSize']);
+    totalPage = safeToInt(json['totalPage']);
+    list = json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .where((i) => safeToInt(i['live_status']) == 1)
+              .map(LiveFollowItem.fromJson)
+              .toList()
+        : null;
+    count = safeToInt(json['count']);
+    liveCount = safeToInt(json['live_count']);
   }
 }

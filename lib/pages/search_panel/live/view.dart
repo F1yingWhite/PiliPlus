@@ -59,8 +59,9 @@ class _SearchLivePanelState
       padding: const .only(left: Style.safeSpace, right: Style.safeSpace),
       sliver: SliverGrid.builder(
         gridDelegate: gridDelegate,
+        addAutomaticKeepAlives: false,
         itemBuilder: (context, index) {
-          if (index == list.length - 1) {
+          if (index >= list.length - 4) {
             controller.onLoadMore();
           }
           return LiveItem(liveItem: list[index]);

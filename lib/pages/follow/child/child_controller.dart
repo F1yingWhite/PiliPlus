@@ -79,6 +79,7 @@ class FollowChildController
 
   Future<void> _loadSameFollow() async {
     final res = await UserHttp.sameFollowing(mid: mid);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       sameState.value = Success(response.list);
     }

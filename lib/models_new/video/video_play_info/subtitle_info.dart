@@ -5,9 +5,14 @@ class SubtitleInfo {
 
   SubtitleInfo.fromJson(Map<String, dynamic> json) {
     if (json['subtitles'] case final List list when list.isNotEmpty) {
-      subtitles =
-          list.map((e) => Subtitle.fromJson(e as Map<String, dynamic>)).toList()
-            ..sort();
+      final parsed = list
+          .whereType<Map<String, dynamic>>()
+          .map(Subtitle.fromJson)
+          .toList();
+      if (parsed.isNotEmpty) {
+        parsed.sort();
+        subtitles = parsed;
+      }
     }
   }
 }

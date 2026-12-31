@@ -25,16 +25,19 @@ Widget forwardPanel(
   if (isNoneMajor) {
     child = noneWidget(theme, major?.none?.tips);
   } else {
+    final moduleAuthor = orig.modules.moduleAuthor;
     child = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _forwardAuthor(
-          theme: theme,
-          moduleAuthor: orig.modules.moduleAuthor!,
-          isSave: isSave,
-        ),
-        const SizedBox(height: 5),
+        if (moduleAuthor != null) ...[
+          _forwardAuthor(
+            theme: theme,
+            moduleAuthor: moduleAuthor,
+            isSave: isSave,
+          ),
+          const SizedBox(height: 5),
+        ],
         ...dynContent(
           context,
           theme: theme,
@@ -47,9 +50,21 @@ Widget forwardPanel(
     );
   }
 
+  final isPureBlack = theme.colorScheme.surface == Colors.black;
   child = Container(
     padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-    color: theme.dividerColor.withValues(alpha: 0.08),
+    decoration: isPureBlack
+        ? BoxDecoration(
+            color: theme.dividerColor.withValues(alpha: 0.08),
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
+            border: Border.all(
+              width: 0.5,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+            ),
+          )
+        : BoxDecoration(
+            color: theme.dividerColor.withValues(alpha: 0.08),
+          ),
     child: child,
   );
 
@@ -95,6 +110,9 @@ Widget forwardPanel(
   }
 
   return InkWell(
+    borderRadius: isPureBlack
+        ? const BorderRadius.all(Radius.circular(8))
+        : null,
     onTap: () => PageUtils.pushDynDetail(orig),
     onLongPress: showMore,
     onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
@@ -110,13 +128,17 @@ Widget _forwardAuthor({
   final isNormalAuth = moduleAuthor.type == 'AUTHOR_TYPE_NORMAL';
   return Row(
     children: [
-      GestureDetector(
-        onTap: isNormalAuth
-            ? () => Get.toNamed('/member?mid=${moduleAuthor.mid}')
-            : null,
-        child: Text(
-          '${isNormalAuth ? '@' : ''}${moduleAuthor.name}',
-          style: TextStyle(color: theme.colorScheme.primary),
+      Flexible(
+        child: GestureDetector(
+          onTap: isNormalAuth
+              ? () => Get.toNamed('/member?mid=${moduleAuthor.mid}')
+              : null,
+          child: Text(
+            '${isNormalAuth ? '@' : ''}${moduleAuthor.name}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: theme.colorScheme.primary),
+          ),
         ),
       ),
       const SizedBox(width: 6),

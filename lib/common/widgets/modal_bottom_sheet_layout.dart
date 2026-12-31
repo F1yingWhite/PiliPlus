@@ -38,35 +38,53 @@ class ModalBottomSheetLayout extends SingleChildRenderObjectWidget {
   RenderObject createRenderObject(BuildContext context) {
     return _RenderModalBottomSheetLayout(adjustHeight: adjustHeight);
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderObject renderObject,
+  ) {
+    (renderObject as _RenderModalBottomSheetLayout).adjustHeight = adjustHeight;
+  }
 }
 
 class _RenderModalBottomSheetLayout extends RenderProxyBox {
   _RenderModalBottomSheetLayout({
-    required this.adjustHeight,
+    required this._adjustHeight,
   });
 
-  final bool adjustHeight;
+  bool _adjustHeight;
+  bool get adjustHeight => _adjustHeight;
+  set adjustHeight(bool value) {
+    if (_adjustHeight == value) return;
+    _adjustHeight = value;
+    markNeedsLayout();
+  }
 
   @override
   void performLayout() {
     final constraints = this.constraints;
     final biggest = constraints.biggest;
     final shortestSide = biggest.shortestSide;
-    final width = math.min(_kMaxWidth, shortestSide);
-    if (adjustHeight) {
+    final childWidth = math.min(_kMaxWidth, shortestSide);
+    if (_adjustHeight) {
       final height = shortestSide < _kMobileWidth && !biggest.isPortrait
           ? biggest.height
           : biggest.height * _kHeightRatio;
-      final childSize = Size(width, height);
+      final childSize = Size(childWidth, height);
       child!.layout(BoxConstraints.tight(childSize));
-      size = childSize;
+      size = constraints.constrain(childSize);
     } else {
-      size =
+      final childSize =
           (child!..layout(
-                constraints.copyWith(maxWidth: width),
+                constraints.copyWith(
+                  minWidth: math.min(constraints.minWidth, childWidth),
+                  maxWidth: childWidth,
+                ),
                 parentUsesSize: true,
               ))
               .size;
+      size = constraints.constrain(childSize);
     }
   }
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class MsgSysItem {
   int? id;
   int? cursor;
@@ -16,18 +18,19 @@ class MsgSysItem {
   });
 
   MsgSysItem.fromJson(Map<String, dynamic> json) {
-    id = json['id'] as int?;
-    cursor = json['cursor'] as int?;
-    title = json['title'] as String?;
-    content = json['content'] as String?;
-    if (content != null) {
+    id = safeToInt(json['id']);
+    cursor = safeToInt(json['cursor']);
+    title = json['title'] is String ? json['title'] as String : null;
+    final rawContent = json['content'];
+    if (rawContent is String) {
+      content = rawContent;
       try {
-        dynamic json = jsonDecode(content!);
-        if (json?['web'] != null) {
-          content = json['web'];
+        final decoded = jsonDecode(rawContent);
+        if (decoded is Map<String, dynamic> && decoded['web'] is String) {
+          content = decoded['web'] as String;
         }
       } catch (_) {}
     }
-    timeAt = json['time_at'] as String?;
+    timeAt = json['time_at'] is String ? json['time_at'] as String : null;
   }
 }

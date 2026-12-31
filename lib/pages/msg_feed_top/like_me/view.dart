@@ -40,6 +40,7 @@ class _LikeMePageState extends State<LikeMePage> {
         title: const Text('收到的赞'),
         actions: [
           IconButton(
+            tooltip: '设置',
             onPressed: () => Get.to(
               const WhisperSettingsPage(
                 imSettingType: IMSettingType.SETTING_TYPE_OLD_RECEIVE_LIKE,
@@ -58,6 +59,7 @@ class _LikeMePageState extends State<LikeMePage> {
         onRefresh: _likeMeController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -87,50 +89,48 @@ class _LikeMePageState extends State<LikeMePage> {
           height: 6,
           color: Colors.grey.withValues(alpha: 0.1),
         );
-        return Builder(
-          builder: (context) {
-            Pair<List<MsgLikeItem>, List<MsgLikeItem>> pair = response;
-            List<MsgLikeItem> latest = pair.first;
-            List<MsgLikeItem> total = pair.second;
-            if (latest.isNotEmpty || total.isNotEmpty) {
-              return SliverMainAxisGroup(
-                slivers: [
-                  if (latest.isNotEmpty) ...[
-                    _buildHeader(theme, '最新'),
-                    SliverList.separated(
-                      itemBuilder: (context, index) {
-                        if (total.isEmpty && index == latest.length - 1) {
-                          _likeMeController.onLoadMore();
-                        }
-                        return _buildItem(theme, latest[index], (id) {
-                          _likeMeController.onRemove(id, index, true);
-                        });
-                      },
-                      itemCount: latest.length,
-                      separatorBuilder: (context, index) => divider,
-                    ),
-                  ],
-                  if (total.isNotEmpty) ...[
-                    _buildHeader(theme, '累计'),
-                    SliverList.separated(
-                      itemBuilder: (context, index) {
-                        if (index == total.length - 1) {
-                          _likeMeController.onLoadMore();
-                        }
-                        return _buildItem(theme, total[index], (id) {
-                          _likeMeController.onRemove(id, index, false);
-                        });
-                      },
-                      itemCount: total.length,
-                      separatorBuilder: (context, index) => divider,
-                    ),
-                  ],
-                ],
-              );
-            }
-            return HttpError(onReload: _likeMeController.onReload);
-          },
-        );
+        Pair<List<MsgLikeItem>, List<MsgLikeItem>> pair = response;
+        List<MsgLikeItem> latest = pair.first;
+        List<MsgLikeItem> total = pair.second;
+        if (latest.isNotEmpty || total.isNotEmpty) {
+          return SliverMainAxisGroup(
+            slivers: [
+              if (latest.isNotEmpty) ...[
+                _buildHeader(theme, '最新'),
+                SliverList.separated(
+                  addAutomaticKeepAlives: false,
+                  itemBuilder: (context, index) {
+                    if (total.isEmpty && index >= latest.length - 4) {
+                      _likeMeController.onLoadMore();
+                    }
+                    return _buildItem(theme, latest[index], (id) {
+                      _likeMeController.onRemove(id, index, true);
+                    });
+                  },
+                  itemCount: latest.length,
+                  separatorBuilder: (context, index) => divider,
+                ),
+              ],
+              if (total.isNotEmpty) ...[
+                _buildHeader(theme, '累计'),
+                SliverList.separated(
+                  addAutomaticKeepAlives: false,
+                  itemBuilder: (context, index) {
+                    if (index >= total.length - 4) {
+                      _likeMeController.onLoadMore();
+                    }
+                    return _buildItem(theme, total[index], (id) {
+                      _likeMeController.onRemove(id, index, false);
+                    });
+                  },
+                  itemCount: total.length,
+                  separatorBuilder: (context, index) => divider,
+                ),
+              ],
+            ],
+          );
+        }
+        return HttpError(onReload: _likeMeController.onReload);
       case Error(:final errMsg):
         return HttpError(
           errMsg: errMsg,
@@ -162,16 +162,27 @@ class _LikeMePageState extends State<LikeMePage> {
     MsgLikeItem item,
     ValueChanged<int?> onRemove,
   ) {
-    final firstUser = item.users!.first;
+    final users = item.users;
+    final firstUser = users?.firstOrNull;
+    final counts = item.counts ?? users?.length ?? 0;
     Widget avatar;
-    if (item.users!.length == 1) {
+    if (users == null || users.isEmpty) {
+      avatar = const NetworkImgLayer(
+        width: 45,
+        height: 45,
+        type: ImageType.avatar,
+        src: null,
+      );
+    } else if (users.length == 1) {
       avatar = GestureDetector(
-        onTap: () => Get.toNamed('/member?mid=${firstUser.mid}'),
+        onTap: firstUser?.mid != null
+            ? () => Get.toNamed('/member?mid=${firstUser!.mid}')
+            : null,
         child: NetworkImgLayer(
           width: 45,
           height: 45,
           type: ImageType.avatar,
-          src: firstUser.avatar,
+          src: firstUser?.avatar,
         ),
       );
     } else {
@@ -181,7 +192,7 @@ class _LikeMePageState extends State<LikeMePage> {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            for (var j = 0; j < item.users!.length && j < 4; j++) ...[
+            for (var j = 0; j < users.length && j < 4; j++) ...[
               Positioned(
                 left: 15.0 * (j % 2),
                 top: 15.0 * (j ~/ 2),
@@ -189,7 +200,7 @@ class _LikeMePageState extends State<LikeMePage> {
                   width: 30,
                   height: 30,
                   type: ImageType.avatar,
-                  src: item.users![j].avatar,
+                  src: users[j].avatar,
                 ),
               ),
             ],
@@ -247,13 +258,13 @@ class _LikeMePageState extends State<LikeMePage> {
         String? nativeUri = item.item?.nativeUri;
         bool isInvalid =
             nativeUri == null || nativeUri.isEmpty || nativeUri.startsWith('?');
-        if (item.counts! > 1) {
+        if (counts > 1 && item.id != null) {
           Get.toNamed(
             'msgLikeDetail',
             arguments: {
-              'id': item.id!.toString(),
+              'id': item.id.toString(),
               if (!isInvalid) 'uri': nativeUri,
-              'counts': item.counts,
+              'counts': counts,
             },
           );
           return;
@@ -270,22 +281,22 @@ class _LikeMePageState extends State<LikeMePage> {
         TextSpan(
           children: [
             TextSpan(
-              text: firstUser.nickname,
+              text: firstUser?.nickname ?? '',
               style: theme.textTheme.titleSmall!.copyWith(
                 height: 1.5,
                 color: theme.colorScheme.primary,
               ),
             ),
-            if (item.counts! > 1)
+            if (counts > 1)
               TextSpan(
-                text: ' 等${item.counts}人',
+                text: ' 等$counts人',
                 style: theme.textTheme.titleSmall!.copyWith(
                   fontSize: 12,
                   height: 1.5,
                 ),
               ),
             TextSpan(
-              text: ' 赞了我的${item.item?.business}',
+              text: ' 赞了我的${item.item?.business ?? ''}',
               style: theme.textTheme.titleSmall!.copyWith(
                 height: 1.5,
                 color: theme.colorScheme.onSurfaceVariant,

@@ -19,7 +19,15 @@ class MemberShopItem extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final belowLabels = item.belowLabels?.map((e) => e.title).join('|');
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: .all(.circular(6))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const .all(.circular(6)),
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: const .all(.circular(6)),
         onTap: () {
@@ -43,7 +51,7 @@ class MemberShopItem extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    item.title!,
+                    item.title ?? '',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -63,39 +71,48 @@ class MemberShopItem extends StatelessWidget {
                       ),
                     ),
                   Row(
+                    spacing: 4,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       if (item.netPrice case final netPrice?)
-                        Text.rich(
-                          style: TextStyle(color: colorScheme.vipColor),
-                          TextSpan(
-                            children: [
-                              if (netPrice.pricePrefix?.isNotEmpty == true)
+                        Flexible(
+                          child: Text.rich(
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: colorScheme.vipColor),
+                            TextSpan(
+                              children: [
+                                if (netPrice.pricePrefix?.isNotEmpty == true)
+                                  TextSpan(
+                                    text: '${netPrice.pricePrefix} ',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
                                 TextSpan(
-                                  text: '${netPrice.pricePrefix} ',
-                                  style: const TextStyle(fontSize: 11),
+                                  text:
+                                      '${netPrice.priceSymbol}${netPrice.netPrice}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                              TextSpan(
-                                text:
-                                    '${netPrice.priceSymbol}${netPrice.netPrice}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       if (item.benefitInfos?.isNotEmpty == true)
-                        Text(
-                          item.benefitInfos!
-                              .map(
-                                (e) =>
-                                    '${e.prefix ?? ''}${e.amount ?? ''}${e.suffix ?? ''}',
-                              )
-                              .join('|'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colorScheme.outline,
+                        Flexible(
+                          child: Text(
+                            item.benefitInfos!
+                                .map(
+                                  (e) =>
+                                      '${e.prefix ?? ''}${e.amount ?? ''}${e.suffix ?? ''}',
+                                )
+                                .join('|'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.outline,
+                            ),
                           ),
                         ),
                     ],
@@ -103,6 +120,8 @@ class MemberShopItem extends StatelessWidget {
                   if (item.itemSourceName?.isNotEmpty == true)
                     Text(
                       '来自${item.itemSourceName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         color: colorScheme.freeColor,

@@ -6,21 +6,25 @@ class SearchArchiveList {
   List<VListItemModel>? vlist;
 
   SearchArchiveList.fromJson(Map<String, dynamic> json) {
-    vlist = (json['vlist'] as List<dynamic>?)
-        ?.map((e) => VListItemModel.fromJson(e as Map<String, dynamic>))
-        .toList();
-    tags = (json['slist'] as List<dynamic>?)
-        ?.map((e) => ListTag.fromJson(e as Map<String, dynamic>))
-        .toList();
-    (json['tlist'] as Map<String, dynamic>?)?.forEach((k, v) {
-      if (k == '196') {
-        if (tags == null) {
-          tags = [ListTag.fromJson(v)];
-        } else {
-          tags!.add(ListTag.fromJson(v));
+    vlist = json['vlist'] is List
+        ? (json['vlist'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(VListItemModel.fromJson)
+              .toList()
+        : null;
+    tags = json['slist'] is List
+        ? (json['slist'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ListTag.fromJson)
+              .toList()
+        : null;
+    if (json['tlist'] case Map<String, dynamic> tlist) {
+      tlist.forEach((k, v) {
+        if (k == '196' && v is Map<String, dynamic>) {
+          (tags ??= []).add(ListTag.fromJson(v));
+          return;
         }
-        return;
-      }
-    });
+      });
+    }
   }
 }

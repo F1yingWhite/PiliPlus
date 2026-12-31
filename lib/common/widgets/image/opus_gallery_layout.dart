@@ -77,8 +77,15 @@ class _RenderOpusGalleryLayout extends RenderProxyBox {
   void performLayout() {
     final constraints = this.constraints;
     final maxWidth = constraints.maxWidth;
-    final childWidth = math.min(_width, maxWidth);
-    final aspectRatio = math.max(_width / _height, Style.aspectRatio16x9);
+    final double childWidth;
+    final double aspectRatio;
+    if (_width <= 0 || _height <= 0 || !_width.isFinite || !_height.isFinite) {
+      childWidth = maxWidth;
+      aspectRatio = Style.aspectRatio16x9;
+    } else {
+      childWidth = math.min(_width, maxWidth);
+      aspectRatio = math.max(_width / _height, Style.aspectRatio16x9);
+    }
     final childSize = Size(maxWidth, childWidth / aspectRatio);
     child!.layout(BoxConstraints.tight(childSize));
     size = constraints.constrain(childSize);

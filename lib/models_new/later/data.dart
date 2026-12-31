@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/later/list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class LaterData {
   int? count;
@@ -7,9 +8,12 @@ class LaterData {
   LaterData({this.count, this.list});
 
   factory LaterData.fromJson(Map<String, dynamic> json) => LaterData(
-    count: json['count'] as int?,
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => LaterItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    count: safeToInt(json['count']),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LaterItemModel.fromJson)
+              .toList()
+        : null,
   );
 }

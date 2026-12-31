@@ -56,7 +56,9 @@ class LivePlayerLayout
     BuildContext context,
     _RenderLivePlayerLayout renderObject,
   ) {
-    renderObject.padding = padding;
+    renderObject
+      ..scWidth = scWidth
+      ..padding = padding;
   }
 
   @override
@@ -69,21 +71,24 @@ class _RenderLivePlayerLayout extends RenderBox
   RenderBox get player => childForSlot(.player)!;
 
   _RenderLivePlayerLayout({
-    required this.scWidth,
+    required this._scWidth,
     required this._padding,
   });
 
-  final double scWidth;
+  double _scWidth;
+  double get scWidth => _scWidth;
+  set scWidth(double value) {
+    if (_scWidth == value) return;
+    _scWidth = value;
+    markNeedsLayout();
+  }
 
   double _padding;
+  double get padding => _padding;
   set padding(double value) {
     if (_padding == value) return;
     _padding = value;
-    final sc = this.sc;
-    if (sc != null) {
-      _layoutSc(sc);
-      markNeedsPaint();
-    }
+    markNeedsLayout();
   }
 
   @override
@@ -101,7 +106,7 @@ class _RenderLivePlayerLayout extends RenderBox
   void _layoutSc(RenderBox sc) {
     final scSize =
         (sc..layout(
-              BoxConstraints.tightFor(width: scWidth),
+              BoxConstraints.tightFor(width: _scWidth),
               parentUsesSize: true,
             ))
             .size;

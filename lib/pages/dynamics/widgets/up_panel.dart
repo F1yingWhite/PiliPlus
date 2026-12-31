@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
@@ -35,6 +37,10 @@ class _UpPanelState extends State<UpPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final itemHeight = math.max(
+      76.0,
+      44.0 + MediaQuery.textScalerOf(context).scale(28.0).ceilToDouble(),
+    );
     final upData = widget.upData;
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
@@ -42,6 +48,7 @@ class _UpPanelState extends State<UpPanel> {
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
       controller: controller.scrollController,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         SliverToBoxAdapter(
           child: InkWell(
@@ -52,7 +59,7 @@ class _UpPanelState extends State<UpPanel> {
             onSecondaryTap: PlatformUtils.isMobile ? null : toFollowPage,
             child: Container(
               alignment: .center,
-              height: isTop ? 76 : 60,
+              height: isTop ? itemHeight : 60,
               padding: isTop ? const .only(left: 12, right: 6) : null,
               child: Text.rich(
                 textAlign: .center,
@@ -96,6 +103,7 @@ class _UpPanelState extends State<UpPanel> {
         ),
         if (controller.showLiveUp && liveList != null && liveList.isNotEmpty)
           SliverList.builder(
+            addAutomaticKeepAlives: false,
             itemCount: liveList.length,
             itemBuilder: (context, index) {
               return upItemBuild(theme, liveList[index]);
@@ -118,6 +126,7 @@ class _UpPanelState extends State<UpPanel> {
         ),
         if (upList != null && upList.isNotEmpty)
           SliverList.builder(
+            addAutomaticKeepAlives: false,
             itemCount: upList.length,
             itemBuilder: (context, index) {
               return upItemBuild(theme, upList[index]);
@@ -145,16 +154,23 @@ class _UpPanelState extends State<UpPanel> {
     Widget avatar;
     if (isAll) {
       avatar = DecoratedBox(
-        decoration: const BoxDecoration(
-          shape: .circle,
-          color: Color(0xFF5CB67B),
-        ),
+        decoration: isCurrent
+            ? const BoxDecoration(
+                shape: .circle,
+                color: Color(0xFF5CB67B),
+              )
+            : const BoxDecoration(
+                shape: .circle,
+                color: Color(0x995CB67B),
+              ),
         child: Image.asset(
           width: 38,
           height: 38,
           cacheWidth: 38.cacheSize(context),
           Assets.logo2,
-          color: Colors.white,
+          color: isCurrent
+              ? Colors.white
+              : const Color.fromRGBO(255, 255, 255, 0.6),
         ),
       );
     } else {
@@ -165,6 +181,8 @@ class _UpPanelState extends State<UpPanel> {
           height: 38,
           src: item.face,
           type: .avatar,
+          color: isCurrent ? null : const Color.fromRGBO(255, 255, 255, 0.6),
+          colorBlendMode: isCurrent ? null : BlendMode.modulate,
         ),
       );
       if (isLive) {
@@ -194,7 +212,9 @@ class _UpPanelState extends State<UpPanel> {
               right: 4,
               child: Badge(
                 smallSize: 8,
-                backgroundColor: theme.colorScheme.primary,
+                backgroundColor: isCurrent
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.primary.withValues(alpha: 0.6),
               ),
             ),
           ],
@@ -202,8 +222,13 @@ class _UpPanelState extends State<UpPanel> {
       }
     }
 
+    final uname = item.uname ?? '';
+    final itemHeight = math.max(
+      76.0,
+      44.0 + MediaQuery.textScalerOf(context).scale(28.0).ceilToDouble(),
+    );
     return SizedBox(
-      height: 76,
+      height: itemHeight,
       width: isTop ? 70 : null,
       child: InkWell(
         onTap: () {
@@ -217,32 +242,33 @@ class _UpPanelState extends State<UpPanel> {
         // onDoubleTap: isLive ? () => _onSelect(data) : null,
         onLongPress: !isAll ? toMemberPage : null,
         onSecondaryTap: !isAll && !PlatformUtils.isMobile ? toMemberPage : null,
-        child: Opacity(
-          opacity: isCurrent ? 1 : 0.6,
-          child: Column(
-            spacing: 4,
-            mainAxisSize: .min,
-            mainAxisAlignment: .center,
-            children: [
-              avatar,
-              Padding(
+        child: Column(
+          spacing: 4,
+          mainAxisSize: .min,
+          mainAxisAlignment: .center,
+          children: [
+            avatar,
+            Flexible(
+              child: Padding(
                 padding: const .symmetric(horizontal: 4),
                 child: Text(
-                  isTop ? '${item.uname}\n' : item.uname!,
+                  isTop ? '$uname\n' : uname,
                   maxLines: 2,
                   textAlign: .center,
                   overflow: .ellipsis,
                   style: TextStyle(
                     color: currentMid == item.mid
                         ? theme.colorScheme.primary
-                        : theme.colorScheme.outline,
+                        : isCurrent
+                        ? theme.colorScheme.outline
+                        : theme.colorScheme.outline.withValues(alpha: 0.6),
                     height: 1.1,
                     fontSize: 12.5,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

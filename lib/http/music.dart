@@ -16,10 +16,10 @@ abstract final class MusicHttp {
         'relation_from': 'bgm_page',
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(MusicDetail.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MusicDetail.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -36,10 +36,10 @@ abstract final class MusicHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -52,14 +52,18 @@ abstract final class MusicHttp {
         'music_id': musicId,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data']?['list'] as List?)
-            ?.map((i) => BgmRecommend.fromJson(i))
-            .toList(),
+        data is Map && data['list'] is List
+            ? (data['list'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(BgmRecommend.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

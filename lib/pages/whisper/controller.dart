@@ -66,6 +66,7 @@ class WhisperController extends CommonWhisperController<SessionMainReply> {
 
   Future<void> queryMsgFeedUnread() async {
     final res = await ImGrpc.getTotalUnread(unreadType: 2);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       final data = MsgFeedUnread.fromJson(response.msgFeedUnread.unread);
       final unreadCounts = [
@@ -107,6 +108,7 @@ class WhisperController extends CommonWhisperController<SessionMainReply> {
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     offset = null;
     queryMsgFeedUnread();
     return super.onRefresh();

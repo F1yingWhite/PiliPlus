@@ -23,6 +23,7 @@ import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -136,15 +137,25 @@ class AuthorPanel extends StatelessWidget {
           gaplessPlayback: true,
           imageUrl: ImageUtils.safeThumbnailUrl(deco.cardUrl),
         );
+        if (PlatformUtils.isOhos &&
+            MediaQuery.devicePixelRatioOf(context) > 2.25) {
+          decorate = MediaQuery(
+            data: const MediaQueryData(devicePixelRatio: 2.25),
+            child: decorate,
+          );
+        }
         final fanNumStr = deco.fan?.numStr;
         if (fanNumStr != null && fanNumStr.isNotEmpty) {
+          final fanColor = deco.fan?.color;
           fanNum = Text(
             fanNumStr,
             style: TextStyle(
               height: 1,
               fontSize: 11,
               fontFamily: Assets.digitalNum,
-              color: ColourUtils.parseColor(deco.fan!.color!),
+              color: fanColor != null && fanColor.length > 1
+                  ? ColourUtils.parseColor(fanColor)
+                  : null,
             ),
           );
         }
@@ -197,15 +208,16 @@ class AuthorPanel extends StatelessWidget {
       }
     } catch (_) {}
 
-    final commentType = item.basic!.commentType;
+    final hostContext = context;
+    final commentType = item.basic?.commentType;
 
     showModalBottomSheet(
-      context: context,
+      context: hostContext,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(),
-      builder: (context) {
-        final colorScheme = ColorScheme.of(context);
+      builder: (sheetContext) {
+        final colorScheme = ColorScheme.of(sheetContext);
         final moduleAuthor = item.modules.moduleAuthor!;
         final child = ViewSafeArea.bottom(
           child: Column(
@@ -274,24 +286,28 @@ class AuthorPanel extends StatelessWidget {
                   leading: const Icon(Icons.forward_to_inbox, size: 19),
                   onTap: () {
                     Get.back();
+                    if (!hostContext.mounted) return;
                     try {
                       final isDyn = commentType == 17;
-                      final id = isDyn ? item.idStr : item.basic!.ridStr!;
+                      final id = isDyn ? item.idStr : item.basic?.ridStr;
+                      if (id == null) return;
                       final source = switch (commentType) {
                         11 => 2,
                         12 => 6,
                         17 => 11,
                         _ => throw UnsupportedError(commentType.toString()),
                       };
-                      final moduleDynamic = item.modules.moduleDynamic!;
+                      final moduleDynamic = item.modules.moduleDynamic;
                       final title =
-                          moduleDynamic.desc?.text ??
-                          moduleDynamic.major!.opus!.summary!.text!;
+                          moduleDynamic?.desc?.text ??
+                          moduleDynamic?.major?.opus?.summary?.text ??
+                          moduleDynamic?.major?.opus?.title ??
+                          '';
                       final thumb = isDyn
                           ? moduleAuthor.face
-                          : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
+                          : moduleDynamic?.major?.opus?.pics?.firstOrNull?.url;
                       PageUtils.pmShare(
-                        context,
+                        hostContext,
                         content: {
                           "id": id,
                           "title": title,
@@ -357,19 +373,21 @@ class AuthorPanel extends StatelessWidget {
                       style: const TextStyle(fontSize: 14),
                     ),
                   ),
-                if (onSetReplySubject != null)
+                if (onSetReplySubject != null &&
+                    commentType != null &&
+                    item.basic?.commentIdStr != null)
                   ListTile(
                     onTap: () async {
                       Get.back();
                       final res = await ReplyHttp.replyInteraction(
                         oid: item.basic!.commentIdStr!,
-                        type: commentType!,
+                        type: commentType,
                       );
                       if (res case Success(:final response)) {
-                        if (context.mounted) {
+                        if (hostContext.mounted) {
                           showDialog(
-                            context: context,
-                            builder: (context) {
+                            context: hostContext,
+                            builder: (dialogContext) {
                               final selection = response.upReplySelection;
                               final enableSelection = selection.status == 1;
 
@@ -429,22 +447,23 @@ class AuthorPanel extends StatelessWidget {
                   ListTile(
                     onTap: () {
                       Get.back();
+                      if (!hostContext.mounted) return;
 
                       final isPrivate = moduleAuthor.badgeText != null;
                       Future<void> onTap() async {
                         Get.back();
                         if ((await onSetPubSetting!(
-                          isPrivate,
-                          item.idStr,
-                        )).isSuccess) {
-                          // ignore: use_build_context_synchronously
-                          context.refresh();
+                              isPrivate,
+                              item.idStr,
+                            )).isSuccess &&
+                            hostContext.mounted) {
+                          hostContext.refresh();
                         }
                       }
 
                       showDialog(
-                        context: context,
-                        builder: (context) => SimpleDialog(
+                        context: hostContext,
+                        builder: (dialogContext) => SimpleDialog(
                           clipBehavior: .hardEdge,
                           contentPadding: const .symmetric(vertical: 12),
                           children: [
@@ -488,9 +507,10 @@ class AuthorPanel extends StatelessWidget {
                   ListTile(
                     onTap: () {
                       Get.back();
+                      if (!hostContext.mounted) return;
                       showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
+                        context: hostContext,
+                        builder: (dialogContext) => AlertDialog(
                           title: const Text('确定删除该动态?'),
                           actions: [
                             TextButton(
@@ -555,8 +575,9 @@ class AuthorPanel extends StatelessWidget {
                   ),
                   onTap: () {
                     Get.back();
+                    if (!hostContext.mounted) return;
                     autoWrapReportDialog(
-                      context,
+                      hostContext,
                       mid: () => moduleAuthor.mid!,
                       ReportOptions.dynamicReport,
                       (reasonType, reasonDesc, banUid) {

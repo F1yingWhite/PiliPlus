@@ -116,7 +116,7 @@ class _RenderUgcIntroLayout extends RenderBox
     double dy = 0.0;
 
     if (isHorizontal) {
-      final userWidth = (maxWidth - _kUserSpacing) / 2;
+      final userWidth = math.max(0.0, (maxWidth - _kUserSpacing) / 2);
       final userC = BoxConstraints.tightFor(width: userWidth);
       final userSize = (user..layout(userC, parentUsesSize: true)).size;
 

@@ -166,7 +166,7 @@ abstract final class RequestUtils {
         String text = isSpecialFollowed ? '移除特别关注' : '加入特别关注';
         showDialog(
           context: context,
-          builder: (context) => SimpleDialog(
+          builder: (dialogContext) => SimpleDialog(
             clipBehavior: Clip.hardEdge,
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             children: [
@@ -189,6 +189,7 @@ abstract final class RequestUtils {
               DialogOption(
                 onPressed: () async {
                   Get.back();
+                  if (!context.mounted) return;
                   final result = await showModalBottomSheet<Set<int>>(
                     context: context,
                     useSafeArea: true,
@@ -304,8 +305,10 @@ abstract final class RequestUtils {
             clearCookie: true,
           );
           final isSuccess = res.isSuccess;
+          final context = Get.context;
+          if (context == null || !context.mounted) return;
           showDialog(
-            context: Get.context!,
+            context: context,
             barrierDismissible: isManual,
             builder: (context) {
               final colorScheme = ColorScheme.of(context);
@@ -391,8 +394,11 @@ abstract final class RequestUtils {
       return;
     }
 
+    final dynamicId = item.idStr?.toString();
+    if (dynamicId == null || dynamicId.isEmpty) return;
+
     final res = await DynamicsHttp.thumbDynamic(
-      dynamicId: item.idStr!,
+      dynamicId: dynamicId,
       up: status ? 2 : 1, // 1 已点赞 2 不喜欢 0 未操作
     );
     if (res.isSuccess) {
@@ -419,6 +425,7 @@ abstract final class RequestUtils {
         final list = response.list;
         if (list == null || list.isEmpty) return;
         int? checkedId;
+        var isSubmitting = false;
         showDialog(
           context: context,
           builder: (context) {
@@ -445,7 +452,7 @@ abstract final class RequestUtils {
               ),
               actions: [
                 TextButton(
-                  onPressed: Get.back,
+                  onPressed: () => Navigator.of(context).pop(),
                   child: Text(
                     '取消',
                     style: TextStyle(
@@ -454,49 +461,69 @@ abstract final class RequestUtils {
                   ),
                 ),
                 TextButton(
-                  onPressed: () {
-                    if (checkedId != null) {
-                      final isFav = ctr is BaseFavController;
-                      final removeList = isFav
-                          ? ctr.allChecked.toList().reversed.toSet()
-                          : ctr.allChecked.toSet();
-                      SmartDialog.showLoading();
-                      FavHttp.copyOrMoveFav(
-                        isCopy: isCopy,
-                        isFav: isFav,
-                        srcMediaId: mediaId,
-                        tarMediaId: checkedId,
-                        resources: removeList
-                            .map(
-                              (e) => switch (e) {
-                                LaterItemModel _ => e.aid,
-                                FavDetailItemModel _ => '${e.id}:${e.type}',
-                                _ => throw UnsupportedError(e.toString()),
-                              },
-                            )
-                            .join(','),
-                        mid: isCopy ? mid : null,
-                      ).then((res) {
-                        if (res.isSuccess) {
+                  onPressed: () async {
+                    if (isSubmitting || checkedId == null) return;
+                    if (ctr case final GetxController c when c.isClosed) {
+                      return;
+                    }
+                    if (ctr.loadingState.value.dataOrNull == null) return;
+                    final isFav = ctr is BaseFavController;
+                    final removeList = isFav
+                        ? ctr.allChecked.toList().reversed.toSet()
+                        : ctr.allChecked.toSet();
+                    if (removeList.isEmpty) return;
+                    isSubmitting = true;
+                    SmartDialog.showLoading();
+                    try {
+                      final LoadingState res;
+                      try {
+                        res = await FavHttp.copyOrMoveFav(
+                          isCopy: isCopy,
+                          isFav: isFav,
+                          srcMediaId: mediaId,
+                          tarMediaId: checkedId,
+                          resources: removeList
+                              .map(
+                                (e) => switch (e) {
+                                  LaterItemModel _ => e.aid,
+                                  FavDetailItemModel _ => '${e.id}:${e.type}',
+                                  _ => throw UnsupportedError(e.toString()),
+                                },
+                              )
+                              .join(','),
+                          mid: isCopy ? mid : null,
+                        );
+                      } finally {
+                        SmartDialog.dismiss(status: SmartStatus.loading);
+                      }
+                      if (res.isSuccess) {
+                        final isClosed =
+                            ctr is GetxController &&
+                            (ctr as GetxController).isClosed;
+                        if (!isClosed) {
                           ctr.handleSelect(checked: false);
                           if (!isCopy) {
-                            ctr.loadingState
-                              ..value.data!.removeWhere(removeList.contains)
-                              ..refresh();
+                            if (ctr.loadingState.value.dataOrNull
+                                case final data?) {
+                              data.removeWhere(removeList.contains);
+                              ctr.loadingState.refresh();
+                            }
                             if (isFav) {
                               (ctr as BaseFavController).updateCount?.call(
                                 removeList.length,
                               );
                             }
                           }
-                          SmartDialog.dismiss();
-                          SmartDialog.showToast('${isCopy ? '复制' : '移动'}成功');
-                          Get.back();
-                        } else {
-                          SmartDialog.dismiss();
-                          res.toast();
                         }
-                      });
+                        SmartDialog.showToast('${isCopy ? '复制' : '移动'}成功');
+                        if (context.mounted) {
+                          Navigator.of(context).pop();
+                        }
+                      } else {
+                        res.toast();
+                      }
+                    } finally {
+                      isSubmitting = false;
                     }
                   },
                   child: const Text('确认'),
@@ -575,7 +602,7 @@ abstract final class RequestUtils {
           challenge: json['geetest_challenge'],
           gt: gt,
         );
-      gaiaVgateValidate();
+      await gaiaVgateValidate();
     }
   }
 
@@ -583,8 +610,10 @@ abstract final class RequestUtils {
     final res = await UserHttp.getUserRealName(mid);
     if (res case Success(:final response)) {
       final show = !response.name.isNullOrEmpty;
+      final context = Get.context;
+      if (context == null || !context.mounted) return;
       showDialog(
-        context: Get.context!,
+        context: context,
         builder: (context) => AlertDialog(
           title: SelectionText(
             show ? response.name! : response.rejectPage?.title ?? '',

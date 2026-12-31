@@ -18,14 +18,14 @@ class PgcRankItemModel {
 
   factory PgcRankItemModel.fromJson(Map<String, dynamic> json) =>
       PgcRankItemModel(
-        cover: json['cover'] as String?,
-        newEp: json['new_ep'] == null
-            ? null
-            : NewEp.fromJson(json['new_ep'] as Map<String, dynamic>),
-        stat: json['stat'] == null
-            ? null
-            : Stat.fromJson(json['stat'] as Map<String, dynamic>),
-        title: json['title'] as String?,
-        url: json['url'] as String?,
+        cover: json['cover'] is String ? json['cover'] as String : null,
+        newEp: json['new_ep'] is Map<String, dynamic>
+            ? NewEp.fromJson(json['new_ep'] as Map<String, dynamic>)
+            : null,
+        stat: json['stat'] is Map<String, dynamic>
+            ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+            : null,
+        title: json['title'] is String ? json['title'] as String : null,
+        url: json['url'] is String ? json['url'] as String : null,
       );
 }

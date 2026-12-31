@@ -5,10 +5,8 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_fav/data.dart';
 import 'package:PiliPlus/models_new/space/space_fav/list.dart';
 import 'package:PiliPlus/pages/common/common_data_controller.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart';
 
 class MemberFavoriteCtr
     extends CommonDataController<List<SpaceFavData>?, List<SpaceFavData>?> {
@@ -20,11 +18,14 @@ class MemberFavoriteCtr
 
   late int favPage = 2;
   bool _favExpand = true;
+  bool _isLoadingFav = false;
   final RxBool favEnd = true.obs;
   final Rx<SpaceFavData> favState = SpaceFavData().obs;
 
   late int subPage = 2;
   bool _subExpand = true;
+  bool _isLoadingSub = false;
+  bool hasSub = false;
   final RxBool subEnd = true.obs;
   final Rx<SpaceFavData> subState = SpaceFavData().obs;
 
@@ -49,8 +50,11 @@ class MemberFavoriteCtr
     queryData();
   }
 
+  int _refreshGen = 0;
+
   @override
   Future<void> onRefresh() {
+    _refreshGen++;
     favPage = 2;
     subPage = 2;
     return super.onRefresh();
@@ -61,25 +65,40 @@ class MemberFavoriteCtr
     bool isRefresh,
     Success<List<SpaceFavData>?> response,
   ) {
-    try {
-      List<SpaceFavData> res = response.response!;
-      favState.value = res.first;
-      subState.value = res[1];
-
+    final res = response.response;
+    if (res != null && res.isNotEmpty) {
+      final fav = res.first;
+      favState.value = fav;
       favEnd.value =
-          (res.first.mediaListResponse?.count ?? -1) <=
-          (res.first.mediaListResponse?.list?.length ?? -1);
-      subEnd.value =
-          (res[1].mediaListResponse?.count ?? -1) <=
-          (res[1].mediaListResponse?.list?.length ?? -1);
-    } catch (e) {
-      if (kDebugMode) debugPrint(e.toString());
+          (fav.mediaListResponse?.count ?? -1) <=
+          (fav.mediaListResponse?.list?.length ?? -1);
+      if (res.length > 1) {
+        final sub = res[1];
+        hasSub = true;
+        subState.value = sub;
+        subEnd.value =
+            (sub.mediaListResponse?.count ?? -1) <=
+            (sub.mediaListResponse?.list?.length ?? -1);
+      } else {
+        hasSub = false;
+        subState.value = SpaceFavData();
+        subEnd.value = true;
+      }
+    } else {
+      hasSub = false;
+      favState.value = SpaceFavData();
+      favEnd.value = true;
+      subState.value = SpaceFavData();
+      subEnd.value = true;
     }
     loadingState.value = response;
     return true;
   }
 
   Future<void> userFavFolder() async {
+    if (_isLoadingFav) return;
+    _isLoadingFav = true;
+    final gen = _refreshGen;
     try {
       final res = await Request().get(
         Api.userFavFolder,
@@ -89,18 +108,19 @@ class MemberFavoriteCtr
           'up_mid': mid,
         },
       );
-      if (res.data['code'] == 0) {
+      if (isClosed || gen != _refreshGen) return;
+      final resData = res.data;
+      if (resData is Map && resData['code'] == 0) {
         favPage++;
-        final data = res.data['data'];
-        if (data != null) {
+        final data = resData['data'];
+        if (data is Map) {
           favEnd.value = data['has_more'] == false;
           final list = (data['list'] as List<dynamic>?)
               ?.map((item) => SpaceFavItemModel.fromJson(item))
               .toList();
           if (list != null && list.isNotEmpty) {
-            favState
-              ..value.mediaListResponse!.list!.addAll(list)
-              ..refresh();
+            favState.value.mediaListResponse?.list?.addAll(list);
+            favState.refresh();
           } else {
             favEnd.value = true;
           }
@@ -108,14 +128,22 @@ class MemberFavoriteCtr
           favEnd.value = true;
         }
       } else {
-        SmartDialog.showToast(res.data['message']);
+        final msg = resData is Map ? resData['message']?.toString() : null;
+        SmartDialog.showToast(msg ?? '加载失败');
       }
     } catch (e) {
-      SmartDialog.showToast(e.toString());
+      if (gen == _refreshGen) {
+        SmartDialog.showToast(e.toString());
+      }
+    } finally {
+      _isLoadingFav = false;
     }
   }
 
   Future<void> userSubFolder() async {
+    if (_isLoadingSub) return;
+    _isLoadingSub = true;
+    final gen = _refreshGen;
     try {
       final res = await Request().get(
         Api.userSubFolder,
@@ -126,18 +154,19 @@ class MemberFavoriteCtr
           'platform': 'web',
         },
       );
-      if (res.data['code'] == 0) {
+      if (isClosed || gen != _refreshGen) return;
+      final resData = res.data;
+      if (resData is Map && resData['code'] == 0) {
         subPage++;
-        final data = res.data['data'];
-        if (data != null) {
+        final data = resData['data'];
+        if (data is Map) {
           subEnd.value = data['has_more'] == false;
           final list = (data['list'] as List<dynamic>?)
               ?.map((item) => SpaceFavItemModel.fromJson(item))
               .toList();
           if (list != null && list.isNotEmpty) {
-            subState
-              ..value.mediaListResponse!.list!.addAll(list)
-              ..refresh();
+            subState.value.mediaListResponse?.list?.addAll(list);
+            subState.refresh();
           } else {
             subEnd.value = true;
           }
@@ -145,10 +174,15 @@ class MemberFavoriteCtr
           subEnd.value = true;
         }
       } else {
-        SmartDialog.showToast(res.data['message']);
+        final msg = resData is Map ? resData['message']?.toString() : null;
+        SmartDialog.showToast(msg ?? '加载失败');
       }
     } catch (e) {
-      SmartDialog.showToast(e.toString());
+      if (gen == _refreshGen) {
+        SmartDialog.showToast(e.toString());
+      }
+    } finally {
+      _isLoadingSub = false;
     }
   }
 

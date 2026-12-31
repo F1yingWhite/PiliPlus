@@ -47,16 +47,24 @@ abstract final class DownloadHttp {
       entry.volume = response.volume;
 
       if (dash != null) {
+        final dashVideo = dash.video;
+        final supportFormats = response.supportFormats;
+        if (dashVideo == null ||
+            dashVideo.isEmpty ||
+            supportFormats == null ||
+            supportFormats.isEmpty) {
+          throw DownloadStatus.failPlayUrl;
+        }
         final (
           int targetQuality,
           FormatItem targetFormat,
           VideoDecodeFormatType targetDecode,
           VideoItem videoDash,
         ) = VideoUtils.findTargetVideo(
-          dash.video!,
+          dashVideo,
           entry.preferedVideoQuality,
           response.acceptQuality,
-          response.supportFormats!,
+          supportFormats,
           Pref.preferCodecs,
         );
         final videoUrl = VideoUtils.getCdnUrl(videoDash.playUrls);
@@ -79,29 +87,31 @@ abstract final class DownloadHttp {
             preferAudioQa,
           );
 
-          entry
-            ..preferedAudioQuality = audioDash.id
-            ..audioQuality = audioDash.id
-            ..audioQualityPithyDescription = audioDash.quality;
-
           final audioUrl = VideoUtils.getCdnUrl(
             audioDash.playUrls,
             isAudio: true,
           );
-          audioFile = Type2File(
-            id: audioDash.id,
-            baseUrl: audioUrl,
-            bandwidth: audioDash.bandWidth ?? 0,
-            codecid: audioDash.codecid ?? 0,
-            size: 0,
-            md5: '',
-            noRexcode: false,
-            frameRate: audioDash.frameRate ?? '',
-            width: audioDash.width ?? 1,
-            height: audioDash.height ?? 1,
-            dashDrmType: 0,
-          );
-          entry.hasDashAudio = true;
+          if (audioUrl.isNotEmpty) {
+            entry
+              ..preferedAudioQuality = audioDash.id
+              ..audioQuality = audioDash.id
+              ..audioQualityPithyDescription = audioDash.quality;
+
+            audioFile = Type2File(
+              id: audioDash.id,
+              baseUrl: audioUrl,
+              bandwidth: audioDash.bandWidth ?? 0,
+              codecid: audioDash.codecid ?? 0,
+              size: 0,
+              md5: '',
+              noRexcode: false,
+              frameRate: audioDash.frameRate ?? '',
+              width: audioDash.width ?? 1,
+              height: audioDash.height ?? 1,
+              dashDrmType: 0,
+            );
+            entry.hasDashAudio = true;
+          }
         }
 
         final Type2File videoFile;
@@ -113,6 +123,9 @@ abstract final class DownloadHttp {
             throw DownloadStatus.noAudioFile;
           }
         } else {
+          if (videoUrl.isEmpty) {
+            throw DownloadStatus.failPlayUrl;
+          }
           videoFile = Type2File(
             id: videoDash.id,
             baseUrl: videoUrl,
@@ -141,7 +154,15 @@ abstract final class DownloadHttp {
         if (entry.audioOnly) {
           throw DownloadStatus.noAudioFile;
         }
-        final first = response.durl!.first;
+        final durl = response.durl;
+        if (durl == null || durl.isEmpty) {
+          throw DownloadStatus.failPlayUrl;
+        }
+        final first = durl.first;
+        final durlUrl = VideoUtils.getCdnUrl(first.playUrls);
+        if (durlUrl.isEmpty) {
+          throw DownloadStatus.failPlayUrl;
+        }
         final List<Type1Segment> segmentList = [
           Type1Segment(
             backupUrls: [],
@@ -150,7 +171,7 @@ abstract final class DownloadHttp {
             md5: '',
             metaUrl: '',
             order: first.order ?? 0,
-            url: VideoUtils.getCdnUrl(first.playUrls),
+            url: durlUrl,
           ),
         ];
         final FormatItem? formatItem = response.supportFormats
@@ -193,7 +214,7 @@ abstract final class DownloadHttp {
           marlinToken: '',
           videoCodecId: 0,
           videoProject: true,
-          format: response.format!,
+          format: response.format ?? '',
           playerError: 0,
           needVip: false,
           needLogin: false,
@@ -203,7 +224,8 @@ abstract final class DownloadHttp {
         );
       }
     } else {
-      throw res.toString();
+      final err = res.toString();
+      throw err.isNotEmpty ? err : DownloadStatus.failPlayUrl;
     }
   }
 }

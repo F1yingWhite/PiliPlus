@@ -40,6 +40,9 @@ abstract final class NumUtils {
         return number;
       }
     }
+    if (number is! num || !number.isFinite) {
+      return '0';
+    }
 
     String format(first, second) {
       double result = ((number / first) as double).toPrecision(1);

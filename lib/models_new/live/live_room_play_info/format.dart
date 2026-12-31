@@ -14,9 +14,14 @@ class Format {
     Map<String, dynamic> json,
     List<LiveQuality>? liveQn,
   ) => Format(
-    formatName: json['format_name'],
-    codec: (json['codec'] as List<dynamic>)
-        .map((e) => CodecItem.fromJson(e as Map<String, dynamic>, liveQn))
-        .toList(),
+    formatName: json['format_name'] is String
+        ? json['format_name'] as String
+        : null,
+    codec: json['codec'] is List
+        ? (json['codec'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map((e) => CodecItem.fromJson(e, liveQn))
+              .toList()
+        : <CodecItem>[],
   );
 }

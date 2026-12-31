@@ -110,7 +110,8 @@ class _RenderPayCoinsLayout extends RenderProxyBox {
         child!.hitTest(result, position: transformed);
         return transformed.dx >= 0.0 &&
             transformed.dx < child!.size.width &&
-            transformed.dy >= 0.0;
+            transformed.dy >= 0.0 &&
+            transformed.dy < child!.size.height;
       },
     );
   }

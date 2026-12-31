@@ -24,14 +24,22 @@ class ReplySearchPage extends StatefulWidget {
 
 class _ReplySearchPageState extends State<ReplySearchPage> {
   late final ReplySearchController _controller;
+  late final String _tag;
 
   @override
   void initState() {
     super.initState();
+    _tag = Utils.generateRandomString(8);
     _controller = Get.put(
       ReplySearchController(widget.type, widget.oid),
-      tag: Utils.generateRandomString(8),
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    Get.delete<ReplySearchController>(tag: _tag);
+    super.dispose();
   }
 
   @override

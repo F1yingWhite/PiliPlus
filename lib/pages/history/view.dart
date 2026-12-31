@@ -55,7 +55,9 @@ class _HistoryPageState extends State<HistoryPage>
 
   @override
   void dispose() {
-    Get.delete<HistoryBaseController>();
+    if (widget.type == null) {
+      Get.delete<HistoryBaseController>();
+    }
     super.dispose();
   }
 
@@ -67,6 +69,7 @@ class _HistoryPageState extends State<HistoryPage>
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _historyController.scrollController,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -208,8 +211,9 @@ class _HistoryPageState extends State<HistoryPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _historyController.onLoadMore();
                   }
                   final item = response[index];

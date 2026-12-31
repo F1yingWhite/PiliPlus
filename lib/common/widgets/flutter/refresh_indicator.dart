@@ -426,11 +426,13 @@ class RefreshIndicatorState extends State<RefreshIndicator>
         await _scaleController.animateTo(
           1.0,
           duration: _kIndicatorScaleDuration,
+          curve: Curves.easeInCubic,
         );
       case RefreshIndicatorStatus.canceled:
         await _positionController.animateTo(
           0.0,
           duration: _kIndicatorScaleDuration,
+          curve: Curves.easeOutCubic,
         );
       case RefreshIndicatorStatus.drag:
       case RefreshIndicatorStatus.refresh:
@@ -455,6 +457,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
         .animateTo(
           1.0 / _kDragSizeFactorLimit,
           duration: _kIndicatorSnapDuration,
+          curve: Curves.easeOutCubic,
         )
         .whenComplete(() {
           if (mounted && _status == RefreshIndicatorStatus.snap) {

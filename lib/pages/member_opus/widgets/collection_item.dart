@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/app/dynamic/v2.pb.dart'
@@ -9,13 +11,6 @@ import 'package:material_ui/material_ui.dart'
     hide SliverGridDelegateWithMaxCrossAxisExtent;
 
 const double _kOpusChildRatio = 0.85;
-const _kGridDelegate = OpusGridDelegate(
-  maxCrossAxisExtent: 144,
-  mainAxisSpacing: Style.safeSpace,
-  crossAxisSpacing: Style.safeSpace,
-  childAspectRatio: _kOpusChildRatio,
-  mainAxisExtent: 48,
-);
 
 class CollectionSection extends StatelessWidget {
   const CollectionSection({
@@ -32,10 +27,20 @@ class CollectionSection extends StatelessWidget {
     final allCollections = collection.allCollections;
     final outline = ColorScheme.of(context).outline;
     final length = collection.allCollections.length;
+    final gridDelegate = OpusGridDelegate(
+      maxCrossAxisExtent: 144,
+      mainAxisSpacing: Style.safeSpace,
+      crossAxisSpacing: Style.safeSpace,
+      childAspectRatio: _kOpusChildRatio,
+      mainAxisExtent: math.max(
+        48.0,
+        MediaQuery.textScalerOf(context).scale(48.0),
+      ),
+    );
     return OpusGridBuilder(
       childCount: length,
       expand: collection.expand,
-      gridDelegate: _kGridDelegate,
+      gridDelegate: gridDelegate,
       builder: (_, opusGridInfo) {
         final count = opusGridInfo.crossAxisCount;
         final Widget footer;

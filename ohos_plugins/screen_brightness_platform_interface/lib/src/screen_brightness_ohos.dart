@@ -102,6 +102,7 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
   bool _isAutoReset = true;
   bool _isAnimate = true;
   bool _observerAttached = false;
+  int _mutationGen = 0;
 
   Future<T?> _invoke<T>(
     String method, [
@@ -153,9 +154,13 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
   }
 
   Future<double> _readHostBrightness() async {
+    final gen = _mutationGen;
     final value = await _invoke<num>('getBrightness');
-    if (value != null) {
-      _lastKnownBrightness = value.toDouble().clamp(0.0, 1.0);
+    if (value != null && gen == _mutationGen) {
+      final parsed = value.toDouble();
+      if (parsed.isFinite) {
+        _lastKnownBrightness = parsed.clamp(0.0, 1.0);
+      }
     }
     return _lastKnownBrightness;
   }
@@ -165,7 +170,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
 
   @override
   Future<void> setSystemScreenBrightness(double brightness) async {
+    if (!brightness.isFinite) return;
     final clamped = brightness.clamp(0.01, 1.0);
+    final gen = ++_mutationGen;
     _lastKnownBrightness = clamped;
     _applicationBrightness = clamped;
     _hasApplicationChanged = true;
@@ -173,7 +180,7 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
     await _invoke<void>('setBrightness', <String, Object?>{
       'brightness': clamped,
     });
-    if (_systemBrightnessController.hasListener) {
+    if (gen == _mutationGen && _systemBrightnessController.hasListener) {
       _systemBrightnessController.add(clamped);
     }
   }
@@ -192,7 +199,9 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
 
   @override
   Future<void> setApplicationScreenBrightness(double brightness) async {
+    if (!brightness.isFinite) return;
     final clamped = brightness.clamp(0.01, 1.0);
+    final gen = ++_mutationGen;
     _applicationBrightness = clamped;
     _lastKnownBrightness = clamped;
     _hasApplicationChanged = true;
@@ -200,21 +209,25 @@ class MethodChannelScreenBrightness extends ScreenBrightnessPlatform
     await _invoke<void>('setBrightness', <String, Object?>{
       'brightness': clamped,
     });
-    if (_applicationBrightnessController.hasListener) {
+    if (gen == _mutationGen && _applicationBrightnessController.hasListener) {
       _applicationBrightnessController.add(clamped);
     }
   }
 
   @override
   Future<void> resetApplicationScreenBrightness() async {
+    final gen = ++_mutationGen;
     _applicationBrightness = null;
     _hasApplicationChanged = false;
     _syncLifecycleObserver();
     // Negative value tells BiliDevicePlugin to pass -1 to win.setWindowBrightness(),
     // restoring system-managed window brightness.
     await _invoke<void>('setBrightness', <String, Object?>{'brightness': -1.0});
+    if (gen != _mutationGen) {
+      return;
+    }
     final restored = await _readHostBrightness();
-    if (_applicationBrightnessController.hasListener) {
+    if (gen == _mutationGen && _applicationBrightnessController.hasListener) {
       _applicationBrightnessController.add(restored);
     }
   }

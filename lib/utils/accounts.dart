@@ -41,6 +41,12 @@ abstract final class Accounts {
         accountMode[t.index] = a;
       }
     }
+    for (final a in accountMode) {
+      if (a is AnonymousAccount) {
+        a.ensureBuvidInitialized();
+        break;
+      }
+    }
     return Future.wait(
       (accountMode.toSet()..removeWhere((i) => i.activated)).map(
         Request.buvidActive,
@@ -50,11 +56,13 @@ abstract final class Accounts {
 
   static Future<void> clear() async {
     await account.clear();
+    final anonymous = AnonymousAccount();
     for (int i = 0; i < AccountType.values.length; i++) {
-      accountMode[i] = AnonymousAccount();
+      accountMode[i] = anonymous;
     }
-    await AnonymousAccount().delete();
-    Request.buvidActive(AnonymousAccount());
+    await anonymous.delete();
+    anonymous.ensureBuvidInitialized();
+    Request.buvidActive(anonymous);
   }
 
   static Future<void> deleteAll(Set<Account> accounts) async {

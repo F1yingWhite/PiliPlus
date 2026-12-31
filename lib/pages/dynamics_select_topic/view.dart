@@ -71,11 +71,13 @@ class _SelectTopicPanelState
   @override
   void onValueChanged(String value) => _controller
     ..enableClear.value = value.isNotEmpty
-    ..onRefresh().whenComplete(
-      () => WidgetsBinding.instance.addPostFrameCallback(
-        (_) => widget.scrollController?.jumpToTop(),
-      ),
-    );
+    ..onRefresh().whenComplete(() {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.scrollController?.jumpToTop();
+      });
+    });
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +112,9 @@ class _SelectTopicPanelState
               ),
               isDense: true,
               filled: true,
-              fillColor: theme.colorScheme.onInverseSurface,
+              fillColor: theme.colorScheme.surface == Colors.black
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : theme.colorScheme.onInverseSurface,
               hintText: '搜索话题',
               hintStyle: const TextStyle(fontSize: 14),
               prefixIcon: const Padding(
@@ -145,12 +149,13 @@ class _SelectTopicPanelState
                           onTap: () => _controller
                             ..enableClear.value = false
                             ..controller.clear()
-                            ..onRefresh().whenComplete(
-                              () =>
-                                  WidgetsBinding.instance.addPostFrameCallback(
-                                    (_) => widget.scrollController?.jumpToTop(),
-                                  ),
-                            ),
+                            ..onRefresh().whenComplete(() {
+                              if (!mounted) return;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                widget.scrollController?.jumpToTop();
+                              });
+                            }),
                         ),
                       )
                     : const SizedBox.shrink(),
@@ -191,11 +196,13 @@ class _SelectTopicPanelState
         response != null && response.isNotEmpty
             ? CustomScrollView(
                 controller: widget.scrollController,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 slivers: [
                   ViewSliverSafeArea.bottom(
                     sliver: SliverList.builder(
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) {
-                        if (index == response.length - 1) {
+                        if (index >= response.length - 3) {
                           _controller.onLoadMore();
                         }
                         return DynTopicItem(

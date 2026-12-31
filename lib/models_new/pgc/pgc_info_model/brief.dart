@@ -6,7 +6,12 @@ class Brief {
   });
 
   factory Brief.fromJson(Map<String, dynamic> json) => Brief(
-    img: (json['img'] as List?)?.map((e) => Img.fromJson(e)).toList(),
+    img: json['img'] is List
+        ? (json['img'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Img.fromJson)
+              .toList()
+        : null,
   );
 }
 
@@ -19,8 +24,11 @@ class Img {
     this.url,
   });
 
-  factory Img.fromJson(Map<String, dynamic> json) => Img(
-    aspectRatio: json['aspect_ratio'] ?? 1,
-    url: json['url'] as String?,
-  );
+  factory Img.fromJson(Map<String, dynamic> json) {
+    final r = json['aspect_ratio'];
+    return Img(
+      aspectRatio: r is num && r.isFinite && r > 0 ? r : 1,
+      url: json['url'] is String ? json['url'] as String : null,
+    );
+  }
 }

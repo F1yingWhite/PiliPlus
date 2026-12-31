@@ -38,15 +38,18 @@ enum AudioNormalization {
     if (volume != null && volume.isNotEmpty) {
       return param.replaceFirstMapped(
         loudnormRegExp,
-        (i) =>
-            'loudnorm=${volume.format(
-              Map.fromEntries(
-                i.group(1)!.split(':').map((item) {
-                  final parts = item.split('=');
-                  return MapEntry(parts[0].toLowerCase(), num.parse(parts[1]));
-                }),
-              ),
-            )}',
+        (i) {
+          final config = <String, num>{};
+          for (final item in i.group(1)!.split(':')) {
+            final parts = item.split('=');
+            if (parts.length != 2) continue;
+            final val = num.tryParse(parts[1].trim());
+            if (val != null) {
+              config[parts[0].trim().toLowerCase()] = val;
+            }
+          }
+          return 'loudnorm=${volume.format(config)}';
+        },
       );
     } else {
       return param.replaceFirst(
@@ -103,7 +106,7 @@ mixin AudioNormalizationMixin {
   /// [volume] 为线性倍数，1.0 即 100%
   Future<void>? setVolumeCapped(Player? player, double volume) {
     assert(volume >= 0);
-    if (player == null) return null;
+    if (player == null || player.disposed) return null;
     final boost = _boostAf(volume);
     if (boost == null) {
       if (_alimiter != null) {
@@ -126,7 +129,7 @@ mixin AudioNormalizationMixin {
   ///
   /// level=0 关闭 alimiter 的自动电平（不做归一化），limit=1 即 0dBFS。
   static String? _boostAf(double volume) {
-    if (volume <= 1.0) return null;
+    if (!volume.isFinite || volume <= 1.0) return null;
     // mpv 的音量是三次方曲线：gain = v^3
     final db = (60 * math.log(volume) / math.ln10 * 2).round() / 2;
     final gain = math.pow(10, db / 20).toDouble();

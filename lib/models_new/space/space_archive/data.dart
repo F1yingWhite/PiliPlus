@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/space/space_archive/episodic_button.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceArchiveData {
   EpisodicButton? episodicButton;
@@ -18,19 +19,23 @@ class SpaceArchiveData {
     this.next,
   });
 
-  factory SpaceArchiveData.fromJson(Map<String, dynamic> json) =>
-      SpaceArchiveData(
-        episodicButton: json['episodic_button'] == null
-            ? null
-            : EpisodicButton.fromJson(
-                json['episodic_button'] as Map<String, dynamic>,
-              ),
-        count: json['count'] as int?,
-        item: (json['item'] as List<dynamic>?)
-            ?.map((e) => SpaceArchiveItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        hasNext: json['has_next'] as bool?,
-        hasPrev: json['has_prev'] as bool?,
-        next: json['next'],
-      );
+  factory SpaceArchiveData.fromJson(Map<String, dynamic> json) {
+    final episodicButton = json['episodic_button'];
+    final item = json['item'];
+    return SpaceArchiveData(
+      episodicButton: episodicButton is Map<String, dynamic>
+          ? EpisodicButton.fromJson(episodicButton)
+          : null,
+      count: safeToInt(json['count']),
+      item: item is List
+          ? item
+                .whereType<Map<String, dynamic>>()
+                .map(SpaceArchiveItem.fromJson)
+                .toList()
+          : null,
+      hasNext: json['has_next'] is bool ? json['has_next'] as bool : null,
+      hasPrev: json['has_prev'] is bool ? json['has_prev'] as bool : null,
+      next: safeToInt(json['next']),
+    );
+  }
 }

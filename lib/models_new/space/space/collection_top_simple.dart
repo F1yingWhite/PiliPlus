@@ -9,9 +9,9 @@ class CollectionTopSimple {
 
   factory CollectionTopSimple.fromJson(Map<String, dynamic> json) {
     return CollectionTopSimple(
-      top: json['top'] == null
-          ? null
-          : Top.fromJson(json['top'] as Map<String, dynamic>),
+      top: json['top'] is Map<String, dynamic>
+          ? Top.fromJson(json['top'] as Map<String, dynamic>)
+          : null,
     );
   }
 }

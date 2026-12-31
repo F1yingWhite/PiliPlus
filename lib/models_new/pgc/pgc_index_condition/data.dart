@@ -8,11 +8,17 @@ class PgcIndexConditionData {
 
   factory PgcIndexConditionData.fromJson(Map<String, dynamic> json) =>
       PgcIndexConditionData(
-        filter: (json['filter'] as List<dynamic>?)
-            ?.map((e) => PgcConditionFilter.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        order: (json['order'] as List<dynamic>?)
-            ?.map((e) => PgcConditionOrder.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        filter: json['filter'] is List
+            ? (json['filter'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(PgcConditionFilter.fromJson)
+                  .toList()
+            : null,
+        order: json['order'] is List
+            ? (json['order'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(PgcConditionOrder.fromJson)
+                  .toList()
+            : null,
       );
 }

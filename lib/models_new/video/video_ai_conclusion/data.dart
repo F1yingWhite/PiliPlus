@@ -9,10 +9,10 @@ class AiConclusionData {
 
   factory AiConclusionData.fromJson(Map<String, dynamic> json) =>
       AiConclusionData(
-        modelResult: json['model_result'] == null
-            ? null
-            : AiConclusionResult.fromJson(
+        modelResult: json['model_result'] is Map<String, dynamic>
+            ? AiConclusionResult.fromJson(
                 json['model_result'] as Map<String, dynamic>,
-              ),
+              )
+            : null,
       );
 }

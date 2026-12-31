@@ -4,10 +4,12 @@
 #include "mpv_session.h"
 #include "player_codec_capability.h"
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -26,10 +28,16 @@ using bilimpv::CloseNative;
 using bilimpv::Control;
 using bilimpv::ControlKind;
 using bilimpv::EnqueueControl;
+using bilimpv::OpenConfig;
 using bilimpv::OpenNative;
 using bilimpv::Session;
 using bilimpv::TakeSnapshot;
 using bilimpv::TrackBackups;
+
+struct FallbackSlot {
+    std::mutex mutex;
+    napi_threadsafe_function tsfn = nullptr;
+};
 
 struct Runtime {
     std::atomic<bool> alive{true};
@@ -38,7 +46,99 @@ struct Runtime {
     // A repeated release must wait for the same destruction barrier, rather
     // than resolve early while the native surface is still in use.
     std::unordered_map<uint32_t, std::shared_ptr<Session>> retiring;
+    std::mutex tsfnMutex;
+    napi_threadsafe_function notifyTsfn = nullptr;
+    std::atomic<uint64_t> notifyGen{0};
+    std::mutex fallbackMutex;
+    std::vector<std::shared_ptr<FallbackSlot>> fallbackSlots;
 };
+
+struct NotifyContext {
+    std::shared_ptr<Runtime> runtime;
+    uint64_t gen = 0;
+};
+
+void FinalizeNotify(napi_env, void *finalizeData, void *)
+{
+    delete static_cast<NotifyContext *>(finalizeData);
+}
+
+void ClearNotifyPending(const std::shared_ptr<Runtime> &runtime, uint32_t id)
+{
+    if (!runtime) return;
+    std::shared_ptr<Session> session;
+    {
+        std::lock_guard<std::mutex> lock(runtime->mutex);
+        const auto it = runtime->sessions.find(id);
+        if (it != runtime->sessions.end()) {
+            session = it->second;
+        }
+    }
+    if (session) {
+        session->notifyPending.store(false, std::memory_order_release);
+    }
+}
+
+void DeliverNotify(napi_env env, napi_value jsCb, void *context, void *data)
+{
+    auto *ctx = static_cast<NotifyContext *>(context);
+    const uint32_t id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data));
+    const std::shared_ptr<Runtime> runtime = ctx ? ctx->runtime : nullptr;
+    if (!runtime || !ctx) {
+        return;
+    }
+    if (ctx->gen != runtime->notifyGen.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (!env || !jsCb || !runtime->alive.load()) {
+        ClearNotifyPending(runtime, id);
+        return;
+    }
+    napi_value undefined = nullptr;
+    napi_value arg = nullptr;
+    if (napi_get_undefined(env, &undefined) != napi_ok ||
+        napi_create_uint32(env, id, &arg) != napi_ok) {
+        ClearNotifyPending(runtime, id);
+        return;
+    }
+    ClearNotifyPending(runtime, id);
+    (void)napi_call_function(env, undefined, jsCb, 1, &arg, nullptr);
+    bool pending = false;
+    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
+        napi_value ignored = nullptr;
+        napi_get_and_clear_last_exception(env, &ignored);
+    }
+}
+
+std::function<void(uint32_t)> MakeNotifyCallback(
+    const std::weak_ptr<Runtime> &rtWeak, const std::weak_ptr<Session> &sessWeak)
+{
+    static_assert(sizeof(uintptr_t) >= sizeof(uint32_t));
+    return [rtWeak, sessWeak](uint32_t sid) {
+        auto rt = rtWeak.lock();
+        if (!rt || !rt->alive.load()) {
+            if (auto s = sessWeak.lock()) {
+                s->notifyPending.store(false, std::memory_order_release);
+            }
+            return;
+        }
+        napi_status status = napi_closing;
+        {
+            std::lock_guard<std::mutex> lock(rt->tsfnMutex);
+            if (rt->notifyTsfn) {
+                status = napi_call_threadsafe_function(
+                    rt->notifyTsfn,
+                    reinterpret_cast<void *>(static_cast<uintptr_t>(sid)),
+                    napi_tsfn_nonblocking);
+            }
+        }
+        if (status != napi_ok) {
+            if (auto s = sessWeak.lock()) {
+                s->notifyPending.store(false, std::memory_order_release);
+            }
+        }
+    };
+}
 
 std::mutex runtimesMutex;
 std::unordered_map<napi_env, std::shared_ptr<Runtime>> runtimes;
@@ -72,6 +172,28 @@ void Cleanup(void *data)
         runtimes.erase(it);
     }
     runtime->alive.store(false);
+    napi_threadsafe_function notifyTsfn = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(runtime->tsfnMutex);
+        notifyTsfn = runtime->notifyTsfn;
+        runtime->notifyTsfn = nullptr;
+        runtime->notifyGen.fetch_add(1, std::memory_order_acq_rel);
+    }
+    if (notifyTsfn) {
+        napi_release_threadsafe_function(notifyTsfn, napi_tsfn_abort);
+    }
+    std::vector<std::shared_ptr<FallbackSlot>> fallbackSlots;
+    {
+        std::lock_guard<std::mutex> lock(runtime->fallbackMutex);
+        fallbackSlots.swap(runtime->fallbackSlots);
+    }
+    for (const auto &slot : fallbackSlots) {
+        std::lock_guard<std::mutex> slotLock(slot->mutex);
+        if (slot->tsfn) {
+            napi_release_threadsafe_function(slot->tsfn, napi_tsfn_abort);
+            slot->tsfn = nullptr;
+        }
+    }
     std::vector<std::shared_ptr<Session>> sessions;
     {
         std::lock_guard<std::mutex> lock(runtime->mutex);
@@ -104,13 +226,16 @@ struct Work {
     bool preload = false;
     bool diagnostics = true;
     bool emulatorCompat = false;
+    bool autoPlay = false;
     std::string caFile;
+    std::string shaderCacheDir;
     std::string video;
     std::string audio;
     std::string proxy;
     std::vector<std::string> headers;
     TrackBackups backups;
     double startSeconds = 0;
+    OpenConfig openConfig;
     std::string error;
 };
 
@@ -120,17 +245,23 @@ void Execute(napi_env, void *data)
     try {
         if (work.kind == WorkKind::Create) {
             if (!work.runtime->alive.load()) throw std::runtime_error("播放器会话已失效");
+            std::weak_ptr<Runtime> rtWeak = work.runtime;
+            auto makeNotify = [rtWeak](const std::weak_ptr<Session> &sessWeak) {
+                return MakeNotifyCallback(rtWeak, sessWeak);
+            };
             work.session = BuildSession(work.surface, work.caFile, work.softwareDecode, work.preload,
-                                        work.diagnostics, work.emulatorCompat);
+                                        work.diagnostics, work.emulatorCompat, work.shaderCacheDir,
+                                        work.id, std::move(makeNotify));
             {
                 std::lock_guard<std::mutex> lock(work.runtime->mutex);
                 if (work.runtime->alive.load()) work.runtime->sessions.emplace(work.id, work.session);
             }
             if (!work.runtime->alive.load()) CloseNative(work.session);
         } else if (work.kind == WorkKind::Open) {
-            OpenNative(work.session, work.video, work.audio, work.headers, work.proxy, work.backups, work.startSeconds);
+            OpenNative(work.session, work.video, work.audio, work.headers, work.proxy, work.backups,
+                       work.startSeconds, work.openConfig);
         } else if (work.kind == WorkKind::Adopt) {
-            AdoptNative(work.session, work.surface);
+            AdoptNative(work.session, work.surface, work.autoPlay);
         } else {
             CloseNative(work.session);
         }
@@ -222,15 +353,52 @@ napi_value FallbackRelease(std::unique_ptr<Work> work, napi_value promise, napi_
         return promise;
     }
     Work *owned = work.release();
+    auto slot = std::make_shared<FallbackSlot>();
+    slot->tsfn = completion;
+    {
+        std::lock_guard<std::mutex> lock(owned->runtime->fallbackMutex);
+        if (!owned->runtime->alive.load()) {
+            RejectWork(env, *owned, "播放器会话已失效");
+            napi_release_threadsafe_function(completion, napi_tsfn_abort);
+            return promise;
+        }
+        owned->runtime->fallbackSlots.push_back(slot);
+    }
     try {
-        std::thread([session = owned->session, completion]() {
+        std::thread([runtime = owned->runtime, session = owned->session, slot]() {
             CloseNative(session);
-            napi_call_threadsafe_function(completion, nullptr, napi_tsfn_nonblocking);
-            napi_release_threadsafe_function(completion, napi_tsfn_release);
+            {
+                std::lock_guard<std::mutex> slotLock(slot->mutex);
+                if (slot->tsfn) {
+                    napi_call_threadsafe_function(slot->tsfn, nullptr, napi_tsfn_nonblocking);
+                    napi_release_threadsafe_function(slot->tsfn, napi_tsfn_release);
+                    slot->tsfn = nullptr;
+                }
+            }
+            {
+                std::lock_guard<std::mutex> listLock(runtime->fallbackMutex);
+                runtime->fallbackSlots.erase(
+                    std::remove(runtime->fallbackSlots.begin(), runtime->fallbackSlots.end(), slot),
+                    runtime->fallbackSlots.end());
+            }
         }).detach();
     } catch (...) {
+        {
+            std::lock_guard<std::mutex> listLock(owned->runtime->fallbackMutex);
+            owned->runtime->fallbackSlots.erase(
+                std::remove(owned->runtime->fallbackSlots.begin(), owned->runtime->fallbackSlots.end(), slot),
+                owned->runtime->fallbackSlots.end());
+        }
+        napi_threadsafe_function toAbort = nullptr;
+        {
+            std::lock_guard<std::mutex> slotLock(slot->mutex);
+            toAbort = slot->tsfn;
+            slot->tsfn = nullptr;
+        }
         RejectWork(env, *owned, "播放器释放任务未能启动，请重试");
-        napi_release_threadsafe_function(completion, napi_tsfn_abort);
+        if (toAbort) {
+            napi_release_threadsafe_function(toAbort, napi_tsfn_abort);
+        }
     }
     return promise;
 }
@@ -287,11 +455,12 @@ napi_value Invalid(napi_env env)
 
 napi_value Create(napi_env env, napi_callback_info info)
 {
-    size_t argc = 4;
-    napi_value args[4];
+    size_t argc = 5;
+    napi_value args[5];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     std::string surface;
     std::string caFile;
+    std::string shaderCacheDir;
     uint64_t wid = 0;
     if (argc < 1 || !ReadString(env, args[0], surface, 32) || surface.empty()) return Invalid(env);
     const auto parsed = std::from_chars(surface.data(), surface.data() + surface.size(), wid);
@@ -301,13 +470,21 @@ napi_value Create(napi_env env, napi_callback_info info)
     if (argc > 2) {
         napi_valuetype type;
         if (napi_typeof(env, args[2], &type) != napi_ok) return Invalid(env);
-        if (type != napi_undefined && napi_get_value_bool(env, args[2], &diagnostics) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null && napi_get_value_bool(env, args[2], &diagnostics) != napi_ok) return Invalid(env);
     }
     bool emulatorCompat = false;
     if (argc > 3) {
         napi_valuetype type;
         if (napi_typeof(env, args[3], &type) != napi_ok) return Invalid(env);
-        if (type != napi_undefined && napi_get_value_bool(env, args[3], &emulatorCompat) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null && napi_get_value_bool(env, args[3], &emulatorCompat) != napi_ok) return Invalid(env);
+    }
+    if (argc > 4) {
+        napi_valuetype type;
+        if (napi_typeof(env, args[4], &type) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null) {
+            if (!ReadString(env, args[4], shaderCacheDir, 4096)) return Invalid(env);
+            if (!shaderCacheDir.empty() && shaderCacheDir[0] != '/') shaderCacheDir.clear();
+        }
     }
     auto work = std::make_unique<Work>();
     work->kind = WorkKind::Create;
@@ -316,6 +493,7 @@ napi_value Create(napi_env env, napi_callback_info info)
     if (!work->runtime) return Invalid(env);
     work->surface = wid;
     work->caFile = caFile;
+    work->shaderCacheDir = std::move(shaderCacheDir);
     work->diagnostics = diagnostics;
     work->emulatorCompat = emulatorCompat;
     work->id = nextId.fetch_add(1);
@@ -352,41 +530,132 @@ napi_value CreateExtractor(napi_env env, napi_callback_info info)
 
 napi_value CreatePreloader(napi_env env, napi_callback_info info)
 {
-    size_t argc = 1;
-    napi_value args[1];
+    size_t argc = 3;
+    napi_value args[3];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     auto work = std::make_unique<Work>();
     if (argc < 1 || !ReadString(env, args[0], work->caFile) || work->caFile.empty() || work->caFile[0] != '/') return Invalid(env);
+    bool emulatorCompat = false;
+    if (argc > 1) {
+        napi_valuetype type;
+        if (napi_typeof(env, args[1], &type) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null && napi_get_value_bool(env, args[1], &emulatorCompat) != napi_ok) return Invalid(env);
+    }
+    std::string shaderCacheDir;
+    if (argc > 2) {
+        napi_valuetype type;
+        if (napi_typeof(env, args[2], &type) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null) {
+            if (!ReadString(env, args[2], shaderCacheDir, 4096)) return Invalid(env);
+            if (!shaderCacheDir.empty() && shaderCacheDir[0] != '/') shaderCacheDir.clear();
+        }
+    }
     work->kind = WorkKind::Create;
     work->env = env;
     work->runtime = GetRuntime(env);
     if (!work->runtime) return Invalid(env);
     work->preload = true;
     work->diagnostics = false;
+    work->emulatorCompat = emulatorCompat;
+    work->shaderCacheDir = std::move(shaderCacheDir);
     work->id = nextId.fetch_add(1);
     if (work->id == 0) return Invalid(env);
     return StartWork(std::move(work));
 }
 
+bool ReadOptionalBool(napi_env env, size_t argc, napi_value *args, size_t idx, bool &out)
+{
+    if (argc <= idx) return true;
+    napi_valuetype type;
+    if (napi_typeof(env, args[idx], &type) != napi_ok) return false;
+    if (type == napi_undefined || type == napi_null) return true;
+    return napi_get_value_bool(env, args[idx], &out) == napi_ok;
+}
+
 napi_value Adopt(napi_env env, napi_callback_info info)
 {
-    size_t argc = 2;
-    napi_value args[2];
+    size_t argc = 3;
+    napi_value args[3];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     uint32_t id;
     std::string surface;
     uint64_t wid = 0;
+    bool autoPlay = false;
     if (argc < 2 || !ReadId(env, args[0], id) || !ReadString(env, args[1], surface, 32) || surface.empty()) return Invalid(env);
     const auto parsed = std::from_chars(surface.data(), surface.data() + surface.size(), wid);
     if (parsed.ec != std::errc{} || parsed.ptr != surface.data() + surface.size() || wid == 0 || wid == UINT64_MAX) return Invalid(env);
+    if (!ReadOptionalBool(env, argc, args, 2, autoPlay)) return Invalid(env);
     auto work = std::make_unique<Work>();
     work->session = GetSession(env, id);
     if (!work->session || work->session->closing.load()) return Invalid(env);
+    {
+        std::lock_guard<std::mutex> preloadLock(work->session->preloadMutex);
+        if (!work->session->preloading) return Invalid(env);
+        // Set autoPlay/userPaused synchronously on the JS thread before queueing
+        // async work so a subsequent JS pause()/play() strictly wins over AdoptNative.
+        work->session->autoPlay.store(autoPlay);
+        work->session->userPaused.store(!autoPlay);
+    }
     work->kind = WorkKind::Adopt;
     work->env = env;
     work->runtime = GetRuntime(env);
     work->surface = wid;
+    work->autoPlay = autoPlay;
     return StartWork(std::move(work));
+}
+
+napi_value SetNotifyCallback(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1;
+    napi_value arg = nullptr;
+    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+    auto runtime = GetRuntime(env);
+    if (!runtime || !runtime->alive.load()) return Invalid(env);
+
+    napi_threadsafe_function next = nullptr;
+    const uint64_t nextGen = runtime->notifyGen.load(std::memory_order_relaxed) + 1;
+    if (argc >= 1) {
+        napi_valuetype type = napi_undefined;
+        if (napi_typeof(env, arg, &type) != napi_ok) return Invalid(env);
+        if (type == napi_function) {
+            napi_value name = nullptr;
+            if (napi_create_string_utf8(env, "BiliMpvNotify", NAPI_AUTO_LENGTH, &name) != napi_ok) {
+                return Invalid(env);
+            }
+            auto ctxHolder = std::make_unique<NotifyContext>(NotifyContext{runtime, nextGen});
+            const napi_status status = napi_create_threadsafe_function(
+                env, arg, nullptr, name, 64, 1,
+                ctxHolder.get(), FinalizeNotify, ctxHolder.get(), DeliverNotify, &next);
+            if (status != napi_ok || !next) {
+                napi_throw_error(env, nullptr, "播放器通知回调初始化失败");
+                return nullptr;
+            }
+            ctxHolder.release();
+        } else if (type != napi_undefined && type != napi_null) {
+            return Invalid(env);
+        }
+    }
+
+    napi_threadsafe_function old = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(runtime->tsfnMutex);
+        old = runtime->notifyTsfn;
+        runtime->notifyTsfn = next;
+        runtime->notifyGen.store(nextGen, std::memory_order_release);
+    }
+    {
+        std::lock_guard<std::mutex> lock(runtime->mutex);
+        for (const auto &item : runtime->sessions) {
+            item.second->notifyPending.store(false, std::memory_order_release);
+        }
+    }
+    if (old) {
+        napi_release_threadsafe_function(old, napi_tsfn_abort);
+    }
+
+    napi_value undefined = nullptr;
+    napi_get_undefined(env, &undefined);
+    return undefined;
 }
 
 bool ReadStrings(napi_env env, napi_value value, std::vector<std::string> &strings,
@@ -406,16 +675,31 @@ bool ReadStrings(napi_env env, napi_value value, std::vector<std::string> &strin
     return true;
 }
 
+bool ReadOptionalString(napi_env env, size_t argc, napi_value *args, size_t idx, std::string &out, size_t limit = 4096)
+{
+    if (argc <= idx) return true;
+    napi_valuetype type;
+    if (napi_typeof(env, args[idx], &type) != napi_ok) return false;
+    if (type == napi_undefined || type == napi_null) return true;
+    return ReadString(env, args[idx], out, limit);
+}
+
 bool ReadBackups(napi_env env, size_t argc, napi_value *args, size_t start, TrackBackups &backups)
 {
-    return (argc <= start || ReadStrings(env, args[start], backups.video, 8, 32768)) &&
-           (argc <= start + 1 || ReadStrings(env, args[start + 1], backups.audio, 8, 32768));
+    auto readOptional = [&](size_t idx, std::vector<std::string> &out) {
+        if (argc <= idx) return true;
+        napi_valuetype type;
+        if (napi_typeof(env, args[idx], &type) != napi_ok) return false;
+        if (type == napi_undefined || type == napi_null) return true;
+        return ReadStrings(env, args[idx], out, 8, 32768);
+    };
+    return readOptional(start, backups.video) && readOptional(start + 1, backups.audio);
 }
 
 napi_value Open(napi_env env, napi_callback_info info)
 {
-    size_t argc = 8;
-    napi_value args[8];
+    size_t argc = 12;
+    napi_value args[12];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     uint32_t id;
     auto work = std::make_unique<Work>();
@@ -424,7 +708,7 @@ napi_value Open(napi_env env, napi_callback_info info)
     if (argc > 4) {
         napi_valuetype type;
         if (napi_typeof(env, args[4], &type) != napi_ok) return Invalid(env);
-        if (type != napi_undefined && (!ReadString(env, args[4], work->proxy, 4096) ||
+        if (type != napi_undefined && type != napi_null && (!ReadString(env, args[4], work->proxy, 4096) ||
             (!work->proxy.empty() && (work->proxy.rfind("http://", 0) != 0 || work->proxy.size() <= 7)))) return Invalid(env);
         for (const unsigned char byte : work->proxy) {
             if (byte <= 0x20 || byte == 0x7f) return Invalid(env);
@@ -435,12 +719,25 @@ napi_value Open(napi_env env, napi_callback_info info)
     if (argc > 7) {
         napi_valuetype type;
         if (napi_typeof(env, args[7], &type) != napi_ok) return Invalid(env);
-        if (type != napi_undefined && (!ReadNumber(env, args[7], work->startSeconds) || work->startSeconds < 0)) {
+        if (type != napi_undefined && type != napi_null && (!ReadNumber(env, args[7], work->startSeconds) || work->startSeconds < 0)) {
             return Invalid(env);
         }
     }
+    if (!ReadOptionalBool(env, argc, args, 8, work->openConfig.autoPlay) ||
+        !ReadOptionalString(env, argc, args, 9, work->openConfig.cacheProfile, 32) ||
+        !ReadOptionalBool(env, argc, args, 10, work->openConfig.exactStart) ||
+        !ReadOptionalString(env, argc, args, 11, work->openConfig.shaderCacheDir, 4096)) {
+        return Invalid(env);
+    }
+    if (!work->openConfig.shaderCacheDir.empty() && work->openConfig.shaderCacheDir[0] != '/') {
+        work->openConfig.shaderCacheDir.clear();
+    }
     work->session = GetSession(env, id);
     if (!work->session || work->session->closing.load()) return Invalid(env);
+    // Set autoPlay/userPaused synchronously on the JS thread before queueing
+    // async work so a subsequent JS pause()/play() strictly wins over OpenNative.
+    work->session->autoPlay.store(work->openConfig.autoPlay);
+    work->session->userPaused.store(!work->openConfig.autoPlay);
     work->kind = WorkKind::Open;
     work->env = env;
     work->runtime = GetRuntime(env);
@@ -449,8 +746,8 @@ napi_value Open(napi_env env, napi_callback_info info)
 
 napi_value Reload(napi_env env, napi_callback_info info)
 {
-    size_t argc = 8;
-    napi_value args[8];
+    size_t argc = 13;
+    napi_value args[13];
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     uint32_t id;
     Control control;
@@ -461,6 +758,29 @@ napi_value Reload(napi_env env, napi_callback_info info)
         napi_get_value_double(env, args[4], &control.value) != napi_ok || !std::isfinite(control.value) || control.value < 0 ||
         napi_get_value_double(env, args[5], &control.request) != napi_ok || !std::isfinite(control.request) ||
         control.request < 1 || control.request > UINT32_MAX || std::floor(control.request) != control.request) return Invalid(env);
+    if (argc > 8) {
+        napi_valuetype type;
+        if (napi_typeof(env, args[8], &type) != napi_ok) return Invalid(env);
+        if (type != napi_undefined && type != napi_null) {
+            if (!ReadString(env, args[8], control.proxy, 4096) ||
+                (!control.proxy.empty() && (control.proxy.rfind("http://", 0) != 0 || control.proxy.size() <= 7))) {
+                return Invalid(env);
+            }
+            for (const unsigned char byte : control.proxy) {
+                if (byte <= 0x20 || byte == 0x7f) return Invalid(env);
+            }
+            control.hasProxy = true;
+        }
+    }
+    if (!ReadOptionalBool(env, argc, args, 9, control.autoPlay) ||
+        !ReadOptionalString(env, argc, args, 10, control.cacheProfile, 32) ||
+        !ReadOptionalBool(env, argc, args, 11, control.exactStart) ||
+        !ReadOptionalString(env, argc, args, 12, control.shaderCacheDir, 4096)) {
+        return Invalid(env);
+    }
+    if (!control.shaderCacheDir.empty() && control.shaderCacheDir[0] != '/') {
+        control.shaderCacheDir.clear();
+    }
     const auto session = GetSession(env, id);
     if (!session || !session->opened.load() || !EnqueueControl(session, control)) return Invalid(env);
     napi_value result;
@@ -503,23 +823,13 @@ napi_value Poll(napi_env env, napi_callback_info info)
     const auto &events = snapshot.events;
     napi_value result;
     napi_create_object(env, &result);
+    // Always marshal the compact set of core fields read by BiliPlayerPlugin.ets.
     PutNumber(env, result, "sourceVersion", static_cast<double>(state.sourceVersion));
     PutNumber(env, result, "position", state.position);
     PutNumber(env, result, "audioPts", state.audioPts);
-    PutString(env, result, "audioStatus", state.audioStatus);
-    PutBoolean(env, result, "audioSelected", state.audioSelected);
-    PutBoolean(env, result, "audioExternal", state.audioExternal);
-    PutNumber(env, result, "audioDuration", state.audioDuration);
-    PutNumber(env, result, "audioStartTime", state.audioStartTime);
-    PutNumber(env, result, "audioEndPts", state.audioEndPts);
-    PutNumber(env, result, "audioWrittenPts", state.audioWrittenPts);
-    PutString(env, result, "videoStatus", state.videoStatus);
     PutBoolean(env, result, "videoSelected", state.videoSelected);
-    PutNumber(env, result, "videoDuration", state.videoDuration);
-    PutNumber(env, result, "videoStartTime", state.videoStartTime);
-    PutNumber(env, result, "videoEndPts", state.videoEndPts);
-    PutNumber(env, result, "videoDisplayedPts", state.videoDisplayedPts);
     PutBoolean(env, result, "hasAudio", state.hasAudio);
+    PutBoolean(env, result, "audioOnly", state.audioOnly);
     PutNumber(env, result, "duration", state.duration);
     PutNumber(env, result, "width", static_cast<double>(state.width));
     PutNumber(env, result, "height", static_cast<double>(state.height));
@@ -530,27 +840,41 @@ napi_value Poll(napi_env env, napi_callback_info info)
     PutBoolean(env, result, "loaded", state.loaded);
     PutBoolean(env, result, "preloaded", state.preloaded);
     PutNumber(env, result, "speed", state.speed);
-    PutNumber(env, result, "volume", state.volume);
-    PutBoolean(env, result, "audioOnly", state.audioOnly);
     PutString(env, result, "hwdec", state.hwdec);
     PutNumber(env, result, "cacheDuration", state.cacheDuration);
-    PutNumber(env, result, "cacheSpeed", static_cast<double>(state.cacheSpeed));
-    PutString(env, result, "sourcePrimaries", state.sourcePrimaries);
-    PutString(env, result, "sourceTransfer", state.sourceTransfer);
-    PutString(env, result, "sourceFormat", state.sourceFormat);
-    PutString(env, result, "targetPrimaries", state.targetPrimaries);
-    PutString(env, result, "targetTransfer", state.targetTransfer);
-    PutString(env, result, "vo", state.vo);
-    PutNumber(env, result, "avSync", state.avSync);
-    PutNumber(env, result, "droppedFrames", static_cast<double>(state.droppedFrames));
-    PutNumber(env, result, "decoderDroppedFrames", static_cast<double>(state.decoderDroppedFrames));
-    PutNumber(env, result, "displayFps", state.displayFps);
-    PutNumber(env, result, "estimatedDisplayFps", state.estimatedDisplayFps);
     PutNumber(env, result, "videoFps", state.videoFps);
-    PutNumber(env, result, "estimatedVideoFps", state.estimatedVideoFps);
-    PutBoolean(env, result, "displaySyncActive", state.displaySyncActive);
-    PutNumber(env, result, "voDelayedFrames", static_cast<double>(state.voDelayedFrames));
-    PutNumber(env, result, "mistimedFrames", static_cast<double>(state.mistimedFrames));
+    // Skip marshaling the 29 diagnostic-only N-API fields unless diagnostics are enabled.
+    if (session->diagnostics) {
+        PutString(env, result, "audioStatus", state.audioStatus);
+        PutBoolean(env, result, "audioSelected", state.audioSelected);
+        PutBoolean(env, result, "audioExternal", state.audioExternal);
+        PutNumber(env, result, "audioDuration", state.audioDuration);
+        PutNumber(env, result, "audioStartTime", state.audioStartTime);
+        PutNumber(env, result, "audioEndPts", state.audioEndPts);
+        PutNumber(env, result, "audioWrittenPts", state.audioWrittenPts);
+        PutString(env, result, "videoStatus", state.videoStatus);
+        PutNumber(env, result, "videoDuration", state.videoDuration);
+        PutNumber(env, result, "videoStartTime", state.videoStartTime);
+        PutNumber(env, result, "videoEndPts", state.videoEndPts);
+        PutNumber(env, result, "videoDisplayedPts", state.videoDisplayedPts);
+        PutNumber(env, result, "volume", state.volume);
+        PutNumber(env, result, "cacheSpeed", static_cast<double>(state.cacheSpeed));
+        PutString(env, result, "sourcePrimaries", state.sourcePrimaries);
+        PutString(env, result, "sourceTransfer", state.sourceTransfer);
+        PutString(env, result, "sourceFormat", state.sourceFormat);
+        PutString(env, result, "targetPrimaries", state.targetPrimaries);
+        PutString(env, result, "targetTransfer", state.targetTransfer);
+        PutString(env, result, "vo", state.vo);
+        PutNumber(env, result, "avSync", state.avSync);
+        PutNumber(env, result, "droppedFrames", static_cast<double>(state.droppedFrames));
+        PutNumber(env, result, "decoderDroppedFrames", static_cast<double>(state.decoderDroppedFrames));
+        PutNumber(env, result, "displayFps", state.displayFps);
+        PutNumber(env, result, "estimatedDisplayFps", state.estimatedDisplayFps);
+        PutNumber(env, result, "estimatedVideoFps", state.estimatedVideoFps);
+        PutBoolean(env, result, "displaySyncActive", state.displaySyncActive);
+        PutNumber(env, result, "voDelayedFrames", static_cast<double>(state.voDelayedFrames));
+        PutNumber(env, result, "mistimedFrames", static_cast<double>(state.mistimedFrames));
+    }
     napi_value list;
     napi_create_array_with_length(env, events.size(), &list);
     uint32_t index = 0;
@@ -559,9 +883,8 @@ napi_value Poll(napi_env env, napi_callback_info info)
         napi_create_object(env, &item);
         PutString(env, item, "kind", event.kind);
         PutNumber(env, item, "request", event.request);
-        // Prefer audio clock when valid, else fall back to observed time-pos.
-        const double eventPos = state.audioPts >= 0 ? state.audioPts : state.position;
-        PutNumber(env, item, "position", eventPos);
+        // Preserve each event's captured playback position (e.g., exact landing position on seek completion).
+        PutNumber(env, item, "position", event.position);
         PutNumber(env, item, "errorCode", event.errorCode);
         napi_set_element(env, list, index++, item);
     }
@@ -581,6 +904,7 @@ napi_value QueueControl(napi_env env, napi_callback_info info, ControlKind kind,
     Control control;
     control.kind = kind;
     if (kind == ControlKind::Pause) control.value = paused ? 1 : 0;
+    else if (kind == ControlKind::Stop) control.value = 0;
     else if (kind == ControlKind::AudioOnly) {
         bool enabled;
         if (argc < 2 || napi_get_value_bool(env, args[1], &enabled) != napi_ok) return Invalid(env);
@@ -592,7 +916,11 @@ napi_value QueueControl(napi_env env, napi_callback_info info, ControlKind kind,
         if (argc < 3 || !ReadString(env, args[1], propName) || !ReadString(env, args[2], propValue)) {
             return Invalid(env);
         }
-        if (propName != "af" && propName != "lavfi-complex") {
+        if (propName != "af" && propName != "lavfi-complex" && propName != "hwdec") {
+            return Invalid(env);
+        }
+        if (propName == "hwdec" &&
+            propValue != "no" && propValue != "auto-safe" && propValue != "auto" && propValue != "ohcodec") {
             return Invalid(env);
         }
         control.propName = std::move(propName);
@@ -623,6 +951,7 @@ napi_value QueueControl(napi_env env, napi_callback_info info, ControlKind kind,
 
 napi_value Play(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Pause, false); }
 napi_value Pause(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Pause, true); }
+napi_value Stop(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Stop); }
 napi_value Seek(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Seek); }
 napi_value Rate(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Rate); }
 napi_value Volume(napi_env env, napi_callback_info info) { return QueueControl(env, info, ControlKind::Volume); }
@@ -686,6 +1015,7 @@ napi_value Init(napi_env env, napi_value exports)
     }
     const napi_property_descriptor methods[] = {
         {"codecCapabilities", nullptr, bilimpv::CodecCapabilities, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"codecCapabilitiesAsync", nullptr, bilimpv::CodecCapabilitiesAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, Create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"createExtractor", nullptr, CreateExtractor, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"createPreloader", nullptr, CreatePreloader, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -695,12 +1025,14 @@ napi_value Init(napi_env env, napi_value exports)
         {"poll", nullptr, Poll, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"play", nullptr, Play, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pause", nullptr, Pause, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"seek", nullptr, Seek, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"rate", nullptr, Rate, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"volume", nullptr, Volume, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"audioOnly", nullptr, AudioOnly, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoRotation", nullptr, VideoRotation, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setProperty", nullptr, SetProperty, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setNotifyCallback", nullptr, SetNotifyCallback, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"release", nullptr, Release, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
@@ -712,7 +1044,7 @@ napi_module module = {1, 0, nullptr, Init, "bilimpv", nullptr, {nullptr, nullptr
 
 } // namespace
 
-extern "C" __attribute__((constructor)) void RegisterBiliMpv()
+extern "C" __attribute__((constructor, used)) void RegisterBiliMpv()
 {
     napi_module_register(&module);
 }

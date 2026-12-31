@@ -58,11 +58,13 @@ class CreateVoteController extends GetxController {
 
   Future<void> queryData() async {
     final res = await DynamicsHttp.voteInfo(voteId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       key = Utils.generateRandomString(6);
       title.value = response.title!;
       desc.value = response.desc ?? '';
-      type.value = response.options.first.imgUrl?.isNotEmpty == true ? 1 : 0;
+      type.value =
+          response.options.firstOrNull?.imgUrl?.isNotEmpty == true ? 1 : 0;
       options.value = response.options;
       choiceCnt.value = response.choiceCnt!;
       endtime.value = DateTime.fromMillisecondsSinceEpoch(
@@ -70,11 +72,14 @@ class CreateVoteController extends GetxController {
       );
       canCreate.value = true;
     } else {
-      showConfirmDialog(
-        context: Get.context!,
-        title: Text(res.toString()),
-        onConfirm: Get.back,
-      );
+      final ctx = Get.context;
+      if (!isClosed && ctx != null && ctx.mounted) {
+        showConfirmDialog(
+          context: ctx,
+          title: Text(res.toString()),
+          onConfirm: Get.back,
+        );
+      }
     }
   }
 
@@ -101,6 +106,7 @@ class CreateVoteController extends GetxController {
     final res = await (voteId == null
         ? DynamicsHttp.createVote(voteInfo)
         : DynamicsHttp.updateVote(voteInfo));
+    if (isClosed) return;
     if (res case Success(:final response)) {
       voteInfo.voteId = response;
       Get.back(result: voteInfo);
@@ -115,11 +121,14 @@ class CreateVoteController extends GetxController {
       category: 'daily',
       biz: 'vote',
     );
+    if (isClosed) return;
     if (res case Success(:final response)) {
-      options
-        ..[index].imgUrl = response.imageUrl
-        ..refresh();
-      updateCanCreate();
+      if (index >= 0 && index < options.length) {
+        options
+          ..[index].imgUrl = response.imageUrl
+          ..refresh();
+        updateCanCreate();
+      }
     } else {
       res.toast();
     }

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/video/video_detail/section.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class UgcSeason {
   int? id;
@@ -16,12 +17,15 @@ class UgcSeason {
   });
 
   factory UgcSeason.fromJson(Map<String, dynamic> json) => UgcSeason(
-    id: json['id'] as int?,
-    title: json['title'] as String?,
-    cover: json['cover'] as String?,
-    mid: json['mid'] as int?,
-    sections: (json['sections'] as List<dynamic>?)
-        ?.map((e) => SectionItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    id: safeToInt(json['id']),
+    title: json['title'] is String ? json['title'] as String : null,
+    cover: json['cover'] is String ? json['cover'] as String : null,
+    mid: safeToInt(json['mid']),
+    sections: json['sections'] is List
+        ? (json['sections'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SectionItem.fromJson)
+              .toList()
+        : null,
   );
 }

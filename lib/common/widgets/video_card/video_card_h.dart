@@ -92,7 +92,10 @@ class VideoCardH extends StatelessWidget {
                                 theme.colorScheme.secondaryContainer,
                             progress: progress == -1
                                 ? 1
-                                : progress / videoItem.duration,
+                                : videoItem.duration > 0
+                                ? (progress / videoItem.duration)
+                                      .clamp(0.0, 1.0)
+                                : 0.0,
                           ),
                         ),
                       ] else if (videoItem.duration > 0)
@@ -114,9 +117,9 @@ class VideoCardH extends StatelessWidget {
           ),
           Positioned(
             bottom: 0,
-            right: 12,
-            width: 29,
-            height: 29,
+            right: 6,
+            width: 40,
+            height: 40,
             child: VideoPopupMenu(
               iconSize: 17,
               videoItem: videoItem,
@@ -129,8 +132,11 @@ class VideoCardH extends StatelessWidget {
   }
 
   Widget content(ThemeData theme) {
-    String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate!);
+    String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate);
     if (pubdate != '') pubdate += '  ';
+    final statColor = videoItem.isLive != true
+        ? theme.colorScheme.outline.withValues(alpha: 0.8)
+        : null;
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
@@ -141,18 +147,19 @@ class VideoCardH extends StatelessWidget {
                 overflow: .ellipsis,
                 maxLines: 2,
                 TextSpan(
+                  style: TextStyle(
+                    fontSize: theme.textTheme.bodyMedium!.fontSize,
+                    height: 1.42,
+                    letterSpacing: 0.3,
+                    color: theme.colorScheme.onSurface,
+                  ),
                   children: videoItem.titleList!
                       .map(
                         (e) => TextSpan(
                           text: e.text,
-                          style: TextStyle(
-                            fontSize: theme.textTheme.bodyMedium!.fontSize,
-                            height: 1.42,
-                            letterSpacing: 0.3,
-                            color: e.isEm
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.onSurface,
-                          ),
+                          style: e.isEm
+                              ? TextStyle(color: theme.colorScheme.primary)
+                              : null,
                         ),
                       )
                       .toList(),
@@ -173,30 +180,49 @@ class VideoCardH extends StatelessWidget {
                 overflow: .ellipsis,
               ),
             ),
-          Text(
-            "$pubdate${videoItem.owner.name}",
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1,
-              color: theme.colorScheme.outline,
-              overflow: .ellipsis,
+          Padding(
+            padding: const EdgeInsets.only(right: 26),
+            child: Text(
+              "$pubdate${videoItem.owner.name}",
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1,
+                color: theme.colorScheme.outline,
+                overflow: .ellipsis,
+              ),
             ),
           ),
           if (videoItem.isLive != true) ...[
             const SizedBox(height: 3),
-            Row(
-              spacing: 8,
-              children: [
-                StatWidget(
-                  type: .play,
-                  value: videoItem.stat.view,
-                ),
-                StatWidget(
-                  type: .danmaku,
-                  value: videoItem.stat.danmu,
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(right: 26),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        spacing: 8,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          StatWidget(
+                            type: .play,
+                            value: videoItem.stat.view,
+                            color: statColor,
+                          ),
+                          StatWidget(
+                            type: .danmaku,
+                            value: videoItem.stat.danmu,
+                            color: statColor,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],

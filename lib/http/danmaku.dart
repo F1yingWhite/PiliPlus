@@ -53,10 +53,14 @@ abstract final class DanmakuHttp {
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
 
-    if (res.data['code'] == 0) {
-      return Success(DanmakuPost.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(DanmakuPost.fromJson(resData));
     } else {
-      return Error(res.data['message'], code: res.data['code']);
+      final rawCode = res.data is Map ? res.data['code'] : null;
+      return Error(
+        res.data is Map ? res.data['message']?.toString() : null,
+        code: rawCode is int ? rawCode : null,
+      );
     }
   }
 
@@ -82,10 +86,14 @@ abstract final class DanmakuHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message'], code: res.data['code']);
+      final rawCode = res.data is Map ? res.data['code'] : null;
+      return Error(
+        res.data is Map ? res.data['message']?.toString() : null,
+        code: rawCode is int ? rawCode : null,
+      );
     }
   }
 
@@ -116,10 +124,10 @@ abstract final class DanmakuHttp {
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
 
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
 
     /// res.data['data']['block']
@@ -149,10 +157,10 @@ abstract final class DanmakuHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['message']);
+    if (res.data is Map && res.data['code'] == 0) {
+      return Success(res.data['message']?.toString());
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -173,14 +181,14 @@ abstract final class DanmakuHttp {
       'csrf': Accounts.main.csrf,
     };
     final res = await Request().post(
-      Api.danmakuRecall,
+      Api.danmakuEditState,
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['message']);
+    if (res.data is Map && res.data['code'] == 0) {
+      return Success(res.data['message']?.toString());
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

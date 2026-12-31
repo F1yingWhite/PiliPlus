@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -11,6 +12,8 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+
+final Set<Object> _reservingIds = <Object>{};
 
 Widget? addWidget(
   BuildContext context, {
@@ -93,7 +96,7 @@ Widget? addWidget(
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 1),
-                        Text.rich(
+                        ManagedRichText(
                           TextSpan(
                             style: TextStyle(
                               color: theme.colorScheme.outline,
@@ -178,23 +181,29 @@ Widget? addWidget(
                               : btn.disable == 1
                               ? null
                               : () async {
-                                  final res = await DynamicsHttp.dynReserve(
-                                    reserveId: reserve.rid,
-                                    curBtnStatus: btn.status,
-                                    dynamicIdStr: idStr,
-                                    reserveTotal: reserve.reserveTotal,
-                                  );
-                                  if (res case Success(:final response)) {
-                                    reserve
-                                      ..desc2?.text = response.descUpdate
-                                      ..reserveTotal = response.reserveUpdate
-                                      ..button!.status =
-                                          response.finalBtnStatus;
-                                    if (context.mounted) {
-                                      (context as Element?)?.markNeedsBuild();
+                                  final key = reserve.rid ?? idStr;
+                                  if (!_reservingIds.add(key)) return;
+                                  try {
+                                    final res = await DynamicsHttp.dynReserve(
+                                      reserveId: reserve.rid,
+                                      curBtnStatus: btn.status,
+                                      dynamicIdStr: idStr,
+                                      reserveTotal: reserve.reserveTotal,
+                                    );
+                                    if (res case Success(:final response)) {
+                                      reserve
+                                        ..desc2?.text = response.descUpdate
+                                        ..reserveTotal = response.reserveUpdate
+                                        ..button!.status =
+                                            response.finalBtnStatus;
+                                      if (context.mounted) {
+                                        (context as Element?)?.markNeedsBuild();
+                                      }
+                                    } else {
+                                      res.toast();
                                     }
-                                  } else {
-                                    res.toast();
+                                  } finally {
+                                    _reservingIds.remove(key);
                                   }
                                 },
                           child: Text(
@@ -243,7 +252,7 @@ Widget? addWidget(
                           ),
                         ),
                       if (content.desc?.text?.isNotEmpty == true)
-                        Text.rich(
+                        ManagedRichText(
                           TextSpan(
                             children: [
                               WidgetSpan(
@@ -318,7 +327,9 @@ Widget? addWidget(
             children: content.items!.map((e) {
               return InkWell(
                 borderRadius: borderRadius,
-                onTap: () => PiliScheme.routePushFromUrl(e.jumpUrl!),
+                onTap: e.jumpUrl?.isNotEmpty == true
+                    ? () => PiliScheme.routePushFromUrl(e.jumpUrl!)
+                    : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -369,8 +380,9 @@ Widget? addWidget(
                       if (e.jumpDesc?.isNotEmpty == true) ...[
                         const SizedBox(width: 10),
                         FilledButton.tonal(
-                          onPressed: () =>
-                              PiliScheme.routePushFromUrl(e.jumpUrl!),
+                          onPressed: e.jumpUrl?.isNotEmpty == true
+                              ? () => PiliScheme.routePushFromUrl(e.jumpUrl!)
+                              : null,
                           style: FilledButton.styleFrom(
                             shape: const RoundedRectangleBorder(
                               borderRadius: BorderRadius.all(
@@ -399,17 +411,22 @@ Widget? addWidget(
 
       case 'ADDITIONAL_TYPE_VOTE' when (additional.vote != null):
         final vote = additional.vote!;
+        final voteId = vote.voteId;
+        final dynamicId = idStr is int
+            ? idStr
+            : idStr is String
+            ? int.tryParse(idStr)
+            : null;
+        final onTapVote = voteId == null
+            ? null
+            : () => showVoteDialog(
+                context,
+                voteId,
+                dynamicId: dynamicId,
+              );
         child = InkWell(
           borderRadius: borderRadius,
-          onTap: () => showVoteDialog(
-            context,
-            vote.voteId!,
-            dynamicId: idStr is int
-                ? idStr
-                : idStr is String
-                ? int.parse(idStr)
-                : null,
-          ),
+          onTap: onTapVote,
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: 12,
@@ -458,15 +475,7 @@ Widget? addWidget(
                 ),
                 const SizedBox(width: 10),
                 FilledButton.tonal(
-                  onPressed: () => showVoteDialog(
-                    context,
-                    vote.voteId!,
-                    dynamicId: idStr is int
-                        ? idStr
-                        : idStr is String
-                        ? int.parse(idStr)
-                        : null,
-                  ),
+                  onPressed: onTapVote,
                   style: FilledButton.styleFrom(
                     shape: const RoundedRectangleBorder(
                       borderRadius: BorderRadius.all(Radius.circular(6)),
@@ -659,8 +668,9 @@ Widget? addWidget(
                   ),
                 if (content.button case final button?)
                   FilledButton.tonal(
-                    onPressed: () =>
-                        PiliScheme.routePushFromUrl(button.jumpUrl!),
+                    onPressed: button.jumpUrl?.isNotEmpty == true
+                        ? () => PiliScheme.routePushFromUrl(button.jumpUrl!)
+                        : null,
                     style: FilledButton.styleFrom(
                       shape: const RoundedRectangleBorder(
                         borderRadius: BorderRadius.all(Radius.circular(6)),

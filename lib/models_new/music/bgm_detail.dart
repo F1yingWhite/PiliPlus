@@ -1,4 +1,8 @@
 import 'package:PiliPlus/models/model_owner.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
+int? _safeFiniteInt(dynamic value) =>
+    value is num && !value.isFinite ? null : safeToInt(value);
 
 class MusicDetail {
   MusicDetail({
@@ -43,34 +47,53 @@ class MusicDetail {
 
   factory MusicDetail.fromJson(Map<String, dynamic> json) {
     return MusicDetail(
-      musicTitle: json["music_title"],
-      originArtist: json["origin_artist"],
-      originArtistList: json["origin_artist_list"],
-      mvAid: json["mv_aid"],
-      mvCid: json["mv_cid"] ?? 0,
-      mvBvid: json["mv_bvid"],
-      mvCover: json["mv_cover"],
-      wishListen: json["wish_listen"],
-      wishCount: json["wish_count"],
-      musicSource: json["music_source"],
-      album: json["album"],
-      artistsList: (json["artists_list"] as List?)
-          ?.map((x) => Artist.fromJson(x))
-          .toList(),
-      listenPv: json["listen_pv"],
-      achievement: [
-        ...?json["achievement"],
-        ?json["music_rank"],
-        ?json["recreation_rank"],
+      musicTitle: json["music_title"] is String
+          ? json["music_title"] as String
+          : null,
+      originArtist: json["origin_artist"] is String
+          ? json["origin_artist"] as String
+          : null,
+      originArtistList: json["origin_artist_list"] is String
+          ? json["origin_artist_list"] as String
+          : null,
+      mvAid: _safeFiniteInt(json["mv_aid"]),
+      mvCid: _safeFiniteInt(json["mv_cid"]) ?? 0,
+      mvBvid: json["mv_bvid"] is String ? json["mv_bvid"] as String : null,
+      mvCover: json["mv_cover"] is String ? json["mv_cover"] as String : null,
+      wishListen: json["wish_listen"] is bool
+          ? json["wish_listen"] as bool
+          : null,
+      wishCount: _safeFiniteInt(json["wish_count"]),
+      musicSource: json["music_source"] is String
+          ? json["music_source"] as String
+          : null,
+      album: json["album"] is String ? json["album"] as String : null,
+      artistsList: json["artists_list"] is List
+          ? (json["artists_list"] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(Artist.fromJson)
+                .toList()
+          : null,
+      listenPv: _safeFiniteInt(json["listen_pv"]),
+      achievement: <String>[
+        if (json["achievement"] is List)
+          ...(json["achievement"] as List).whereType<String>(),
+        if (json["music_rank"] is String) json["music_rank"] as String,
+        if (json["recreation_rank"] is String)
+          json["recreation_rank"] as String,
       ],
-      hotSongHeat: json["hot_song_heat"] == null
-          ? null
-          : HotSongHeat.fromJson(json["hot_song_heat"]),
-      musicComment: json["music_comment"] == null
-          ? null
-          : MusicComment.fromJson(json["music_comment"]),
-      musicRelation: json["music_relation"],
-      musicPublish: json["music_publish"],
+      hotSongHeat: json["hot_song_heat"] is Map<String, dynamic>
+          ? HotSongHeat.fromJson(json["hot_song_heat"] as Map<String, dynamic>)
+          : null,
+      musicComment: json["music_comment"] is Map<String, dynamic>
+          ? MusicComment.fromJson(
+              json["music_comment"] as Map<String, dynamic>,
+            )
+          : null,
+      musicRelation: _safeFiniteInt(json["music_relation"]),
+      musicPublish: json["music_publish"] is String
+          ? json["music_publish"] as String
+          : null,
     );
   }
 }
@@ -79,7 +102,7 @@ class Artist extends Owner {
   String? identity;
 
   Artist.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    identity = json["identity"];
+    identity = json["identity"] is String ? json["identity"] as String : null;
   }
 }
 
@@ -94,10 +117,13 @@ class HotSongHeat {
 
   factory HotSongHeat.fromJson(Map<String, dynamic> json) {
     return HotSongHeat(
-      lastHeat: json["last_heat"],
-      songHeat: (json["song_heat"] as List?)?.reversed
-          .map((x) => SongHeat.fromJson(x))
-          .toList(),
+      lastHeat: _safeFiniteInt(json["last_heat"]),
+      songHeat: json["song_heat"] is List
+          ? (json["song_heat"] as List).reversed
+                .whereType<Map<String, dynamic>>()
+                .map(SongHeat.fromJson)
+                .toList()
+          : null,
     );
   }
 }
@@ -113,8 +139,8 @@ class SongHeat {
 
   factory SongHeat.fromJson(Map<String, dynamic> json) {
     return SongHeat(
-      date: json["date"],
-      heat: json["heat"],
+      date: _safeFiniteInt(json["date"]) ?? 0,
+      heat: _safeFiniteInt(json["heat"]) ?? 0,
     );
   }
 }
@@ -132,9 +158,9 @@ class MusicComment {
 
   factory MusicComment.fromJson(Map<String, dynamic> json) {
     return MusicComment(
-      nums: json["nums"],
-      oid: json["oid"],
-      pageType: json["page_type"],
+      nums: _safeFiniteInt(json["nums"]),
+      oid: _safeFiniteInt(json["oid"]),
+      pageType: _safeFiniteInt(json["page_type"]),
     );
   }
 }

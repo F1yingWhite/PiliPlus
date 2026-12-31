@@ -42,14 +42,14 @@ abstract final class PageUtils {
     return .fromLTRB(offset.dx, offset.dy, offset.dx, 0);
   }
 
-  static Future<void> imageView({
+  static Future<void>? imageView({
     int initialPage = 0,
     required List<SourceModel> imgList,
     int? quality,
     ValueChanged<int>? onPageChanged,
     String tag = '',
   }) {
-    return Get.key.currentState!.push<void>(
+    return Get.key.currentState?.push<void>(
       HeroDialogRoute(
         pageBuilder: (context, animation, secondaryAnimation) => GalleryViewer(
           sources: imgList,
@@ -118,21 +118,28 @@ abstract final class PageUtils {
   }) async {
     assert(id != null || rid != null);
     SmartDialog.showLoading();
-    final res = await DynamicsHttp.dynamicDetail(
-      id: id,
-      rid: rid,
-      type: rid != null ? 2 : null,
-    );
-    SmartDialog.dismiss();
+    final LoadingState<DynamicItemModel> res;
+    try {
+      res = await DynamicsHttp.dynamicDetail(
+        id: id,
+        rid: rid,
+        type: rid != null ? 2 : null,
+      );
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    }
     if (res case Success(:final response)) {
       if (response.basic?.commentType == 12) {
-        ArticlePage.toArticlePage(
-          id: id!,
-          type: .opus,
-          rootRpId: rootRpId,
-          secondRpId: secondRpId,
-          off: off,
-        );
+        final opusId = id ?? response.idStr?.toString();
+        if (opusId != null) {
+          ArticlePage.toArticlePage(
+            id: opusId,
+            type: .opus,
+            rootRpId: rootRpId,
+            secondRpId: secondRpId,
+            off: off,
+          );
+        }
       } else {
         toDupNamed(
           '/dynamicDetail',
@@ -190,6 +197,7 @@ abstract final class PageUtils {
   }
 
   static bool _fitsInAndroidRequirements(int width, int height) {
+    if (width <= 0 || height <= 0) return false;
     final aspectRatio = width / height;
     const min = 1 / 2.39;
     const max = 2.39;
@@ -203,9 +211,10 @@ abstract final class PageUtils {
     required bool isLive,
     required bool isPlaying,
   }) {
-    if (width != null &&
-        height != null &&
-        !_fitsInAndroidRequirements(width, height)) {
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      width = 16;
+      height = 9;
+    } else if (!_fitsInAndroidRequirements(width, height)) {
       if (height > width) {
         width = 9;
         height = 16;
@@ -215,8 +224,8 @@ abstract final class PageUtils {
       }
     }
     PiliAndroidHelper.enterPip(
-      width ?? 16,
-      height ?? 9,
+      width,
+      height,
       autoEnter: autoEnter,
       isLive: isLive,
       isPlaying: isPlaying,
@@ -262,7 +271,8 @@ abstract final class PageUtils {
 
     switch (item.type) {
       case 'DYNAMIC_TYPE_AV':
-        final archive = item.modules.moduleDynamic!.major!.archive!;
+        final archive = item.modules.moduleDynamic?.major?.archive;
+        if (archive == null) break;
         // pgc
         if (archive.type == 2) {
           // jumpUrl
@@ -272,10 +282,12 @@ abstract final class PageUtils {
             }
           }
           // redirectUrl from intro
-          final res = await VideoHttp.videoIntro(bvid: archive.bvid!);
-          if (res.dataOrNull?.redirectUrl case final redirectUrl?) {
-            if (viewPgcFromUri(redirectUrl)) {
-              return;
+          if (archive.bvid case final bvid?) {
+            final res = await VideoHttp.videoIntro(bvid: bvid);
+            if (res.dataOrNull?.redirectUrl case final redirectUrl?) {
+              if (viewPgcFromUri(redirectUrl)) {
+                return;
+              }
             }
           }
           // redirectUrl from jumpUrl
@@ -288,16 +300,16 @@ abstract final class PageUtils {
         }
 
         try {
-          String bvid = archive.bvid!;
-          String cover = archive.cover!;
+          final bvid = archive.bvid;
+          if (bvid == null) return;
           final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
           final cid = res?.cid;
           if (cid != null) {
             toVideoPage(
               bvid: bvid,
               cid: cid,
-              cover: cover,
-              dimension: res!.dimension,
+              cover: archive.cover,
+              dimension: res?.dimension,
               title: archive.title,
             );
           }
@@ -321,33 +333,34 @@ abstract final class PageUtils {
         break;
 
       case 'DYNAMIC_TYPE_LIVE':
-        final liveRcmd = item.modules.moduleDynamic!.major!.live!;
-        toLiveRoom(liveRcmd.id);
+        toLiveRoom(item.modules.moduleDynamic?.major?.live?.id);
         break;
 
       case 'DYNAMIC_TYPE_LIVE_RCMD':
-        final liveRcmd = item.modules.moduleDynamic!.major!.liveRcmd!;
-        toLiveRoom(liveRcmd.roomId);
+        toLiveRoom(item.modules.moduleDynamic?.major?.liveRcmd?.roomId);
         break;
 
       case 'DYNAMIC_TYPE_SUBSCRIPTION_NEW':
-        final live = item
-            .modules
-            .moduleDynamic!
-            .major!
-            .subscriptionNew!
-            .liveRcmd!
-            .content!
-            .livePlayInfo!;
-        toLiveRoom(live.roomId);
+        toLiveRoom(
+          item
+              .modules
+              .moduleDynamic
+              ?.major
+              ?.subscriptionNew
+              ?.liveRcmd
+              ?.content
+              ?.livePlayInfo
+              ?.roomId,
+        );
         break;
 
       /// 合集查看
       case 'DYNAMIC_TYPE_UGC_SEASON':
-        final ugcSeason = item.modules.moduleDynamic!.major!.ugcSeason!;
-        int aid = ugcSeason.aid!;
-        String bvid = IdUtils.av2bv(aid);
-        String cover = ugcSeason.cover!;
+        final ugcSeason = item.modules.moduleDynamic?.major?.ugcSeason;
+        final aid = ugcSeason?.aid;
+        if (ugcSeason == null || aid == null) break;
+        final bvid = IdUtils.tryAv2bv(aid);
+        if (bvid == null) break;
         final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
         final cid = res?.cid;
         if (cid != null) {
@@ -355,8 +368,8 @@ abstract final class PageUtils {
             aid: aid,
             bvid: bvid,
             cid: cid,
-            cover: cover,
-            dimension: res!.dimension,
+            cover: ugcSeason.cover,
+            dimension: res?.dimension,
             title: ugcSeason.title,
           );
         }
@@ -365,9 +378,8 @@ abstract final class PageUtils {
       /// 番剧查看
       case 'DYNAMIC_TYPE_PGC_UNION':
         // if (kDebugMode) debugPrint('DYNAMIC_TYPE_PGC_UNION 番剧');
-        final pgc = item.modules.moduleDynamic!.major!.pgc!;
-        if (pgc.epid != null) {
-          viewPgc(epId: pgc.epid);
+        if (item.modules.moduleDynamic?.major?.pgc?.epid case final epid?) {
+          viewPgc(epId: epid);
         }
         break;
 
@@ -377,10 +389,12 @@ abstract final class PageUtils {
           final String? url = medialist.jumpUrl;
           if (url != null) {
             if (url.contains('medialist/detail/ml')) {
+              final heroTag =
+                  '${item.idStr ?? ''}_${identityHashCode(item)}_${medialist.cover}';
               Get.toNamed(
                 '/favDetail',
                 parameters: {
-                  'heroTag': '${medialist.cover}',
+                  'heroTag': heroTag,
                   'mediaId': '${medialist.id}',
                 },
               );
@@ -392,9 +406,11 @@ abstract final class PageUtils {
         break;
 
       case 'DYNAMIC_TYPE_COURSES_SEASON':
-        PageUtils.viewPugv(
-          seasonId: item.modules.moduleDynamic!.major!.courses!.id,
-        );
+        if (item.modules.moduleDynamic?.major?.courses?.id case final id?) {
+          PageUtils.viewPugv(
+            seasonId: id,
+          );
+        }
         break;
 
       // 纯文字动态查看
@@ -464,8 +480,8 @@ abstract final class PageUtils {
     if (!context.mounted) {
       return null;
     }
-    return Get.key.currentState!.push(
-      PublishRoute(
+    return Get.key.currentState?.push(
+      _VideoSheetRoute(
         pageBuilder: (_, _, _) => SafeArea(
           child: VideoSheetLayout(
             maxWidth: maxWidth,
@@ -473,21 +489,6 @@ abstract final class PageUtils {
             child: child,
           ),
         ),
-        transitionDuration: const Duration(milliseconds: 350),
-        transitionBuilder: (context, animation, secondaryAnimation, child) {
-          final begin = MediaQuery.isPortraitOf(context)
-              ? const Offset(0.0, 1.0)
-              : const Offset(1.0, 0.0);
-          return SlideTransition(
-            position: animation.drive(
-              Tween<Offset>(
-                begin: begin,
-                end: Offset.zero,
-              ).chain(CurveTween(curve: Curves.easeInOut)),
-            ),
-            child: child,
-          );
-        },
         settings: RouteSettings(arguments: Get.arguments),
       ),
     );
@@ -525,9 +526,20 @@ abstract final class PageUtils {
     int? rootRpId,
     int? secondRpId,
   }) {
+    final validAid = aid != null && aid >= 0 && aid < IdUtils.MAX_AID
+        ? aid
+        : null;
+    final validBvid = bvid != null && IdUtils.bvRegexExact.hasMatch(bvid)
+        ? bvid
+        : null;
+    final resolvedAid =
+        validAid ?? (validBvid != null ? IdUtils.tryBv2av(validBvid) : null);
+    final resolvedBvid =
+        validBvid ?? (validAid != null ? IdUtils.tryAv2bv(validAid) : null);
+    if (resolvedAid == null || resolvedBvid == null) return null;
     final arguments = {
-      'aid': aid ?? IdUtils.bv2av(bvid!),
-      'bvid': bvid ?? IdUtils.av2bv(aid!),
+      'aid': resolvedAid,
+      'bvid': resolvedBvid,
       'cid': cid,
       'seasonId': ?seasonId,
       'epId': ?epId,
@@ -558,10 +570,14 @@ abstract final class PageUtils {
     if (match != null) {
       bool isSeason = match.group(1) == 'ss';
       String id = match.group(2)!;
+      final epId = isSeason ? null : int.tryParse(id);
+      if (!isSeason && epId == null) {
+        return false;
+      }
       if (isPgc) {
         viewPgc(
           seasonId: isSeason ? id : null,
-          epId: isSeason ? null : .parse(id),
+          epId: epId,
           progress: progress,
           off: off,
           viewLater: viewLater,
@@ -569,7 +585,7 @@ abstract final class PageUtils {
       } else {
         viewPugv(
           seasonId: isSeason ? id : null,
-          epId: isSeason ? null : .parse(id),
+          epId: epId,
           aid: aid,
           progress: progress,
           off: off,
@@ -604,22 +620,29 @@ abstract final class PageUtils {
     bool off = false,
     bool viewLater = false,
   }) async {
+    SmartDialog.showLoading(msg: '资源获取中');
     try {
-      SmartDialog.showLoading(msg: '资源获取中');
       final res = await SearchHttp.pgcInfo(seasonId: seasonId, epId: epId);
-      SmartDialog.dismiss();
       if (res case Success(:final response)) {
         final (EpisodeItem? episode, int? sectionIndex) = response.findEpisode(
           epId,
         );
 
-        if (episode != null) {
+        final bvid = episode?.bvid;
+        final cid = episode?.cid;
+        final resSeasonId = response.seasonId;
+        final resEpId = episode?.epId;
+        if (episode != null &&
+            bvid != null &&
+            cid != null &&
+            resSeasonId != null &&
+            resEpId != null) {
           toVideoPage(
             videoType: .pgc,
-            bvid: episode.bvid!,
-            cid: episode.cid!,
-            seasonId: response.seasonId!,
-            epId: episode.epId!,
+            bvid: bvid,
+            cid: cid,
+            seasonId: resSeasonId,
+            epId: resEpId,
             cover: episode.cover,
             title: episode.title,
             progress: progress,
@@ -638,9 +661,10 @@ abstract final class PageUtils {
         res.toast();
       }
     } catch (e) {
-      SmartDialog.dismiss();
       SmartDialog.showToast('$e');
       if (kDebugMode) debugPrint('$e');
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
   }
 
@@ -652,10 +676,9 @@ abstract final class PageUtils {
     bool off = false,
     bool viewLater = false,
   }) async {
+    SmartDialog.showLoading(msg: '资源获取中');
     try {
-      SmartDialog.showLoading(msg: '资源获取中');
       final res = await SearchHttp.pugvInfo(seasonId: seasonId, epId: epId);
-      SmartDialog.dismiss();
       if (res case Success(:final response)) {
         final episodes = response.episodes;
         if (episodes != null && episodes.isNotEmpty) {
@@ -670,21 +693,32 @@ abstract final class PageUtils {
           }
           episode ??= episodes.first;
 
-          toVideoPage(
-            videoType: .pugv,
-            aid: episode.aid!,
-            cid: episode.cid!,
-            seasonId: response.seasonId!,
-            epId: episode.id!,
-            cover: episode.cover,
-            progress: progress,
-            dimension: episode.dimension,
-            extraArguments: {
-              'pgcItem': response,
-              if (viewLater) 'viewLater': true,
-            },
-            off: off,
-          );
+          final epAid = episode.aid;
+          final epCid = episode.cid;
+          final resSeasonId = response.seasonId;
+          final resEpId = episode.id;
+          if (epAid != null &&
+              epCid != null &&
+              resSeasonId != null &&
+              resEpId != null) {
+            toVideoPage(
+              videoType: .pugv,
+              aid: epAid,
+              cid: epCid,
+              seasonId: resSeasonId,
+              epId: resEpId,
+              cover: episode.cover,
+              progress: progress,
+              dimension: episode.dimension,
+              extraArguments: {
+                'pgcItem': response,
+                if (viewLater) 'viewLater': true,
+              },
+              off: off,
+            );
+          } else {
+            SmartDialog.showToast('资源加载失败');
+          }
         } else {
           SmartDialog.showToast('资源加载失败');
         }
@@ -692,8 +726,9 @@ abstract final class PageUtils {
         res.toast();
       }
     } catch (e) {
-      SmartDialog.dismiss();
       SmartDialog.showToast(e.toString());
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
   }
 
@@ -710,4 +745,52 @@ abstract final class PageUtils {
     preventDuplicates: false,
     off: off,
   );
+}
+
+class _VideoSheetRoute<T> extends PublishRoute<T> {
+  _VideoSheetRoute({
+    required super.pageBuilder,
+    super.settings,
+  }) : super(transitionDuration: const Duration(milliseconds: 260));
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
+
+  CurvedAnimation? _curvedAnimation;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final begin = MediaQuery.isPortraitOf(context)
+        ? const Offset(0.0, 1.0)
+        : const Offset(1.0, 0.0);
+    if (_curvedAnimation?.parent != animation) {
+      _curvedAnimation?.dispose();
+      _curvedAnimation = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+    }
+    return SlideTransition(
+      position: _curvedAnimation!.drive(
+        Tween<Offset>(
+          begin: begin,
+          end: Offset.zero,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  @override
+  void dispose() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
+    super.dispose();
+  }
 }

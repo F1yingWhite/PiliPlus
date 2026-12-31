@@ -58,9 +58,12 @@ class RenderReplyThreadedIndentBox extends RenderBox
   static const double halfLinePadV = 8;
   static const double hitRadius = 5;
   static const double dragMaxOffset = 60;
+  static const int maxVisualDepth = 10;
 
   static const double _halfLineW = lineW / 2;
-  static double indentWidthOf(int depth) => (depth + 1) * indentStep;
+  static final Paint _paint = Paint();
+  static double indentWidthOf(int depth) =>
+      (math.min(depth, maxVisualDepth) + 1) * indentStep;
 
   RenderReplyThreadedIndentBox({
     required this._indentDepth,
@@ -108,15 +111,21 @@ class RenderReplyThreadedIndentBox extends RenderBox
   VoidCallback? onTapLine;
   ValueChanged<int>? onTapDot;
 
-  late final _tapRecognizer = TapGestureRecognizer()..onTapUp = _handleTapUp;
-  late final _dragRecognizer = HorizontalDragGestureRecognizer()
-    ..onUpdate = _handleDragUpdate
-    ..onEnd = _handleDragEnd
-    ..onCancel = _handleDragCancel;
+  TapGestureRecognizer? _tapRecognizer;
+  TapGestureRecognizer get _effectiveTapRecognizer =>
+      _tapRecognizer ??= TapGestureRecognizer()..onTapUp = _handleTapUp;
+
+  HorizontalDragGestureRecognizer? _dragRecognizer;
+  HorizontalDragGestureRecognizer get _effectiveDragRecognizer =>
+      _dragRecognizer ??= HorizontalDragGestureRecognizer()
+        ..onUpdate = _handleDragUpdate
+        ..onEnd = _handleDragEnd
+        ..onCancel = _handleDragCancel;
 
   double _dragDelta = 0;
 
-  double get _indentWidth => indentWidthOf(_indentDepth);
+  int get _visualDepth => math.min(_indentDepth, maxVisualDepth);
+  double get _indentWidth => indentWidthOf(_visualDepth);
 
   @override
   double computeMinIntrinsicWidth(double height) {
@@ -166,8 +175,9 @@ class RenderReplyThreadedIndentBox extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     final canvas = context.canvas;
-    final paint = Paint();
+    final paint = _paint;
     final size = this.size;
+    final visualDepth = _visualDepth;
 
     final baseIndentX = offset.dx + _indentWidth;
     final dragIndentX = baseIndentX + _dragDelta;
@@ -182,21 +192,25 @@ class RenderReplyThreadedIndentBox extends RenderBox
         Offset(offset.dx + size.width, dy),
         paint
           ..color = div
-          ..strokeWidth = 1.5,
+          ..strokeWidth = 1.5
+          ..strokeCap = .butt,
       );
     }
 
-    if (_dragDelta < 0) {
-      canvas.clipRect(offset & size);
+    final shouldClip = _dragDelta < 0;
+    if (shouldClip) {
+      canvas
+        ..save()
+        ..clipRect(offset & size);
     }
 
     if (lineX >= -_halfLineW) {
       // 3. 祖先淡点
-      if (_indentDepth > 3) {
+      if (visualDepth > 3) {
         paint.strokeWidth = 0;
         final halfH = offsetY + size.height / 2;
         final base = offset.dx + _dragDelta - dotRadius;
-        for (int k = 3; k < _indentDepth; k += 3) {
+        for (int k = 3; k < visualDepth; k += 3) {
           final circX = base + indentWidthOf(k);
           if (circX < -dotRadius) continue;
           canvas.drawCircle(
@@ -219,11 +233,11 @@ class RenderReplyThreadedIndentBox extends RenderBox
 
       paint.strokeCap = .butt;
     } else {
-      paint.color = _colors.elementAt(_indentDepth);
+      paint.color = _colors.elementAtLoop(_indentDepth);
     }
 
     // 5. 跳转示意。TODO: 需要更合适的图案
-    if (_dragDelta < 0) {
+    if (shouldClip) {
       final eX = offset.dx + size.width;
       final sX = eX + _dragDelta;
       final rect = Rect.fromLTRB(sX, offsetY, eX, offsetY + size.height);
@@ -262,6 +276,10 @@ class RenderReplyThreadedIndentBox extends RenderBox
 
     // 6. 子节点右移绘制
     context.paintChild(child!, Offset(dragIndentX, offsetY));
+
+    if (shouldClip) {
+      canvas.restore();
+    }
   }
 
   @override
@@ -283,7 +301,7 @@ class RenderReplyThreadedIndentBox extends RenderBox
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
-    config.label = '第${depth + 1}层';
+    config.label = '第${_indentDepth + 1}层';
     if (_onScrollLeft != null) {
       config.onScrollLeft = _onScrollLeft;
     }
@@ -296,13 +314,14 @@ class RenderReplyThreadedIndentBox extends RenderBox
     if (onTapLine != null && (lineX - x).abs() <= hitRadius) {
       return _indentDepth;
     }
-    if (onTapDot != null && _indentDepth > 3) {
+    final visualDepth = _visualDepth;
+    if (onTapDot != null && visualDepth > 3) {
       final dy = (offset.dy - size.height / 2).abs();
       if (dy > hitRadius) return -1;
       final dy2 = dy * dy;
       final base = x + _halfLineW;
       const hitRadius2 = hitRadius * hitRadius;
-      for (int k = 3; k < _indentDepth; k += 3) {
+      for (int k = 3; k < visualDepth; k += 3) {
         final dx = base - indentWidthOf(k);
         if (dx * dx + dy2 <= hitRadius2) {
           return k;
@@ -321,12 +340,12 @@ class RenderReplyThreadedIndentBox extends RenderBox
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is PointerDownEvent) {
       if (_hitDepth(event.localPosition) != -1) {
-        _tapRecognizer.addPointer(event);
+        _effectiveTapRecognizer.addPointer(event);
       } else if (_onScrollLeft != null) {
-        _dragRecognizer.addPointer(event);
+        _effectiveDragRecognizer.addPointer(event);
       }
     } else if (_onScrollLeft != null && event is PointerPanZoomStartEvent) {
-      _dragRecognizer.addPointerPanZoom(event);
+      _effectiveDragRecognizer.addPointerPanZoom(event);
     }
   }
 
@@ -359,8 +378,10 @@ class RenderReplyThreadedIndentBox extends RenderBox
 
   @override
   void dispose() {
-    _tapRecognizer.dispose();
-    _dragRecognizer.dispose();
+    _tapRecognizer?.dispose();
+    _tapRecognizer = null;
+    _dragRecognizer?.dispose();
+    _dragRecognizer = null;
     super.dispose();
   }
 }

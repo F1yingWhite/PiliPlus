@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/http/fav.dart';
@@ -17,6 +18,7 @@ import 'package:PiliPlus/pages/fav_sort/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/widgets.dart' show Text, ValueChanged;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -32,19 +34,36 @@ mixin BaseFavController
 
   void onViewFav(FavDetailItemModel item, int? index);
 
+  final _cancelingKeys = <String>{};
+
   Future<void> onCancelFav(int index, int id, int type) async {
-    final res = await FavHttp.favVideo(
-      resources: '$id:$type',
-      delIds: mediaId.toString(),
-    );
-    if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
-      updateCount?.call(1);
-      SmartDialog.showToast('取消收藏');
-    } else {
-      res.toast();
+    final key = '$id:$type';
+    if (!_cancelingKeys.add(key)) return;
+    try {
+      final res = await FavHttp.favVideo(
+        resources: key,
+        delIds: mediaId.toString(),
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        var removed = 0;
+        if (loadingState.value.dataOrNull case final data?) {
+          final before = data.length;
+          data.removeWhere((item) => item.id == id && item.type == type);
+          removed = before - data.length;
+          if (removed > 0) {
+            loadingState.refresh();
+          }
+        }
+        if (removed > 0) {
+          updateCount?.call(removed);
+        }
+        SmartDialog.showToast('取消收藏');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _cancelingKeys.remove(key);
     }
   }
 
@@ -55,15 +74,23 @@ mixin BaseFavController
       title: const Text('提示'),
       content: const Text('确认删除所选收藏吗？'),
       onConfirm: () async {
+        if (isClosed || loadingState.value.dataOrNull == null) return;
         final removeList = allChecked.toSet();
+        if (removeList.isEmpty) return;
         final res = await FavHttp.favVideo(
           resources: removeList
               .map((item) => '${item.id}:${item.type}')
               .join(','),
           delIds: mediaId.toString(),
         );
+        if (isClosed) return;
         if (res.isSuccess) {
-          updateCount?.call(removeList.length);
+          if (loadingState.value.dataOrNull case final data?) {
+            final actualRemoved = data.where(removeList.contains).length;
+            if (actualRemoved > 0) {
+              updateCount?.call(actualRemoved);
+            }
+          }
           afterDelete(removeList);
           SmartDialog.showToast('取消收藏');
         } else {
@@ -101,8 +128,8 @@ class FavDetailController
   void onInit() {
     super.onInit();
 
-    mediaId = int.parse(Get.parameters['mediaId']!);
-    heroTag = Get.parameters['heroTag']!;
+    mediaId = int.tryParse(Get.parameters['mediaId'] ?? '') ?? 0;
+    heroTag = Get.parameters['heroTag'] ?? Utils.makeHeroTag(mediaId);
 
     queryData();
   }
@@ -133,8 +160,10 @@ class FavDetailController
   bool customHandleResponse(bool isRefresh, Success<FavDetailData> response) {
     if (isRefresh) {
       FavDetailData data = response.response;
-      folderInfo.value = data.info!;
-      _isOwner.value = data.info?.mid == account.mid;
+      if (data.info case final info?) {
+        folderInfo.value = info;
+        _isOwner.value = info.mid == account.mid;
+      }
     }
     return false;
   }
@@ -142,7 +171,7 @@ class FavDetailController
   @override
   ValueChanged<int>? get updateCount =>
       (count) => folderInfo
-        ..value.mediaCount -= count
+        ..value.mediaCount = max(0, folderInfo.value.mediaCount - count)
         ..refresh();
 
   @override
@@ -176,33 +205,55 @@ class FavDetailController
     return super.onReload();
   }
 
+  bool _isFavLoading = false;
+
   Future<void> onFav(bool isFav) async {
+    if (_isFavLoading) return;
     if (!account.isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
     }
-    final res = isFav
-        ? await FavHttp.unfavFavFolder(mediaId)
-        : await FavHttp.favFavFolder(mediaId);
+    _isFavLoading = true;
+    try {
+      final res = isFav
+          ? await FavHttp.unfavFavFolder(mediaId)
+          : await FavHttp.favFavFolder(mediaId);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        folderInfo
+          ..value.favState = isFav ? 0 : 1
+          ..refresh();
+        SmartDialog.showToast('${isFav ? '取消' : ''}收藏成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isFavLoading = false;
+    }
+  }
 
+  Timer? _cleanFavTimer;
+
+  Future<void> cleanFav() async {
+    final res = await FavHttp.cleanFav(mediaId: mediaId);
+    if (isClosed) return;
     if (res.isSuccess) {
-      folderInfo
-        ..value.favState = isFav ? 0 : 1
-        ..refresh();
-      SmartDialog.showToast('${isFav ? '取消' : ''}收藏成功');
+      SmartDialog.showToast('清除成功');
+      _cleanFavTimer?.cancel();
+      _cleanFavTimer = Timer(const Duration(milliseconds: 200), () {
+        _cleanFavTimer = null;
+        if (!isClosed) onReload();
+      });
     } else {
       res.toast();
     }
   }
 
-  Future<void> cleanFav() async {
-    final res = await FavHttp.cleanFav(mediaId: mediaId);
-    if (res.isSuccess) {
-      SmartDialog.showToast('清除成功');
-      Timer(const Duration(milliseconds: 200), onReload);
-    } else {
-      res.toast();
-    }
+  @override
+  void onClose() {
+    _cleanFavTimer?.cancel();
+    _cleanFavTimer = null;
+    super.onClose();
   }
 
   void onSort() {
@@ -219,11 +270,16 @@ class FavDetailController
 
   @override
   void onViewFav(FavDetailItemModel item, int? index) {
+    final cid = item.ugc?.firstCid;
+    if (cid == null) {
+      SmartDialog.showToast('视频已失效');
+      return;
+    }
     final folder = folderInfo.value;
     // TODO: dimension
     PageUtils.toVideoPage(
       bvid: item.bvid,
-      cid: item.ugc!.firstCid!,
+      cid: cid,
       cover: item.cover,
       title: item.title,
       dimension: null,

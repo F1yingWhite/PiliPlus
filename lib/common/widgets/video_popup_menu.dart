@@ -26,6 +26,7 @@ class _VideoCustomAction {
 class VideoPopupMenu extends StatelessWidget {
   final double? iconSize;
   final double menuItemHeight;
+  final EdgeInsetsGeometry padding;
   final BaseSimpleVideoItemModel videoItem;
   final VoidCallback? onRemove;
 
@@ -35,15 +36,17 @@ class VideoPopupMenu extends StatelessWidget {
     required this.videoItem,
     this.onRemove,
     this.menuItemHeight = 45,
+    this.padding = EdgeInsets.zero,
   });
 
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton(
-      padding: EdgeInsets.zero,
+      tooltip: '更多',
+      padding: padding,
       icon: Icon(
         Icons.more_vert_outlined,
-        color: Theme.of(context).colorScheme.outline,
+        color: ColorScheme.of(context).outline,
         size: iconSize,
       ),
       position: PopupMenuPosition.under,
@@ -91,11 +94,12 @@ class VideoPopupMenu extends StatelessWidget {
                     ),
                 ],
                 if (videoItem is! SpaceArchiveItem) ...[
-                  _VideoCustomAction(
-                    '访问：${videoItem.owner.name}',
-                    const Icon(MdiIcons.accountCircleOutline, size: 16),
-                    () => Get.toNamed('/member?mid=${videoItem.owner.mid}'),
-                  ),
+                  if (videoItem.owner.mid case final mid?)
+                    _VideoCustomAction(
+                      '访问：${videoItem.owner.name}',
+                      const Icon(MdiIcons.accountCircleOutline, size: 16),
+                      () => Get.toNamed('/member?mid=$mid'),
+                    ),
                   _VideoCustomAction(
                     '不感兴趣',
                     const Icon(MdiIcons.thumbDownOutline, size: 16),
@@ -119,26 +123,40 @@ class VideoPopupMenu extends StatelessWidget {
                           );
                           return;
                         }
-                        Widget actionButton(Reason? r, Reason? f) {
+                        Widget actionButton(
+                          BuildContext dialogContext,
+                          Reason? r,
+                          Reason? f,
+                        ) {
                           return SearchText(
                             text: r?.name ?? f?.name ?? '未知',
                             onTap: (_) async {
-                              Get.back();
+                              final param = item.param;
+                              final goto = item.goto;
+                              if (dialogContext.mounted) {
+                                Navigator.of(dialogContext).pop();
+                              }
+                              if (param == null || goto == null) return;
                               SmartDialog.showLoading(msg: '正在提交');
-                              final res = await VideoHttp.feedDislike(
-                                reasonId: r?.id,
-                                feedbackId: f?.id,
-                                id: item.param!,
-                                goto: item.goto!,
-                              );
-                              SmartDialog.dismiss();
-                              if (res.isSuccess) {
-                                SmartDialog.showToast(
-                                  r?.toast ?? f!.toast!,
+                              try {
+                                final res = await VideoHttp.feedDislike(
+                                  reasonId: r?.id,
+                                  feedbackId: f?.id,
+                                  id: param,
+                                  goto: goto,
                                 );
-                                onRemove?.call();
-                              } else {
-                                res.toast();
+                                if (res.isSuccess) {
+                                  SmartDialog.showToast(
+                                    r?.toast ?? f?.toast ?? '操作成功',
+                                  );
+                                  onRemove?.call();
+                                } else {
+                                  res.toast();
+                                }
+                              } finally {
+                                SmartDialog.dismiss(
+                                  status: SmartStatus.loading,
+                                );
                               }
                             },
                           );
@@ -157,7 +175,10 @@ class VideoPopupMenu extends StatelessWidget {
                                     spacing: 8.0,
                                     runSpacing: 8.0,
                                     children: tp.dislikeReasons!
-                                        .map((item) => actionButton(item, null))
+                                        .map(
+                                          (item) =>
+                                              actionButton(context, item, null),
+                                        )
                                         .toList(),
                                   ),
                                 ],
@@ -169,7 +190,10 @@ class VideoPopupMenu extends StatelessWidget {
                                     spacing: 8.0,
                                     runSpacing: 8.0,
                                     children: tp.feedbacks!
-                                        .map((item) => actionButton(null, item))
+                                        .map(
+                                          (item) =>
+                                              actionButton(context, null, item),
+                                        )
                                         .toList(),
                                   ),
                                 ],
@@ -177,19 +201,31 @@ class VideoPopupMenu extends StatelessWidget {
                                 Center(
                                   child: FilledButton.tonal(
                                     onPressed: () async {
+                                      final param = item.param;
+                                      final goto = item.goto;
+                                      if (param == null || goto == null) return;
                                       SmartDialog.showLoading(
                                         msg: '正在提交',
                                       );
-                                      final res =
-                                          await VideoHttp.feedDislikeCancel(
-                                            id: item.param!,
-                                            goto: item.goto!,
-                                          );
-                                      SmartDialog.dismiss();
-                                      SmartDialog.showToast(
-                                        res.isSuccess ? "成功" : res.toString(),
-                                      );
-                                      Get.back();
+                                      try {
+                                        final res =
+                                            await VideoHttp.feedDislikeCancel(
+                                              id: param,
+                                              goto: goto,
+                                            );
+                                        SmartDialog.showToast(
+                                          res.isSuccess
+                                              ? "成功"
+                                              : res.toString(),
+                                        );
+                                        if (context.mounted) {
+                                          Navigator.of(context).pop();
+                                        }
+                                      } finally {
+                                        SmartDialog.dismiss(
+                                          status: SmartStatus.loading,
+                                        );
+                                      }
                                     },
                                     style: FilledButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
@@ -216,18 +252,28 @@ class VideoPopupMenu extends StatelessWidget {
                                 children: [
                                   FilledButton.tonal(
                                     onPressed: () async {
-                                      Get.back();
+                                      if (context.mounted) {
+                                        Navigator.of(context).pop();
+                                      }
+                                      final bvid = videoItem.bvid;
+                                      if (bvid == null || bvid.isEmpty) return;
                                       SmartDialog.showLoading(msg: '正在提交');
-                                      final res = await VideoHttp.dislikeVideo(
-                                        bvid: videoItem.bvid!,
-                                        type: true,
-                                      );
-                                      SmartDialog.dismiss();
-                                      if (res.isSuccess) {
-                                        SmartDialog.showToast('点踩成功');
-                                        onRemove?.call();
-                                      } else {
-                                        res.toast();
+                                      try {
+                                        final res =
+                                            await VideoHttp.dislikeVideo(
+                                              bvid: bvid,
+                                              type: true,
+                                            );
+                                        if (res.isSuccess) {
+                                          SmartDialog.showToast('点踩成功');
+                                          onRemove?.call();
+                                        } else {
+                                          res.toast();
+                                        }
+                                      } finally {
+                                        SmartDialog.dismiss(
+                                          status: SmartStatus.loading,
+                                        );
                                       }
                                     },
                                     style: FilledButton.styleFrom(
@@ -237,16 +283,28 @@ class VideoPopupMenu extends StatelessWidget {
                                   ),
                                   FilledButton.tonal(
                                     onPressed: () async {
-                                      Get.back();
+                                      if (context.mounted) {
+                                        Navigator.of(context).pop();
+                                      }
+                                      final bvid = videoItem.bvid;
+                                      if (bvid == null || bvid.isEmpty) return;
                                       SmartDialog.showLoading(msg: '正在提交');
-                                      final res = await VideoHttp.dislikeVideo(
-                                        bvid: videoItem.bvid!,
-                                        type: false,
-                                      );
-                                      SmartDialog.dismiss();
-                                      SmartDialog.showToast(
-                                        res.isSuccess ? '取消踩' : res.toString(),
-                                      );
+                                      try {
+                                        final res =
+                                            await VideoHttp.dislikeVideo(
+                                              bvid: bvid,
+                                              type: false,
+                                            );
+                                        SmartDialog.showToast(
+                                          res.isSuccess
+                                              ? '取消踩'
+                                              : res.toString(),
+                                        );
+                                      } finally {
+                                        SmartDialog.dismiss(
+                                          status: SmartStatus.loading,
+                                        );
+                                      }
                                     },
                                     style: FilledButton.styleFrom(
                                       visualDensity: .compact,
@@ -261,57 +319,58 @@ class VideoPopupMenu extends StatelessWidget {
                       }
                     },
                   ),
-                  _VideoCustomAction(
-                    '拉黑：${videoItem.owner.name}',
-                    const Icon(MdiIcons.cancel, size: 16),
-                    () => showDialog(
-                      context: context,
-                      builder: (context) {
-                        return AlertDialog(
-                          title: const Text('提示'),
-                          content: Text(
-                            '确定拉黑:${videoItem.owner.name}(${videoItem.owner.mid})?'
-                            '\n\n注：被拉黑的Up可以在隐私设置-黑名单管理中解除',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Get.back();
-                                Pref.setBlackMid(videoItem.owner.mid!);
-                                onRemove?.call();
-                              },
-                              child: const Text('本地屏蔽'),
+                  if (videoItem.owner.mid case final mid?)
+                    _VideoCustomAction(
+                      '拉黑：${videoItem.owner.name}',
+                      const Icon(MdiIcons.cancel, size: 16),
+                      () => showDialog(
+                        context: context,
+                        builder: (context) {
+                          return AlertDialog(
+                            title: const Text('提示'),
+                            content: Text(
+                              '确定拉黑:${videoItem.owner.name}($mid)?'
+                              '\n\n注：被拉黑的Up可以在隐私设置-黑名单管理中解除',
                             ),
-                            TextButton(
-                              onPressed: Get.back,
-                              child: Text(
-                                '取消',
-                                style: TextStyle(
-                                  color: ColorScheme.of(context).outline,
+                            actions: [
+                              TextButton(
+                                onPressed: () {
+                                  Get.back();
+                                  Pref.setBlackMid(mid);
+                                  onRemove?.call();
+                                },
+                                child: const Text('本地屏蔽'),
+                              ),
+                              TextButton(
+                                onPressed: Get.back,
+                                child: Text(
+                                  '取消',
+                                  style: TextStyle(
+                                    color: ColorScheme.of(context).outline,
+                                  ),
                                 ),
                               ),
-                            ),
-                            TextButton(
-                              onPressed: () async {
-                                Get.back();
-                                final res = await VideoHttp.relationMod(
-                                  mid: videoItem.owner.mid!,
-                                  act: 5,
-                                  reSrc: 11,
-                                );
-                                if (res.isSuccess) {
-                                  onRemove?.call();
-                                } else {
-                                  res.toast();
-                                }
-                              },
-                              child: const Text('确认'),
-                            ),
-                          ],
-                        );
-                      },
+                              TextButton(
+                                onPressed: () async {
+                                  Get.back();
+                                  final res = await VideoHttp.relationMod(
+                                    mid: mid,
+                                    act: 5,
+                                    reSrc: 11,
+                                  );
+                                  if (res.isSuccess) {
+                                    onRemove?.call();
+                                  } else {
+                                    res.toast();
+                                  }
+                                },
+                                child: const Text('确认'),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
-                  ),
                 ],
                 _VideoCustomAction(
                   "${MineController.anonymity.value ? '退出' : '进入'}无痕模式",
@@ -329,7 +388,14 @@ class VideoPopupMenu extends StatelessWidget {
                     children: [
                       e.icon,
                       const SizedBox(width: 6),
-                      Text(e.title, style: const TextStyle(fontSize: 13)),
+                      Flexible(
+                        child: Text(
+                          e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
                     ],
                   ),
                 ),

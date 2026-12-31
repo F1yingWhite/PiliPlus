@@ -14,11 +14,12 @@ import 'package:PiliPlus/pages/common/dyn/common_dyn_controller.dart';
 import 'package:PiliPlus/pages/common/reply/reply_controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/url_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as parser;
 
 class ArticleController extends CommonDynController
     with
@@ -30,7 +31,7 @@ class ArticleController extends CommonDynController
   late ArticleType type;
 
   late String url;
-  late int commentId;
+  int commentId = 0;
   @override
   int get oid => commentId;
   late int commentType;
@@ -48,35 +49,43 @@ class ArticleController extends CommonDynController
   final RxBool isLoaded = false.obs;
   DynamicItemModel? opusData; // 标题信息从summary获取, 动态没有favorite
   ArticleViewData? articleData;
+  dom.Document? parsedHtml;
   final stats = Rxn<ModuleStatModel>();
 
   List<ArticleContentModel>? get opus =>
       opusData?.modules.moduleContent ?? articleData?.opus?.content;
 
   List<SourceModel>? _images;
-  List<SourceModel> images() => _images ??= opus!
-      .where((e) => e.paraType == 2 && e.pic != null)
-      .map((e) => SourceModel(url: e.pic!.pics!.first.url!))
-      .toList();
+  List<SourceModel> images() => _images ??= [
+    if (opus case final list?)
+      for (final e in list)
+        if (e.paraType == 2)
+          if (e.pic?.pics?.firstOrNull?.url case final url?)
+            SourceModel(url: url),
+  ];
 
   @override
   void onInit() {
     super.onInit();
-    id = args['id']!;
-    type = args['type']!;
+    id = args['id']?.toString() ?? '';
+    type = args['type'] as ArticleType? ?? .opus;
+    url = type == .read
+        ? 'https://www.bilibili.com/read/cv$id'
+        : 'https://www.bilibili.com/opus/$id';
+    commentType = type.replyType;
 
     // to opus
     if (type == .read) {
       UrlUtils.parseRedirectUrl('https://www.bilibili.com/read/cv$id/').then((
         url,
       ) {
+        if (isClosed) return;
         if (url != null) {
           final opusId = PiliScheme.uriDigitRegExp.firstMatch(url)?.group(1);
           if (opusId != null) {
             id = opusId;
             type = .opus;
           }
-          Get.putOrFind(() => this, tag: type.name + id);
         }
         init();
       });
@@ -96,21 +105,24 @@ class ArticleController extends CommonDynController
 
   Future<bool> queryOpus(String opusId) async {
     final res = await DynamicsHttp.opusDetail(opusId: opusId);
+    if (isClosed) return false;
     if (res case Success(:final response)) {
       //fallback
-      if (response.fallback?.id != null) {
-        id = response.fallback!.id!;
+      if (response.fallback?.id case final fallbackId?) {
+        id = fallbackId;
         type = .read;
         init();
         return false;
       }
       opusData = response;
-      commentType = response.basic!.commentType!;
-      commentId = int.parse(response.basic!.commentIdStr!);
+      if (response.basic?.commentType case final cType?) {
+        commentType = cType;
+      }
+      commentId = int.tryParse(response.basic?.commentIdStr ?? '') ?? 0;
       if (showDynActionBar) {
         if (response.modules.moduleStat != null) {
           stats.value = response.modules.moduleStat;
-        } else {
+        } else if (commentId != 0) {
           getArticleInfo();
         }
       }
@@ -125,9 +137,16 @@ class ArticleController extends CommonDynController
   }
 
   Future<bool> queryRead(int cvid) async {
+    parsedHtml = null;
     final res = await DynamicsHttp.articleView(cvId: cvid);
+    if (isClosed) return false;
     if (res case Success(:final response)) {
       articleData = response;
+      if (response.opus?.content == null &&
+          response.type != 3 &&
+          response.content != null) {
+        parsedHtml = parser.parse(response.content!);
+      }
       summary
         ..author ??= response.author
         ..title ??= response.title
@@ -146,6 +165,7 @@ class ArticleController extends CommonDynController
   // stats
   Future<bool> getArticleInfo([bool isGetCover = false]) async {
     final res = await DynamicsHttp.articleInfo(cvId: commentId);
+    if (isClosed) return false;
     if (res case Success(:final response)) {
       summary
         ..cover ??= response.originImageUrls?.firstOrNull
@@ -156,7 +176,7 @@ class ArticleController extends CommonDynController
         forward: DynamicStat(count: response.stats?.share),
         like: DynamicStat(
           count: response.stats?.like,
-          status: response.stats?.like == 1,
+          status: response.like == 1,
         ),
         favorite: DynamicStat(
           count: response.stats?.favorite,
@@ -174,64 +194,100 @@ class ArticleController extends CommonDynController
   // 请求动态内容
   Future<void> _queryContent() async {
     if (type != .read) {
-      isLoaded.value = await queryOpus(id);
+      final loaded = await queryOpus(id);
+      if (isClosed) return;
+      isLoaded.value = loaded;
     } else {
-      commentId = int.parse(id);
-      isLoaded.value = await queryRead(commentId);
+      final parsedId = int.tryParse(id);
+      if (parsedId == null) {
+        loadingState.value = const Error('无效的文章ID');
+        return;
+      }
+      commentId = parsedId;
+      final loaded = await queryRead(commentId);
+      if (isClosed) return;
+      isLoaded.value = loaded;
     }
     if (isLoaded.value) {
-      queryData();
-      if (Accounts.heartbeat.isLogin && !Pref.historyPause) {
-        VideoHttp.historyReport(aid: commentId, type: 5);
+      if (commentId != 0) {
+        queryData();
+        if (Accounts.heartbeat.isLogin && !Pref.historyPause) {
+          VideoHttp.historyReport(aid: commentId, type: 5);
+        }
+      } else {
+        loadingState.value = const Success(null);
       }
     }
   }
 
+  bool _isFaving = false;
   Future<void> onFav() async {
+    if (_isFaving) return;
     final favorite = stats.value?.favorite;
     if (favorite == null) return;
-    final isFav = favorite.status ?? false;
-    final res = type == .read
-        ? isFav
-              ? await FavHttp.delFavArticle(id: commentId)
-              : await FavHttp.addFavArticle(id: commentId)
-        : await FavHttp.communityAction(opusId: id, action: isFav ? 4 : 3);
-    if (res.isSuccess) {
-      favorite
-        ..status = !isFav
-        ..count = (favorite.count ?? 0) + (isFav ? -1 : 1);
-      stats.refresh();
-      SmartDialog.showToast('${isFav ? '取消' : ''}收藏成功');
-    } else {
-      res.toast();
+    _isFaving = true;
+    try {
+      final isFav = favorite.status ?? false;
+      final res = type == .read
+          ? isFav
+                ? await FavHttp.delFavArticle(id: commentId)
+                : await FavHttp.addFavArticle(id: commentId)
+          : await FavHttp.communityAction(opusId: id, action: isFav ? 4 : 3);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        favorite
+          ..status = !isFav
+          ..count = (favorite.count ?? 0) + (isFav ? -1 : 1);
+        stats.refresh();
+        SmartDialog.showToast('${isFav ? '取消' : ''}收藏成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isFaving = false;
     }
   }
 
+  bool _isLiking = false;
   Future<void> onLike() async {
+    if (_isLiking) return;
     final like = stats.value?.like;
     if (like == null) return;
-    final isLike = like.status ?? false;
-    final res = await DynamicsHttp.thumbDynamic(
-      dynamicId: opusData?.idStr ?? articleData?.dynIdStr,
-      up: isLike ? 2 : 1,
-    );
-    if (res.isSuccess) {
-      like
-        ..status = !isLike
-        ..count = (like.count ?? 0) + (isLike ? -1 : 1);
-      stats.refresh();
-      SmartDialog.showToast(!isLike ? '点赞成功' : '取消赞');
-    } else {
-      res.toast();
+    _isLiking = true;
+    try {
+      final isLike = like.status ?? false;
+      final res = await DynamicsHttp.thumbDynamic(
+        dynamicId: opusData?.idStr ?? articleData?.dynIdStr,
+        up: isLike ? 2 : 1,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        like
+          ..status = !isLike
+          ..count = (like.count ?? 0) + (isLike ? -1 : 1);
+        stats.refresh();
+        SmartDialog.showToast(!isLike ? '点赞成功' : '取消赞');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isLiking = false;
     }
   }
 
   @override
   Future<void> onReload() {
     if (!isLoaded.value) {
-      return Future.syncValue(null);
+      loadingState.value = LoadingState.loading();
+      return _queryContent();
     }
     return super.onReload();
+  }
+
+  @override
+  void onClose() {
+    parsedHtml = null;
+    super.onClose();
   }
 }
 

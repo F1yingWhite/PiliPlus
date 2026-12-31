@@ -21,11 +21,19 @@ class SegmentModel implements Comparable<SegmentModel> {
     SegmentItemModel model,
     BlockConfigMixin? config,
   ) {
-    final segmentType = SegmentType.values.byName(model.category);
-    final segment = (model.segment[0], model.segment[1]);
+    final resolvedType = SegmentType.values.asNameMap()[model.category];
+    final segmentType = resolvedType ?? SegmentType.sponsor;
+    final hasValidSegment = model.segment.length >= 2;
+    final segment = hasValidSegment
+        ? (model.segment[0], model.segment[1])
+        : const (0, 0);
     SkipType skipType;
-    if (config != null) {
-      skipType = config.blockSettings[segmentType.index].second;
+    if (resolvedType == null || !hasValidSegment) {
+      skipType = SkipType.disable;
+    } else if (config != null) {
+      skipType = segmentType.index < config.blockSettings.length
+          ? config.blockSettings[segmentType.index].second
+          : SkipType.disable;
       if (skipType != SkipType.showOnly) {
         if (segment.isEq || segment.length < config.blockLimit) {
           skipType = SkipType.showOnly;

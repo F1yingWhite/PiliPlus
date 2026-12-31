@@ -6,8 +6,11 @@ class Category {
   Category({this.categoryList});
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
-    categoryList: (json['category_list'] as List<dynamic>?)
-        ?.map((e) => CategoryList.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    categoryList: json['category_list'] is List
+        ? (json['category_list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(CategoryList.fromJson)
+              .toList()
+        : null,
   );
 }

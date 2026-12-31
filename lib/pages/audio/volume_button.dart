@@ -62,8 +62,9 @@ class _VolumeButtonState extends State<VolumeButton> {
 
   void _scheduleDismiss([_]) {
     _timer ??= Timer(const Duration(milliseconds: 100), () {
-      _controller.hide();
       _timer = null;
+      if (!mounted) return;
+      _controller.hide();
     });
   }
 
@@ -211,15 +212,30 @@ class _VolumeWidget extends SingleChildRenderObjectWidget {
   final Offset offset;
 
   @override
-  RenderObject createRenderObject(BuildContext context) {
+  _RenderVolumeWidget createRenderObject(BuildContext context) {
     return _RenderVolumeWidget(offset: offset);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderVolumeWidget renderObject,
+  ) {
+    renderObject.offset = offset;
   }
 }
 
 class _RenderVolumeWidget extends RenderProxyBox {
-  _RenderVolumeWidget({required this.offset});
+  _RenderVolumeWidget({required Offset offset}) : _anchorOffset = offset;
 
-  final Offset offset;
+  Offset _anchorOffset;
+  Offset get offset => _anchorOffset;
+  set offset(Offset value) {
+    if (_anchorOffset == value) return;
+    _anchorOffset = value;
+    markNeedsLayout();
+  }
+
   late Offset _offset;
 
   @override
@@ -232,8 +248,11 @@ class _RenderVolumeWidget extends RenderProxyBox {
             .size;
     size = constraints.biggest;
     _offset = Offset(
-      math.min(offset.dx - (childSize.width / 2), size.width - childSize.width),
-      math.min(offset.dy, size.height) - childSize.height,
+      math.min(
+        _anchorOffset.dx - (childSize.width / 2),
+        size.width - childSize.width,
+      ),
+      math.min(_anchorOffset.dy, size.height) - childSize.height,
     );
   }
 

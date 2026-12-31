@@ -54,10 +54,11 @@ class BiliProtoWriter {
 }
 
 class _ProtoField {
-  const _ProtoField(this.number, this.wire, this.data);
+  const _ProtoField(this.number, this.wire, {this.data, this.varint});
   final int number;
   final int wire;
-  final Uint8List data;
+  final Uint8List? data;
+  final int? varint;
 }
 
 class _ProtoReader {
@@ -77,6 +78,8 @@ class _ProtoReader {
       final b = _bytes[_pos++];
       if (shift < 63) {
         result |= (b & 0x7F) << shift;
+      } else {
+        result |= (b & 0x01) << 63;
       }
       if ((b & 0x80) == 0) return result;
       shift += 7;
@@ -94,25 +97,15 @@ class _ProtoReader {
     _pos += len;
     return slice;
   }
-
-  Uint8List readVarintRaw() {
-    final start = _pos;
-    for (var i = 0; i < 10; i++) {
-      if (_pos >= _bytes.length) {
-        throw const FormatException('Unexpected EOF while reading varint');
-      }
-      final b = _bytes[_pos++];
-      if ((b & 0x80) == 0) {
-        return Uint8List.sublistView(_bytes, start, _pos);
-      }
-    }
-    throw const FormatException('Malformed varint (>10 bytes)');
-  }
 }
 
 /// Minimal Protobuf wire message reader supporting unknown-field tolerance.
 class BiliProtoMessage {
-  BiliProtoMessage(Uint8List bytes) {
+  BiliProtoMessage._empty() : _fields = const <_ProtoField>[];
+
+  static final BiliProtoMessage empty = BiliProtoMessage._empty();
+
+  BiliProtoMessage(Uint8List bytes) : _fields = <_ProtoField>[] {
     if (bytes.isEmpty) return;
     final reader = _ProtoReader(bytes);
     while (!reader.eof) {
@@ -122,35 +115,41 @@ class BiliProtoMessage {
       if (fieldNumber <= 0) {
         throw const FormatException('Invalid protobuf field number');
       }
-      final Uint8List data;
       switch (wire) {
         case 0:
-          data = reader.readVarintRaw();
+          _fields.add(
+            _ProtoField(fieldNumber, wire, varint: reader.readVarint()),
+          );
         case 1:
-          data = reader.readBytes(8);
+          _fields.add(
+            _ProtoField(fieldNumber, wire, data: reader.readBytes(8)),
+          );
         case 2:
           final len = reader.readVarint();
-          data = reader.readBytes(len);
+          _fields.add(
+            _ProtoField(fieldNumber, wire, data: reader.readBytes(len)),
+          );
         case 5:
-          data = reader.readBytes(4);
+          _fields.add(
+            _ProtoField(fieldNumber, wire, data: reader.readBytes(4)),
+          );
         default:
           throw FormatException('Unsupported protobuf wire type: $wire');
       }
-      _fields.add(_ProtoField(fieldNumber, wire, data));
       if (_fields.length > 32768) {
         throw const FormatException('Protobuf message exceeded field limit');
       }
     }
   }
 
-  final List<_ProtoField> _fields = <_ProtoField>[];
+  final List<_ProtoField> _fields;
 
   bool has(int field) => _fields.any((f) => f.number == field);
 
   int number(int field, {int fallback = 0}) {
     for (final f in _fields) {
       if (f.number == field && f.wire == 0) {
-        return _ProtoReader(f.data).readVarint();
+        return f.varint ?? fallback;
       }
     }
     return fallback;
@@ -158,8 +157,9 @@ class BiliProtoMessage {
 
   String text(int field) {
     for (final f in _fields) {
-      if (f.number == field && f.wire == 2) {
-        return utf8.decode(f.data, allowMalformed: true);
+      final data = f.data;
+      if (f.number == field && f.wire == 2 && data != null) {
+        return utf8.decode(data, allowMalformed: true);
       }
     }
     return '';
@@ -168,8 +168,9 @@ class BiliProtoMessage {
   List<String> texts(int field) {
     final out = <String>[];
     for (final f in _fields) {
-      if (f.number == field && f.wire == 2) {
-        final s = utf8.decode(f.data, allowMalformed: true);
+      final data = f.data;
+      if (f.number == field && f.wire == 2 && data != null) {
+        final s = utf8.decode(data, allowMalformed: true);
         if (s.isNotEmpty) out.add(s);
       }
     }
@@ -178,18 +179,20 @@ class BiliProtoMessage {
 
   BiliProtoMessage message(int field) {
     for (final f in _fields) {
-      if (f.number == field && f.wire == 2) {
-        return BiliProtoMessage(f.data);
+      final data = f.data;
+      if (f.number == field && f.wire == 2 && data != null) {
+        return BiliProtoMessage(data);
       }
     }
-    return BiliProtoMessage(Uint8List(0));
+    return empty;
   }
 
   List<BiliProtoMessage> messages(int field) {
     final out = <BiliProtoMessage>[];
     for (final f in _fields) {
-      if (f.number == field && f.wire == 2) {
-        out.add(BiliProtoMessage(f.data));
+      final data = f.data;
+      if (f.number == field && f.wire == 2 && data != null) {
+        out.add(BiliProtoMessage(data));
       }
     }
     return out;

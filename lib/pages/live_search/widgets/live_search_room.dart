@@ -36,7 +36,7 @@ class LiveCardVSearch extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: Style.aspectRatio,
                   child: NetworkImgLayer.adaptive(
-                    src: item.cover!,
+                    src: item.cover,
                     borderRadius: const .vertical(top: .circular(12)),
                   ),
                 ),
@@ -51,7 +51,7 @@ class LiveCardVSearch extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(5, 8, 5, 4),
               child: Text(
-                item.title.toString(),
+                item.title ?? '',
                 textAlign: TextAlign.start,
                 style: const TextStyle(
                   letterSpacing: 0.3,
@@ -82,11 +82,16 @@ class LiveCardVSearch extends StatelessWidget {
         ),
       ),
       child: Row(
+        spacing: 4,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            item.name.toString(),
-            style: const TextStyle(fontSize: 11, color: Colors.white),
+          Flexible(
+            child: Text(
+              item.name ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
           ),
           if (item.watchedShow?.textLarge case final textLarge?)
             Text(

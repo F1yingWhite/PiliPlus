@@ -19,6 +19,7 @@ import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -56,14 +57,16 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
   Future<void> _onChanged([bool? val]) async {
     val ??= !ctr.dynamicColor.value;
     if (val && !await MyApp.initPlatformState()) {
+      if (!mounted) return;
       SmartDialog.showToast('设备可能不支持动态取色');
       if (kReleaseMode) {
         return;
       }
     }
+    if (!mounted) return;
     ctr.dynamicColor.value = val;
     await GStorage.setting.put(SettingBoxKey.dynamicColor, val);
-    Get.updateMyAppTheme();
+    if (mounted) Get.updateMyAppTheme();
   }
 
   late ThemeData theme;
@@ -83,6 +86,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
     return SimpleScaffold(
       appBar: AppBar(title: const Text('选择应用主题')),
       body: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverList.list(
             children: [
@@ -98,19 +102,18 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
                           .toList(),
                     ),
                   );
-                  if (result != null) {
-                    try {
-                      Get.find<MineController>().themeType.value = result;
-                    } catch (_) {}
-                    ctr.themeType.value = result;
-                    GStorage.setting.put(
-                      SettingBoxKey.themeMode,
-                      result.index,
-                    );
-                    Get.changeThemeMode(
-                      ThemeUtils.themeMode = result.toThemeMode,
-                    );
-                  }
+                  if (!mounted || result == null) return;
+                  try {
+                    Get.find<MineController>().themeType.value = result;
+                  } catch (_) {}
+                  ctr.themeType.value = result;
+                  GStorage.setting.put(
+                    SettingBoxKey.themeMode,
+                    result.index,
+                  );
+                  Get.changeThemeMode(
+                    ThemeUtils.themeMode = result.toThemeMode,
+                  );
                 },
                 leading: const Icon(Icons.flashlight_on_outlined),
                 title: Text('主题模式', style: titleStyle),
@@ -146,7 +149,7 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
                   },
                 ),
               ),
-              if (!Platform.isIOS)
+              if (!Platform.isIOS && !PlatformUtils.isOhos)
                 Obx(
                   () => ListTile(
                     title: const Text('动态取色'),
@@ -192,10 +195,13 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
         children: [
           Builder(
             builder: (context) {
-              final isCurr = currentColor > colorThemeTypes.length;
+              final isCurr = currentColor >= colorThemeTypes.length;
               final color = isCurr
                   ? Color(currentColor)
-                  : colorThemeTypes[currentColor].color;
+                  : colorThemeTypes[currentColor.clamp(
+                      0,
+                      colorThemeTypes.length - 1,
+                    )].color;
               return GestureDetector(
                 behavior: .opaque,
                 onTap: () {
@@ -296,6 +302,8 @@ class _Preview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    final isPureBlack = colorScheme.surface == Colors.black;
+    final isDark = colorScheme.isDark;
     const cardH = SizedBox(
       height: 110,
       child: VideoCardHSkeleton(skeleton: false),
@@ -319,9 +327,19 @@ class _Preview extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: const .all(.circular(25)),
-                      color: colorScheme.onSecondaryContainer.withValues(
-                        alpha: 0.05,
-                      ),
+                      color: isDark
+                          ? colorScheme.surfaceContainerHigh
+                          : colorScheme.onSecondaryContainer.withValues(
+                              alpha: 0.05,
+                            ),
+                      border: isDark
+                          ? Border.all(
+                              color: colorScheme.outlineVariant.withValues(
+                                alpha: 0.16,
+                              ),
+                              width: 0.5,
+                            )
+                          : null,
                     ),
                     child: Row(
                       children: [
@@ -345,7 +363,9 @@ class _Preview extends StatelessWidget {
               IconButton(
                 style: IconButton.styleFrom(
                   padding: .zero,
-                  backgroundColor: colorScheme.onInverseSurface,
+                  backgroundColor: isPureBlack
+                      ? colorScheme.surfaceContainerHigh
+                      : colorScheme.onInverseSurface,
                 ),
                 onPressed: () {},
                 icon: Icon(

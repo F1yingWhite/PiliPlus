@@ -14,6 +14,18 @@ class RankPage extends StatefulWidget {
 
 class _RankPageState extends State<RankPage>
     with AutomaticKeepAliveClientMixin {
+  static final _tabs = RankType.values
+      .map((e) => VerticalTab(text: e.label))
+      .toList();
+  static final _pages = RankType.values
+      .map(
+        (item) => ZonePage(
+          rid: item.rid,
+          seasonType: item.seasonType,
+        ),
+      )
+      .toList();
+
   final RankController _rankController = Get.put(RankController());
 
   @override
@@ -30,14 +42,7 @@ class _RankPageState extends State<RankPage>
           child: TabBarView(
             physics: const NeverScrollableScrollPhysics(),
             controller: _rankController.tabController,
-            children: RankType.values
-                .map(
-                  (item) => ZonePage(
-                    rid: item.rid,
-                    seasonType: item.seasonType,
-                  ),
-                )
-                .toList(),
+            children: _pages,
           ),
         ),
       ],
@@ -52,7 +57,7 @@ class _RankPageState extends State<RankPage>
       indicatorSize: .tab,
       controller: _rankController.tabController,
       padding: .only(bottom: MediaQuery.paddingOf(context).bottom + 105),
-      tabs: RankType.values.map((e) => VerticalTab(text: e.label)).toList(),
+      tabs: _tabs,
       onTap: (index) {
         if (!_rankController.tabController.indexIsChanging) {
           _rankController.animateToTop();

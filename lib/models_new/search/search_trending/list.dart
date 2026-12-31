@@ -15,8 +15,11 @@ class SearchTrendingItemModel {
 
   factory SearchTrendingItemModel.fromJson(Map<String, dynamic> json) =>
       SearchTrendingItemModel(
-        keyword: json['keyword'] as String,
-        showName: json['show_name'] ?? json['keyword'],
+        keyword: (json['keyword'] as String?) ?? '',
+        showName:
+            (json['show_name'] as String?) ??
+            (json['keyword'] as String?) ??
+            '',
         icon: json['icon'] as String?,
         showLiveIcon: json['show_live_icon'] as bool?,
         recommendReason: (json['recommend_reason'] as String?)?.replaceFirst(

@@ -87,9 +87,9 @@ class BottomControl extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 7),
-            child: Obx(
-              () => Offstage(
-                offstage: !controller.showControls.value,
+            child: _ToolbarStatusVisibility(
+              animation: toolbarAnimCtr,
+              child: RepaintBoundary(
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
@@ -114,32 +114,55 @@ class BottomControl extends StatelessWidget {
                         onExit: enableHover ? _onExit : null,
                       ),
                     ),
-                    if (controller.enableBlock &&
-                        videoDetailController.segmentProgressList.isNotEmpty)
+                    if (controller.enableBlock)
                       Positioned(
                         left: 0,
                         right: 0,
                         bottom: 5.25,
-                        child: SegmentProgressBar(
-                          segments: videoDetailController.segmentProgressList,
+                        child: Obx(
+                          () =>
+                              videoDetailController
+                                  .segmentProgressList
+                                  .isNotEmpty
+                              ? SegmentProgressBar(
+                                  segments:
+                                      videoDetailController.segmentProgressList,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ),
-                    if (controller.showViewPoints &&
-                        videoDetailController.viewPointList.isNotEmpty &&
-                        videoDetailController.showVP.value)
-                      Padding(
-                        padding: const .only(bottom: 8.75),
-                        child: ViewPointSegmentProgressBar(
-                          segments: videoDetailController.viewPointList,
-                          onSeek: PlatformUtils.isDesktop
-                              ? controller.seekTo
-                              : null,
-                        ),
+                    if (controller.showViewPoints)
+                      Obx(
+                        () =>
+                            videoDetailController.viewPointList.isNotEmpty &&
+                                videoDetailController.showVP.value
+                            ? Padding(
+                                padding: const .only(bottom: 8.75),
+                                child: ViewPointSegmentProgressBar(
+                                  segments: videoDetailController.viewPointList,
+                                  onSeek: PlatformUtils.isDesktop
+                                      ? controller.seekTo
+                                      : null,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                    if (videoDetailController.showDmTrendChart.value)
-                      if (videoDetailController.dmTrend.value?.dataOrNull
-                          case final list?)
-                        buildDmChart(primary, list, videoDetailController, 4.5),
+                    Obx(
+                      () {
+                        if (videoDetailController.showDmTrendChart.value) {
+                          if (videoDetailController.dmTrend.value?.dataOrNull
+                              case final list?) {
+                            return buildDmChart(
+                              primary,
+                              list,
+                              videoDetailController,
+                              4.5,
+                            );
+                          }
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -149,5 +172,66 @@ class BottomControl extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _ToolbarStatusVisibility extends ToolbarStatusVisibility {
+  const _ToolbarStatusVisibility({
+    required super.animation,
+    required super.child,
+  });
+}
+
+class ToolbarStatusVisibility extends StatefulWidget {
+  const ToolbarStatusVisibility({
+    super.key,
+    required this.animation,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<ToolbarStatusVisibility> createState() =>
+      _ToolbarStatusVisibilityState();
+}
+
+class _ToolbarStatusVisibilityState extends State<ToolbarStatusVisibility> {
+  late bool _visible;
+
+  @override
+  void initState() {
+    super.initState();
+    _visible = widget.animation.status != AnimationStatus.dismissed;
+    widget.animation.addStatusListener(_onStatusChanged);
+  }
+
+  @override
+  void didUpdateWidget(ToolbarStatusVisibility oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      oldWidget.animation.removeStatusListener(_onStatusChanged);
+      widget.animation.addStatusListener(_onStatusChanged);
+      _visible = widget.animation.status != AnimationStatus.dismissed;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatusChanged);
+    super.dispose();
+  }
+
+  void _onStatusChanged(AnimationStatus status) {
+    final visible = status != AnimationStatus.dismissed;
+    if (_visible != visible && mounted) {
+      setState(() => _visible = visible);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _visible ? widget.child : const SizedBox.shrink();
   }
 }

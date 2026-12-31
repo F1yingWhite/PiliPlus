@@ -48,7 +48,11 @@ class PgcRankItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(item.title!),
+                      child: Text(
+                        item.title ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     if (item.newEp?.indexShow?.isNotEmpty == true) ...[
                       Text(
@@ -63,19 +67,21 @@ class PgcRankItem extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                     ],
-                    Row(
-                      children: [
-                        StatWidget(
-                          type: StatType.play,
-                          value: item.stat!.view,
-                        ),
-                        const SizedBox(width: 8),
-                        StatWidget(
-                          type: StatType.follow,
-                          value: item.stat!.follow,
-                        ),
-                      ],
-                    ),
+                    if (item.stat case final stat?)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          StatWidget(
+                            type: StatType.play,
+                            value: stat.view,
+                          ),
+                          StatWidget(
+                            type: StatType.follow,
+                            value: stat.follow,
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),

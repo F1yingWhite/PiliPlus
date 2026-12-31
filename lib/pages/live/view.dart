@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
-import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/button/more_btn.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -52,16 +53,15 @@ class _LivePageState extends State<LivePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Container(
-      clipBehavior: Clip.hardEdge,
-      margin: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
-      decoration: const BoxDecoration(borderRadius: Style.mdRadius),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
       child: refreshIndicator(
         key: controller.refreshKey,
         onRefresh: controller.onRefresh,
         child: CustomScrollView(
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             Obx(() => _buildTop(controller.topState.value)),
             Obx(() => _buildBody(controller.loadingState.value)),
@@ -76,13 +76,13 @@ class _LivePageState extends State<LivePage>
     final list = data.second?.cardData?.areaEntranceV3?.list;
     if (list == null) return const SliverToBoxAdapter();
 
-    final areaHeight = 10.0 + textScaler.scale(14);
+    final areaHeight = math.max(40.0, 10.0 + textScaler.scale(14));
     final area = _buildLiveArea(list, areaHeight);
 
     final follow = data.first;
     if (follow != null) {
       return LiveSliverPinnedHeader(
-        areaHeight: areaHeight + 16 /* padding */,
+        areaHeight: areaHeight + 8 /* padding */,
         backgroundColor: colorScheme.surface,
         callback: controller.onTopHeightChanged,
         child: Column(
@@ -98,14 +98,46 @@ class _LivePageState extends State<LivePage>
     );
   }
 
+  Widget _liveAreaActionButton({
+    required String tooltip,
+    required Widget icon,
+    required double iconSize,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox.square(
+      dimension: 40,
+      child: IconButton(
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        onPressed: onPressed,
+        icon: Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colorScheme.secondaryContainer,
+          ),
+          child: IconTheme(
+            data: IconThemeData(
+              size: iconSize,
+              color: colorScheme.onSecondaryContainer,
+            ),
+            child: icon,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLiveArea(List<CardLiveItem> list, double areaHeight) {
     return Padding(
-      padding: const .symmetric(vertical: 8.0),
+      padding: const .symmetric(vertical: 4.0),
       child: Row(
         children: [
           Expanded(
             child: SizedBox(
-              // 10+14*textScaler
+              // max(40, 10+14*textScaler)
               height: areaHeight,
               child: Obx(() {
                 final areaIndex = controller.areaIndex.value;
@@ -113,25 +145,46 @@ class _LivePageState extends State<LivePage>
                   scrollDirection: .horizontal,
                   padding: const .only(right: 8),
                   physics: const AlwaysScrollableScrollPhysics(),
+                  addAutomaticKeepAlives: false,
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, index) {
                     final isFirst = index == 0;
                     late final item = list[index - 1];
                     final isCurr = index == areaIndex;
-                    return SearchText(
-                      height: 1,
-                      fontSize: 14,
-                      padding: const .symmetric(horizontal: 8, vertical: 5),
-                      text: isFirst ? '推荐' : item.title!,
-                      bgColor: isCurr
-                          ? colorScheme.secondaryContainer
-                          : Colors.transparent,
-                      textColor: isCurr
-                          ? colorScheme.onSecondaryContainer
-                          : null,
-                      onTap: (_) => controller.onSelectArea(
-                        index,
-                        isFirst ? null : item,
+                    return Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: const .all(.circular(6)),
+                        onTap: () => controller.onSelectArea(
+                          index,
+                          isFirst ? null : item,
+                        ),
+                        child: Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: isCurr
+                                  ? colorScheme.secondaryContainer
+                                  : Colors.transparent,
+                              borderRadius: const .all(.circular(6)),
+                            ),
+                            child: Padding(
+                              padding: const .symmetric(
+                                horizontal: 8,
+                                vertical: 5,
+                              ),
+                              child: Text(
+                                isFirst ? '推荐' : item.title ?? '',
+                                style: TextStyle(
+                                  height: 1,
+                                  fontSize: 14,
+                                  color: isCurr
+                                      ? colorScheme.onSecondaryContainer
+                                      : colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   },
@@ -140,24 +193,21 @@ class _LivePageState extends State<LivePage>
               }),
             ),
           ),
-          iconButton(
-            size: 26,
-            iconSize: 18,
-            context: context,
-            tooltip: '切换${controller.showFirstFrame ? '封面' : '首帧'}',
-            icon: controller.showFirstFrame
-                ? const Icon(MdiIcons.alphaFBox)
-                : const Icon(MdiIcons.image),
-            onPressed: () {
-              controller.showFirstFrame = !controller.showFirstFrame;
-              setState(() {});
-            },
-          ),
-          const SizedBox(width: 8),
-          iconButton(
-            size: 26,
+          Obx(() {
+            final showFirstFrame = controller.showFirstFrame.value;
+            return _liveAreaActionButton(
+              iconSize: 18,
+              tooltip: '切换${showFirstFrame ? '封面' : '首帧'}',
+              icon: showFirstFrame
+                  ? const Icon(MdiIcons.alphaFBox)
+                  : const Icon(MdiIcons.image),
+              onPressed: () {
+                controller.showFirstFrame.value = !showFirstFrame;
+              },
+            );
+          }),
+          _liveAreaActionButton(
             iconSize: 16,
-            context: context,
             tooltip: '游戏赛事',
             icon: const Icon(Icons.gamepad),
             onPressed: () => Get.toNamed(
@@ -169,11 +219,8 @@ class _LivePageState extends State<LivePage>
               },
             ),
           ),
-          const SizedBox(width: 8),
-          iconButton(
-            size: 26,
+          _liveAreaActionButton(
             iconSize: 16,
-            context: context,
             tooltip: '全部标签',
             icon: const Icon(Icons.widgets),
             onPressed: () => Get.to(const LiveAreaPage()),
@@ -216,6 +263,7 @@ class _LivePageState extends State<LivePage>
                   return ListView.separated(
                     scrollDirection: .horizontal,
                     padding: const .only(bottom: 8),
+                    addAutomaticKeepAlives: false,
                     separatorBuilder: (_, _) => const SizedBox(width: 12),
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemBuilder: (context, index) {
@@ -225,7 +273,7 @@ class _LivePageState extends State<LivePage>
                         height: 1,
                         fontSize: 13,
                         padding: const .symmetric(horizontal: 8, vertical: 5),
-                        text: item.name!,
+                        text: item.name ?? '',
                         bgColor: isCurr
                             ? colorScheme.secondaryContainer
                             : Colors.transparent,
@@ -242,26 +290,32 @@ class _LivePageState extends State<LivePage>
               ),
             ),
           response != null && response.isNotEmpty
-              ? SliverGrid.builder(
-                  gridDelegate: gridDelegate,
-                  itemBuilder: (context, index) {
-                    if (index == response.length - 1) {
-                      controller.onLoadMore();
-                    }
-                    final item = response[index];
-                    if (item is LiveCardList) {
+              ? Obx(() {
+                  final showFirstFrame = controller.showFirstFrame.value;
+                  return SliverGrid.builder(
+                    gridDelegate: gridDelegate,
+                    addAutomaticKeepAlives: false,
+                    itemBuilder: (context, index) {
+                      if (index >= response.length - 4) {
+                        controller.onLoadMore();
+                      }
+                      final item = response[index];
+                      if (item is LiveCardList) {
+                        final smallCard = item.cardData?.smallCardV1;
+                        if (smallCard == null) return const SizedBox.shrink();
+                        return LiveCardVApp(
+                          item: smallCard,
+                          showFirstFrame: showFirstFrame,
+                        );
+                      }
                       return LiveCardVApp(
-                        item: item.cardData!.smallCardV1!,
-                        showFirstFrame: controller.showFirstFrame,
+                        item: item,
+                        showFirstFrame: showFirstFrame,
                       );
-                    }
-                    return LiveCardVApp(
-                      item: item,
-                      showFirstFrame: controller.showFirstFrame,
-                    );
-                  },
-                  itemCount: response.length,
-                )
+                    },
+                    itemCount: response.length,
+                  );
+                })
               : HttpError(onReload: controller.onReload),
         ],
       ),
@@ -328,12 +382,15 @@ class _LivePageState extends State<LivePage>
         scrollDirection: Axis.horizontal,
         controller: controller.followController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           SliverFixedExtentList.builder(
             itemExtent: 70,
+            addAutomaticKeepAlives: false,
             itemCount: totalCount > listLength ? listLength + 1 : listLength,
             itemBuilder: (context, index) {
               if (index == listLength) {
+                final isPureBlack = colorScheme.surface == Colors.black;
                 return Align(
                   alignment: const Alignment(0, -0.3),
                   child: GestureDetector(
@@ -343,7 +400,17 @@ class _LivePageState extends State<LivePage>
                       height: 40,
                       decoration: BoxDecoration(
                         shape: .circle,
-                        color: colorScheme.onInverseSurface,
+                        color: isPureBlack
+                            ? colorScheme.surfaceContainerHigh
+                            : colorScheme.onInverseSurface,
+                        border: isPureBlack
+                            ? Border.all(
+                                color: colorScheme.outlineVariant.withValues(
+                                  alpha: 0.22,
+                                ),
+                                width: 0.5,
+                              )
+                            : null,
                       ),
                       child: Icon(
                         Icons.keyboard_arrow_right,
@@ -390,7 +457,7 @@ class _LivePageState extends State<LivePage>
                           ),
                         ),
                         Text(
-                          item.uname!,
+                          item.uname ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, height: 1),

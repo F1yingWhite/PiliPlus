@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat_detail.dart';
@@ -6,6 +8,7 @@ import 'package:PiliPlus/pages/download/download/controller.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/scroll_offset_helper.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart'
     show ExtendedNestedScrollController;
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -49,16 +52,29 @@ class LocalIntroController extends CommonIntroController {
   @override
   void onInit() {
     super.onInit();
+    unawaited(GStorage.ensureWatchProgressBox());
     videoDetail.value.title = videoDetailCtr.args['title'];
-    final controller = Get.find<DownloadController>();
-    list = RxList<BiliDownloadEntryInfo>(controller.episodes);
+    final episodes = Get.isRegistered<DownloadController>()
+        ? Get.find<DownloadController>().episodes
+        : [videoDetailCtr.entry];
+    list = RxList<BiliDownloadEntryInfo>(episodes);
     final currCid = videoDetailCtr.cid.value;
-    final index = list.indexWhere((e) => e.cid == currCid);
+    var index = list.indexWhere((e) => e.cid == currCid);
+    if (index < 0) {
+      final entry = videoDetailCtr.entry;
+      final existingIdx = list.indexOf(entry);
+      if (existingIdx >= 0) {
+        index = existingIdx;
+      } else {
+        list.add(entry);
+        index = list.length - 1;
+      }
+    }
     this.index.value = index;
     if (PlatformUtils.isMobile) {
       onVideoDetailChange(list[index]);
     }
-    if (index != 0) {
+    if (index > 0) {
       SchedulerBinding.instance.addPostFrameCallback(jumpToCurr);
     }
   }

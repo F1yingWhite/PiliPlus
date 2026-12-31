@@ -38,7 +38,11 @@ class FollowItem extends StatelessWidget {
           tapTargetSize: .shrinkWrap,
           padding: const .symmetric(horizontal: 15),
           foregroundColor: isFollow ? colorScheme.outline : null,
-          backgroundColor: isFollow ? colorScheme.onInverseSurface : null,
+          backgroundColor: isFollow
+              ? (colorScheme.surface == Colors.black
+                    ? colorScheme.surfaceContainerHigh
+                    : colorScheme.onInverseSurface)
+              : null,
         ),
         child: Text(
           '${isFollow ? '已' : ''}关注',
@@ -54,8 +58,8 @@ class FollowItem extends StatelessWidget {
             onSelect!.call(
               UserModel(
                 mid: item.mid,
-                name: item.uname!,
-                avatar: item.face!,
+                name: item.uname ?? '',
+                avatar: item.face ?? '',
                 selected: true,
               ),
             );
@@ -81,7 +85,7 @@ class FollowItem extends StatelessWidget {
                   crossAxisAlignment: .start,
                   children: [
                     Text(
-                      item.uname!,
+                      item.uname ?? '',
                       maxLines: 1,
                       overflow: .ellipsis,
                       style: const TextStyle(fontSize: 14),

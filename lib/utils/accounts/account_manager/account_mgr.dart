@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/accounts/api_type.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:collection/collection.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -20,6 +21,19 @@ final _setCookieReg = RegExp('(?<=)(,)(?=[^;]+?=)');
 
 class AccountManager extends Interceptor {
   AccountManager();
+
+  static final Map<String, AccountType> _apiAccountMap = () {
+    final map = <String, AccountType>{};
+    for (final type in AccountType.values) {
+      final apis = ApiType.apiTypeSet[type];
+      if (apis != null) {
+        for (final api in apis) {
+          map.putIfAbsent(api, () => type);
+        }
+      }
+    }
+    return map;
+  }();
 
   static String getCookies(List<Cookie> cookies) {
     // Sort cookies by path (longer path first).
@@ -52,6 +66,10 @@ class AccountManager extends Interceptor {
       );
     }
 
+    if (account is AnonymousAccount) {
+      account.ensureBuvidInitialized();
+    }
+
     final isApp = path.startsWith(HttpString.appBaseUrl);
 
     if (isApp && options.responseType == ResponseType.bytes) {
@@ -81,15 +99,22 @@ class AccountManager extends Interceptor {
       account.cookieJar
           .loadForRequest(options.uri)
           .then((cookies) {
-            final previousCookies =
-                options.headers[HttpHeaders.cookieHeader] as String?;
-            final newCookies = getCookies([
-              ...?previousCookies
-                  ?.split(';')
-                  .where((e) => e.isNotEmpty)
-                  .map(Cookie.fromSetCookieValue),
-              ...cookies,
-            ]);
+            final previousCookies = options.headers[HttpHeaders.cookieHeader];
+            final mergedCookies = <String, Cookie>{};
+            if (previousCookies is String && previousCookies.isNotEmpty) {
+              for (final raw in previousCookies.split(';')) {
+                final trimmed = raw.trim();
+                if (trimmed.isEmpty) continue;
+                try {
+                  final cookie = Cookie.fromSetCookieValue(trimmed);
+                  mergedCookies[cookie.name] = cookie;
+                } catch (_) {}
+              }
+            }
+            for (final cookie in cookies) {
+              mergedCookies[cookie.name] = cookie;
+            }
+            final newCookies = getCookies(mergedCookies.values.toList());
             options.headers[HttpHeaders.cookieHeader] = newCookies.isNotEmpty
                 ? newCookies
                 : '';
@@ -109,22 +134,10 @@ class AccountManager extends Interceptor {
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     if (_boundRequestAccount(response.requestOptions) case final account?) {
-      final future = _saveCookies(
-        account,
-        response,
-      ).whenComplete(() => handler.next(response));
-      assert(() {
-        future.catchError(
-          (Object e, StackTrace s) {
-            throw DioException(
-              requestOptions: response.requestOptions,
-              error: e,
-              stackTrace: s,
-            );
-          },
-        );
-        return true;
-      }());
+      _saveCookies(account, response).then(
+        (_) => handler.next(response),
+        onError: (_, _) => handler.next(response),
+      );
     } else {
       return handler.next(response);
     }
@@ -158,20 +171,35 @@ class AccountManager extends Interceptor {
   }
 
   static void toast(DioException err) {
+    if (err.type == DioExceptionType.cancel ||
+        err.requestOptions.cancelToken?.isCancelled == true) {
+      return;
+    }
     const skipShow = [
       'heartbeat',
       'history/report',
       'roomEntryAction',
       'seg.so',
+      'DmSegMobile',
+      'DmView',
+      'DynRed',
+      'GetTotalUnread',
+      'pbp/data',
+      'videoshot',
+      'viewedVideoSponsorTime',
       'online/total',
       'github',
       'hdslb.com',
       'biliimg.com',
       'site/getCoin',
     ];
-    String url = err.requestOptions.uri.toString();
+    String url = err.requestOptions.uri
+        .replace(query: '')
+        .toString()
+        .replaceFirst('?', '');
     if (kDebugMode) debugPrint('🌹🌹ApiInterceptor: $url\n$err');
-    if (skipShow.any(url.contains) ||
+    if (err.requestOptions.extra['silent'] == true ||
+        skipShow.any(url.contains) ||
         (url.contains('skipSegments') && err.requestOptions.method == 'GET')) {
       // skip
     } else {
@@ -179,36 +207,79 @@ class AccountManager extends Interceptor {
     }
   }
 
+  static Future<Map<String, String>> _loadCookieValues(
+    Account account,
+    Uri uri,
+  ) async {
+    final existing = await account.cookieJar.loadForRequest(uri);
+    return {for (final cookie in existing) cookie.name: cookie.value};
+  }
+
+  static bool _cookieMapsEqual(Map<String, String> a, Map<String, String> b) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
   static Future<void> _saveCookies(Account account, Response response) async {
     final setCookies = response.headers[HttpHeaders.setCookieHeader];
     if (setCookies == null || setCookies.isEmpty) {
       return;
     }
-    final List<Cookie> cookies = setCookies
-        .map((str) => str.split(_setCookieReg))
-        .expand((cookie) => cookie)
-        .where((cookie) => cookie.isNotEmpty)
-        .map(Cookie.fromSetCookieValue)
-        .toList();
+    final List<Cookie> cookies = <Cookie>[];
+    for (final str in setCookies) {
+      for (final raw in str.split(_setCookieReg)) {
+        if (raw.isEmpty) continue;
+        try {
+          cookies.add(Cookie.fromSetCookieValue(raw));
+        } catch (_) {}
+      }
+    }
+    if (cookies.isEmpty) {
+      return;
+    }
     final statusCode = response.statusCode ?? 0;
     final locations = response.headers[HttpHeaders.locationHeader] ?? const [];
     final isRedirectRequest = statusCode >= 300 && statusCode < 400;
     final originalUri = response.requestOptions.uri;
     final realUri = originalUri.resolveUri(response.realUri);
+    final redirectUris = isRedirectRequest && locations.isNotEmpty
+        ? locations
+              .map((location) => response.realUri.resolve(location))
+              .toList(growable: false)
+        : const <Uri>[];
+    final targetUris = <Uri>[realUri, ...redirectUris];
+    List<Map<String, String>>? beforeSnapshots;
+    if (account is LoginAccount) {
+      beforeSnapshots = await Future.wait(
+        targetUris.map((uri) => _loadCookieValues(account, uri)),
+      );
+    }
     await account.cookieJar.saveFromResponse(realUri, cookies);
-    if (isRedirectRequest && locations.isNotEmpty) {
-      final originalUri = response.realUri;
+    if (redirectUris.isNotEmpty) {
       await Future.wait(
-        locations.map(
-          (location) => account.cookieJar.saveFromResponse(
-            // Resolves the location based on the current Uri.
-            originalUri.resolve(location),
-            cookies,
-          ),
+        redirectUris.map(
+          (uri) => account.cookieJar.saveFromResponse(uri, cookies),
         ),
       );
     }
-    await account.onChange();
+    if (beforeSnapshots != null) {
+      final afterSnapshots = await Future.wait(
+        targetUris.map((uri) => _loadCookieValues(account, uri)),
+      );
+      var changed = false;
+      for (var i = 0; i < beforeSnapshots.length; i++) {
+        if (!_cookieMapsEqual(beforeSnapshots[i], afterSnapshots[i])) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        await account.onChange();
+      }
+    }
   }
 
   static bool _skipCookie(String path) {
@@ -217,12 +288,7 @@ class AccountManager extends Interceptor {
 
   static Account _findAccount(String path) => ApiType.loginApi.contains(path)
       ? AnonymousAccount()
-      : Accounts.get(
-          AccountType.values.firstWhere(
-            (i) => ApiType.apiTypeSet[i]?.contains(path) == true,
-            orElse: () => AccountType.main,
-          ),
-        );
+      : Accounts.get(_apiAccountMap[path] ?? AccountType.main);
 
   static Account _bindRequestAccount(RequestOptions options) {
     assert(options.extra['account'] is Account?);
@@ -231,8 +297,9 @@ class AccountManager extends Interceptor {
 
   static Account? _boundRequestAccount(RequestOptions options) {
     final path = options.path;
-    final account = options.extra['account'] as Account;
-    if (account is NoAccount ||
+    final account = options.extra['account'];
+    if (account is! Account ||
+        account is NoAccount ||
         path.startsWith(HttpString.appBaseUrl) ||
         _skipCookie(path)) {
       return null;
@@ -262,7 +329,8 @@ class AccountManager extends Interceptor {
         String desc;
         try {
           desc = PlatformUtils.isMobile
-              ? (await Connectivity().checkConnectivity()).first.desc
+              ? (await Connectivity().checkConnectivity()).firstOrNull?.desc ??
+                    ''
               : '';
         } catch (_) {
           desc = '';
@@ -273,5 +341,14 @@ class AccountManager extends Interceptor {
 }
 
 extension _ConnectivityResultExt on ConnectivityResult {
-  String get desc => const ['蓝牙', 'Wi-Fi', '局域', '流量', '无', '代理', '其他'][index];
+  String get desc => switch (this) {
+    ConnectivityResult.bluetooth => '蓝牙',
+    ConnectivityResult.wifi => 'Wi-Fi',
+    ConnectivityResult.ethernet => '局域',
+    ConnectivityResult.mobile => '流量',
+    ConnectivityResult.none => '无',
+    ConnectivityResult.vpn => '代理',
+    ConnectivityResult.satellite => '卫星',
+    ConnectivityResult.other => '其他',
+  };
 }

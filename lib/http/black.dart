@@ -19,10 +19,10 @@ abstract final class BlackHttp {
         'csrf': Accounts.main.csrf,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(BlackListData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(BlackListData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

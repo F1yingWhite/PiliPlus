@@ -2,6 +2,7 @@ import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models_new/article/article_view/ops.dart';
 import 'package:PiliPlus/models_new/article/article_view/opus.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class ArticleViewData {
   int? id;
@@ -29,20 +30,27 @@ class ArticleViewData {
 
   factory ArticleViewData.fromJson(Map<String, dynamic> json) =>
       ArticleViewData(
-        id: json['id'] as int?,
-        author: json['author'] == null
-            ? null
-            : Avatar.fromJson(json['author'] as Map<String, dynamic>),
-        publishTime: json['publish_time'] as int?,
-        originImageUrls: (json['origin_image_urls'] as List?)?.fromCast(),
-        type: json['type'] as int?,
-        content: json['content'] as String?,
-        dynIdStr: json['dyn_id_str'] as String?,
-        opus: json['opus'] == null
-            ? null
-            : ArticleOpus.fromJson(json['opus'] as Map<String, dynamic>),
-        ops: (json['ops'] as List?)
-            ?.map((e) => ArticleOps.fromJson(e))
-            .toList(),
+        id: safeToInt(json['id']),
+        author: json['author'] is Map<String, dynamic>
+            ? Avatar.fromJson(json['author'] as Map<String, dynamic>)
+            : null,
+        publishTime: safeToInt(json['publish_time']),
+        originImageUrls: json['origin_image_urls'] is List
+            ? (json['origin_image_urls'] as List).fromCast<String>()
+            : null,
+        type: safeToInt(json['type']),
+        content: json['content'] is String ? json['content'] as String : null,
+        dynIdStr: json['dyn_id_str'] is String
+            ? json['dyn_id_str'] as String
+            : null,
+        opus: json['opus'] is Map<String, dynamic>
+            ? ArticleOpus.fromJson(json['opus'] as Map<String, dynamic>)
+            : null,
+        ops: json['ops'] is List
+            ? (json['ops'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(ArticleOps.fromJson)
+                  .toList()
+            : null,
       );
 }

@@ -57,6 +57,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
         title: Text(widget.parentName),
         actions: [
           IconButton(
+            tooltip: '搜索',
             onPressed: () => Get.to(const LiveSearchPage()),
             icon: const Icon(Icons.search),
           ),
@@ -171,7 +172,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            item.name!,
+            item.name ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12),
@@ -204,6 +205,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
                   title: Text(widget.parentName),
                   actions: [
                     IconButton(
+                      tooltip: '关闭',
                       onPressed: Get.back,
                       icon: const Icon(Icons.clear),
                     ),
@@ -213,11 +215,13 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
                 Expanded(
                   child: CustomScrollView(
                     controller: scrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: [
                       ViewSliverSafeArea.bottom(
                         minTop: 12,
                         sliver: SliverGrid.builder(
                           itemCount: list.length,
+                          addAutomaticKeepAlives: false,
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 100,

@@ -104,7 +104,12 @@ class _SlideColorPickerState extends State<SlideColorPicker> {
                 contentPadding: EdgeInsets.zero,
               ),
               onChanged: (value) {
-                _textController.text = value.toUpperCase();
+                final upper = value.toUpperCase();
+                if (upper != value) {
+                  _textController.value = _textController.value.copyWith(
+                    text: upper,
+                  );
+                }
                 if (value.length == 6) {
                   setState(() {
                     _rgb = int.tryParse(value, radix: 16) ?? 0;

@@ -10,14 +10,19 @@ class PopularSeriesOneData {
 
   factory PopularSeriesOneData.fromJson(Map<String, dynamic> json) =>
       PopularSeriesOneData(
-        config: json['config'] == null
-            ? null
-            : PopularSeriesConfig.fromJson(
+        config: json['config'] is Map<String, dynamic>
+            ? PopularSeriesConfig.fromJson(
                 json['config'] as Map<String, dynamic>,
-              ),
-        reminder: json['reminder'] as String?,
-        list: (json['list'] as List<dynamic>?)
-            ?.map((e) => HotVideoItemModel.fromJson(e as Map<String, dynamic>))
-            .toList(),
+              )
+            : null,
+        reminder: json['reminder'] is String
+            ? json['reminder'] as String
+            : null,
+        list: json['list'] is List
+            ? (json['list'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(HotVideoItemModel.fromJson)
+                  .toList()
+            : null,
       );
 }

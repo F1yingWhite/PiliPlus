@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_medal_wall/uinfo_medal.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class LiveContributionRankItem {
   int? uid;
@@ -15,14 +16,17 @@ class LiveContributionRankItem {
     this.uinfoMedal,
   });
 
-  factory LiveContributionRankItem.fromJson(Map<String, dynamic> json) =>
-      LiveContributionRankItem(
-        uid: json['uid'] as int?,
-        name: json['name'] as String?,
-        face: json['face'] as String?,
-        score: json['score'] as int?,
-        uinfoMedal: json['uinfo']?['medal'] == null
-            ? null
-            : UinfoMedal.fromJson(json['uinfo']['medal']),
-      );
+  factory LiveContributionRankItem.fromJson(Map<String, dynamic> json) {
+    final uinfo = json['uinfo'];
+    final medal = uinfo is Map<String, dynamic> ? uinfo['medal'] : null;
+    return LiveContributionRankItem(
+      uid: safeToInt(json['uid']),
+      name: json['name'] is String ? json['name'] as String : null,
+      face: json['face'] is String ? json['face'] as String : null,
+      score: safeToInt(json['score']),
+      uinfoMedal: medal is Map<String, dynamic>
+          ? UinfoMedal.fromJson(medal)
+          : null,
+    );
+  }
 }

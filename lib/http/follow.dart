@@ -23,10 +23,14 @@ abstract final class FollowHttp {
         'order_type': orderType,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowData.fromJson(resData));
     } else {
-      return Error(errorMsg[res.data['code']] ?? res.data['message']);
+      return Error(
+        res.data is Map
+            ? errorMsg[res.data['code']] ?? res.data['message']?.toString()
+            : null,
+      );
     }
   }
 
@@ -45,10 +49,10 @@ abstract final class FollowHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

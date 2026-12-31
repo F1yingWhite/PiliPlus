@@ -40,7 +40,7 @@ extension ListExt<T> on List<T> {
   }
 
   List<R> fromCast<R>() {
-    return List<R>.from(this);
+    return whereType<R>().toList();
   }
 
   T findTargetMedia(

@@ -35,10 +35,10 @@ abstract final class MsgHttp {
         'web_location': 333.40164,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MsgReplyData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MsgReplyData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -57,10 +57,10 @@ abstract final class MsgHttp {
         'web_location': 333.40164,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MsgAtData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MsgAtData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -79,10 +79,10 @@ abstract final class MsgHttp {
         'web_location': 333.40164,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MsgLikeData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MsgLikeData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -103,10 +103,10 @@ abstract final class MsgHttp {
         'web_location': 333.40164,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MsgLikeDetailData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MsgLikeDetailData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -124,14 +124,18 @@ abstract final class MsgHttp {
         'web_location': 333.40164,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)
-            ?.map((e) => MsgSysItem.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(MsgSysItem.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -143,11 +147,12 @@ abstract final class MsgHttp {
         'csrf': csrf,
         'cursor': cursor,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -156,19 +161,25 @@ abstract final class MsgHttp {
     required String bucket,
     required String dir,
   }) async {
+    final MultipartFile file;
+    try {
+      file = await MultipartFile.fromFile(path);
+    } catch (e) {
+      return Error(e.toString());
+    }
     final res = await Request().post(
       Api.uploadImage,
       data: FormData.fromMap({
         'bucket': bucket,
-        'file': await MultipartFile.fromFile(path),
+        'file': file,
         'dir': dir,
         'csrf': Accounts.main.csrf,
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0, 'data': final Map resData}) {
+      return Success(resData);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -178,20 +189,26 @@ abstract final class MsgHttp {
     String? biz,
     CancelToken? cancelToken,
   }) async {
+    final MultipartFile file;
+    try {
+      file = await MultipartFile.fromFile(path);
+    } catch (e) {
+      return Error(e.toString());
+    }
     final res = await Request().post(
       Api.uploadBfs,
       data: FormData.fromMap({
-        'file_up': await MultipartFile.fromFile(path),
+        'file_up': file,
         'category': ?category,
         'biz': ?biz,
         'csrf': Accounts.main.csrf,
       }),
       cancelToken: cancelToken,
     );
-    if (res.data['code'] == 0) {
-      return Success(UploadBfsResData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(UploadBfsResData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -212,10 +229,10 @@ abstract final class MsgHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -236,10 +253,10 @@ abstract final class MsgHttp {
         "rid_str": ?ridStr,
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -260,10 +277,10 @@ abstract final class MsgHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -284,10 +301,10 @@ abstract final class MsgHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -309,10 +326,10 @@ abstract final class MsgHttp {
         'mobi_app': 'android',
       },
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -335,10 +352,10 @@ abstract final class MsgHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -357,14 +374,20 @@ abstract final class MsgHttp {
       'csrf_token': csrf,
       'csrf': csrf,
     });
-    final res = await Request().get(Api.ackSessionMsg, queryParameters: params);
-    if (res.data['code'] == 0) {
+    final res = await Request().get(
+      Api.ackSessionMsg,
+      queryParameters: params,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
       return Error(
-        "message: ${res.data['message']},"
-        " msg: ${res.data['msg']},"
-        " code: ${res.data['code']}",
+        res.data is Map
+            ? "message: ${res.data['message']},"
+                  " msg: ${res.data['msg']},"
+                  " code: ${res.data['code']}"
+            : null,
       );
     }
   }
@@ -443,10 +466,10 @@ abstract final class MsgHttp {
         contentType: Headers.formUrlEncodedContentType,
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -469,10 +492,10 @@ abstract final class MsgHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -493,10 +516,10 @@ abstract final class MsgHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -513,15 +536,20 @@ abstract final class MsgHttp {
         'csrf_token': csrf,
         'csrf': csrf,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)
-            ?.map((e) => ImUserInfosData.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(ImUserInfosData.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -538,11 +566,12 @@ abstract final class MsgHttp {
         'csrf_token': csrf,
         'csrf': csrf,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(SessionSsData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SessionSsData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -560,15 +589,21 @@ abstract final class MsgHttp {
         'csrf_token': csrf,
         'csrf': csrf,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
+      final uidSettings = data is Map ? data['uid_settings'] : null;
       return Success(
-        (res.data['data']?['uid_settings'] as List?)
-            ?.map((e) => UidSetting.fromJson(e))
-            .toList(),
+        uidSettings is List
+            ? uidSettings
+                  .whereType<Map<String, dynamic>>()
+                  .map(UidSetting.fromJson)
+                  .toList()
+            : null,
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -581,11 +616,12 @@ abstract final class MsgHttp {
         'unread_type': 0,
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(SingleUnreadData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SingleUnreadData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -597,11 +633,12 @@ abstract final class MsgHttp {
         'mobi_app': 'web',
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(MsgFeedUnreadData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MsgFeedUnreadData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -627,10 +664,10 @@ abstract final class MsgHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

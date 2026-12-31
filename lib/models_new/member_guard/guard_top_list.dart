@@ -12,9 +12,9 @@ class GuardItem {
   });
 
   factory GuardItem.fromJson(Map<String, dynamic> json) => GuardItem(
-    uid: json['uid'],
-    username: json['username'],
-    face: json['face'],
-    guardLevel: json['guard_level'],
+    uid: (json['uid'] as int?) ?? 0,
+    username: (json['username'] as String?) ?? '',
+    face: (json['face'] as String?) ?? '',
+    guardLevel: (json['guard_level'] as int?) ?? 0,
   );
 }

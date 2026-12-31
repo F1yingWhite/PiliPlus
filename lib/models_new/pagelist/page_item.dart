@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PageItem {
   int cid;
@@ -11,11 +12,14 @@ class PageItem {
     this.dimension,
   });
 
-  factory PageItem.fromJson(Map<String, dynamic> json) => PageItem(
-    cid: json['cid'],
-    // title: json['part'],
-    dimension: json['dimension'] == null
-        ? null
-        : Dimension.fromJson(json['dimension']),
-  );
+  factory PageItem.fromJson(Map<String, dynamic> json) {
+    final rawCid = json['cid'];
+    return PageItem(
+      cid: rawCid is num && !rawCid.isFinite ? 0 : (safeToInt(rawCid) ?? 0),
+      // title: json['part'],
+      dimension: json['dimension'] is Map<String, dynamic>
+          ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)
+          : null,
+    );
+  }
 }

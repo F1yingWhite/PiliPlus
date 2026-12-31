@@ -8,9 +8,9 @@ class Cover {
 
   Cover.fromJson(Map<String, dynamic> json) {
     url = json['url'] as String?;
-    final height = json['height'] as int?;
-    final width = json['width'] as int?;
-    if (height != null && width != null) {
+    final height = (json['height'] as num?)?.toInt();
+    final width = (json['width'] as num?)?.toInt();
+    if (height != null && width != null && height > 0 && width > 0) {
       ratio = clampDouble(height / width, 0.68, 2.7);
     } else {
       ratio = 1;

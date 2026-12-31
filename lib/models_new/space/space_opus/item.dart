@@ -16,13 +16,13 @@ class SpaceOpusItemModel {
 
   factory SpaceOpusItemModel.fromJson(Map<String, dynamic> json) =>
       SpaceOpusItemModel(
-        content: json['content'] as String?,
-        opusId: json['opus_id'] as String?,
-        stat: json['stat'] == null
-            ? null
-            : Stat.fromJson(json['stat'] as Map<String, dynamic>),
-        cover: json['cover'] == null
-            ? null
-            : Cover.fromJson(json['cover'] as Map<String, dynamic>),
+        content: json['content'] is String ? json['content'] as String : null,
+        opusId: json['opus_id'] is String ? json['opus_id'] as String : null,
+        stat: json['stat'] is Map<String, dynamic>
+            ? Stat.fromJson(json['stat'] as Map<String, dynamic>)
+            : null,
+        cover: json['cover'] is Map<String, dynamic>
+            ? Cover.fromJson(json['cover'] as Map<String, dynamic>)
+            : null,
       );
 }

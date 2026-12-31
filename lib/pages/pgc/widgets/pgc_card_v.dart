@@ -21,8 +21,17 @@ class PgcCardV extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      shape: colorScheme.surface == Colors.black
+          ? RoundedRectangleBorder(
+              borderRadius: Style.mdRadius,
+              side: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                width: 0.5,
+              ),
+            )
+          : const RoundedRectangleBorder(borderRadius: Style.mdRadius),
       child: InkWell(
         borderRadius: Style.mdRadius,
         onLongPress: onLongPress,
@@ -77,7 +86,7 @@ class PgcCardV extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              item.title!,
+              item.title ?? '',
               textAlign: TextAlign.start,
               style: const TextStyle(
                 letterSpacing: 0.3,

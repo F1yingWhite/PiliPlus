@@ -3,6 +3,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/widgets/menu_row.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:get/get.dart';
@@ -42,7 +43,10 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
     return iconButton(
       tooltip: '默认值: $def',
       icon: const Icon(Icons.refresh),
-      onPressed: onPressed,
+      onPressed: () {
+        feedBackSelection();
+        onPressed();
+      },
       iconColor: theme.colorScheme.outline,
       size: 24,
       iconSize: 24,
@@ -83,7 +87,9 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
           trackShape: const MSliderTrackShape(),
           thumbColor: theme.colorScheme.primary,
           activeTrackColor: theme.colorScheme.primary,
-          inactiveTrackColor: theme.colorScheme.onInverseSurface,
+          inactiveTrackColor: theme.colorScheme.surface == Colors.black
+              ? theme.colorScheme.surfaceContainerHighest
+              : theme.colorScheme.onInverseSurface,
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.0),
         );
 
@@ -150,6 +156,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         }
 
         void onUpdateBlockType(int blockType, bool blocked) {
+          feedBackSelection();
           if (blocked) {
             DanmakuOptions.blockTypes.remove(blockType);
           } else {
@@ -164,8 +171,16 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
           padding: const EdgeInsets.all(12),
           child: Material(
             clipBehavior: Clip.hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            color:
+                theme.bottomSheetTheme.backgroundColor ??
+                theme.colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(12)),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.18),
+                width: 0.5,
+              ),
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: SliderTheme(
@@ -245,6 +260,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                           ActionRowLineItem(
                             selectStatus: DanmakuOptions.danmakuMassiveMode,
                             onTap: () {
+                              feedBackSelection();
                               DanmakuOptions.danmakuMassiveMode =
                                   !DanmakuOptions.danmakuMassiveMode;
                               setState(() {});
@@ -255,6 +271,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                           ActionRowLineItem(
                             selectStatus: DanmakuOptions.danmakuStatic2Scroll,
                             onTap: () {
+                              feedBackSelection();
                               DanmakuOptions.danmakuStatic2Scroll =
                                   !DanmakuOptions.danmakuStatic2Scroll;
                               setState(() {});
@@ -265,6 +282,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                           ActionRowLineItem(
                             selectStatus: DanmakuOptions.danmakuFixedV,
                             onTap: () {
+                              feedBackSelection();
                               DanmakuOptions.danmakuFixedV =
                                   !DanmakuOptions.danmakuFixedV;
                               setState(() {});

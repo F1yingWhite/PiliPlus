@@ -50,6 +50,7 @@ class _MemberBangumiState extends State<MemberBangumi>
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ViewSliverSafeArea.bottom(
@@ -78,8 +79,9 @@ class _MemberBangumiState extends State<MemberBangumi>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   return PgcCardVMemberPgc(response[index]);

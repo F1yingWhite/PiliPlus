@@ -38,6 +38,7 @@ class _AtMePageState extends State<AtMePage> {
         title: const Text('@我的'),
         actions: [
           IconButton(
+            tooltip: '设置',
             onPressed: () => Get.to(
               const WhisperSettingsPage(
                 imSettingType: IMSettingType.SETTING_TYPE_OLD_AT_ME,
@@ -56,6 +57,7 @@ class _AtMePageState extends State<AtMePage> {
         onRefresh: _atMeController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -90,16 +92,17 @@ class _AtMePageState extends State<AtMePage> {
             color: Colors.grey.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemCount: response.length,
             itemBuilder: (context, int index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _atMeController.onLoadMore();
               }
               final item = response[index];
               void onLongPress() => showConfirmDialog(
                 context: context,
                 title: const Text('确定删除该通知?'),
-                onConfirm: () => _atMeController.onRemove(item.id!, index),
+                onConfirm: () => _atMeController.onRemove(item.id, index),
               );
               return ListTile(
                 safeArea: true,
@@ -115,7 +118,9 @@ class _AtMePageState extends State<AtMePage> {
                 onLongPress: onLongPress,
                 onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
                 leading: GestureDetector(
-                  onTap: () => Get.toNamed('/member?mid=${item.user?.mid}'),
+                  onTap: item.user?.mid != null
+                      ? () => Get.toNamed('/member?mid=${item.user!.mid}')
+                      : null,
                   child: NetworkImgLayer(
                     width: 45,
                     height: 45,

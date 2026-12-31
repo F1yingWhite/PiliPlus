@@ -28,7 +28,7 @@ abstract final class Update {
           extra: {'account': const NoAccount()},
         ),
       );
-      if (res.data is Map || res.data.isEmpty) {
+      if (res.data is! List || res.data.isEmpty) {
         if (!isAuto) {
           SmartDialog.showToast('检查更新失败，GitHub接口未返回数据，请检查网络');
         }
@@ -112,6 +112,9 @@ abstract final class Update {
       }
     } catch (e) {
       if (kDebugMode) debugPrint('failed to check update: $e');
+      if (!isAuto) {
+        SmartDialog.showToast('检查更新失败，请检查网络');
+      }
     }
   }
 
@@ -120,17 +123,24 @@ abstract final class Update {
     SmartDialog.dismiss();
     try {
       void download(String plat) {
-        if (data['assets'].isNotEmpty) {
-          for (Map<String, dynamic> i in data['assets']) {
-            final String name = i['name'];
-            if (name.contains(plat) &&
-                (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
-              PageUtils.launchURL(i['browser_download_url']);
-              return;
-            }
-          }
-          throw UnsupportedError('platform not found: $plat');
+        final assets = data['assets'];
+        if (assets is! List || assets.isEmpty) {
+          PageUtils.launchURL('${Constants.sourceCodeUrl}/releases/latest');
+          return;
         }
+        for (final i in assets) {
+          if (i is! Map) continue;
+          final name = i['name'];
+          final url = i['browser_download_url'];
+          if (name is String &&
+              url is String &&
+              name.contains(plat) &&
+              (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
+            PageUtils.launchURL(url);
+            return;
+          }
+        }
+        throw UnsupportedError('platform not found: $plat');
       }
 
       if (Platform.isAndroid) {

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_shop/item.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 
 class SpaceShopData {
   List<SpaceShopItem>? data;
@@ -16,12 +17,17 @@ class SpaceShopData {
   });
 
   factory SpaceShopData.fromJson(Map<String, dynamic> json) => SpaceShopData(
-    data: (json['data'] as List<dynamic>?)
-        ?.map((e) => SpaceShopItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    showMoreTab: json['showMoreTab'] as bool?,
-    clickUrl: json['clickUrl'] as String?,
-    showMoreDesc: json['showMoreDesc'] as String?,
-    haveNextPage: json['haveNextPage'] as bool?,
+    data: json['data'] is List
+        ? (json['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SpaceShopItem.fromJson)
+              .toList()
+        : null,
+    showMoreTab: safeToBool(json['showMoreTab']),
+    clickUrl: json['clickUrl'] is String ? json['clickUrl'] as String : null,
+    showMoreDesc: json['showMoreDesc'] is String
+        ? json['showMoreDesc'] as String
+        : null,
+    haveNextPage: safeToBool(json['haveNextPage']),
   );
 }

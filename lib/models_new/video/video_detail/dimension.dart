@@ -21,6 +21,9 @@ class Dimension {
   );
 
   static VideoLayoutInfo calcLayoutInfo(int width, int height) {
+    if (width <= 0 || height <= 0) {
+      return kVideoLayoutInfo;
+    }
     final ratio = width / height;
     return (
       isVertical: height > width,
@@ -38,10 +41,15 @@ class Dimension {
 
   static Dimension? fromJson(Map<String, dynamic> json) {
     try {
+      final width = (json['width'] as num?)?.toInt();
+      final height = (json['height'] as num?)?.toInt();
+      if (width == null || height == null || width <= 0 || height <= 0) {
+        return null;
+      }
       return Dimension(
         rotate: json['rotate'] == 1,
-        width: json['width'],
-        height: json['height'],
+        width: width,
+        height: height,
       );
     } catch (_) {}
     return null;

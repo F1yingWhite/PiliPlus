@@ -20,50 +20,50 @@ class FollowTypeItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 66,
-      child: InkWell(
-        onTap: onTap ?? () => Get.toNamed('/member?mid=${item.mid}'),
-        onLongPress: onLongPress,
-        onSecondaryTap: onSecondaryTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 10,
-          ),
-          child: Row(
-            spacing: 10,
-            children: [
-              NetworkImgLayer(
-                width: 45,
-                height: 45,
-                type: ImageType.avatar,
-                src: item.face,
-              ),
-              Expanded(
-                child: Column(
-                  spacing: 3,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+    return InkWell(
+      onTap: onTap ?? () => Get.toNamed('/member?mid=${item.mid}'),
+      onLongPress: onLongPress,
+      onSecondaryTap: onSecondaryTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
+        child: Row(
+          spacing: 10,
+          children: [
+            NetworkImgLayer(
+              width: 45,
+              height: 45,
+              type: ImageType.avatar,
+              src: item.face,
+            ),
+            Expanded(
+              child: Column(
+                spacing: 3,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.uname ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                  if (item.sign case final sign?)
                     Text(
-                      item.uname!,
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                    if (item.sign case final sign?)
-                      Text(
-                        sign,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: ColorScheme.of(context).outline,
-                        ),
+                      sign,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: ColorScheme.of(context).outline,
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

@@ -33,6 +33,7 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
     required this.isVertical,
     required this.horizontalScreen,
     required this.padding,
+    this.onConstraintsChanged,
     required this.builder,
   });
 
@@ -40,6 +41,7 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
   final bool isVertical;
   final bool horizontalScreen;
   final EdgeInsets padding;
+  final bool Function(VideoLayoutConstraints layoutInfo)? onConstraintsChanged;
 
   @override
   final Widget Function(BuildContext context, VideoLayoutConstraints layoutInfo)
@@ -65,7 +67,8 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
     renderObject
       ..theme = theme
       ..padding = padding
-      ..isVertical = isVertical;
+      ..isVertical = isVertical
+      ..horizontalScreen = horizontalScreen;
   }
 }
 
@@ -90,9 +93,21 @@ class _LayoutBuilderElement
   void rebuildWithConstraints(Constraints c) {
     final layoutInfo = renderObject.layoutInfo;
     if (_isSameLayout(_lastLayoutInfo, layoutInfo)) {
-      return;
+      if (_lastLayoutInfo!.maxWidth != layoutInfo.maxWidth ||
+          _lastLayoutInfo!.maxHeight != layoutInfo.maxHeight) {
+        _lastLayoutInfo = layoutInfo;
+        final shouldRebuild =
+            (widget as VideoLayoutBuilder).onConstraintsChanged?.call(
+              layoutInfo,
+            ) ??
+            false;
+        if (!shouldRebuild) return;
+      } else {
+        return;
+      }
+    } else {
+      _lastLayoutInfo = layoutInfo;
     }
-    _lastLayoutInfo = layoutInfo;
     super.rebuildWithConstraints(c);
   }
 }
@@ -123,7 +138,12 @@ class _RenderVideoLayoutBuilder extends RenderBox
     markNeedsLayout();
   }
 
-  final bool _horizontalScreen;
+  bool _horizontalScreen;
+  set horizontalScreen(bool value) {
+    if (_horizontalScreen == value) return;
+    _horizontalScreen = value;
+    markNeedsLayout();
+  }
 
   EdgeInsets _padding;
   set padding(EdgeInsets value) {

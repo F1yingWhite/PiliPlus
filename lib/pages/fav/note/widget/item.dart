@@ -29,6 +29,7 @@ class FavNoteItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    final outline = colorScheme.outline;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -61,13 +62,25 @@ class FavNoteItem extends StatelessWidget {
                       height: 100,
                       src: item.pic,
                     ),
-                    Positioned.fill(
-                      child: selectMask(
-                        colorScheme,
-                        item.checked,
+                    if (ctr.enableMultiSelect.value || item.checked)
+                      Positioned.fill(
+                        child: selectMask(
+                          colorScheme,
+                          item.checked,
+                        ),
                       ),
-                    ),
                   ],
+                )
+              else if (ctr.enableMultiSelect.value || item.checked)
+                Center(
+                  child: Icon(
+                    item.checked
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: item.checked
+                        ? colorScheme.primary
+                        : colorScheme.outline,
+                  ),
                 ),
               Expanded(
                 child: Column(
@@ -86,20 +99,22 @@ class FavNoteItem extends StatelessWidget {
                     Text(
                       item.summary ?? '',
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
                         height: 1,
-                        color: colorScheme.outline,
+                        color: outline,
                       ),
                     ),
                     const Spacer(),
                     Text(
                       item.message ?? '',
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
                         height: 1,
-                        color: colorScheme.outline,
+                        color: outline,
                       ),
                     ),
                   ],

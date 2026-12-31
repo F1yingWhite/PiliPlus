@@ -3,6 +3,8 @@ import 'dart:math' show max, min;
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 class PlayUrlModel {
@@ -79,34 +81,56 @@ class PlayUrlModel {
   }
 
   PlayUrlModel.fromJson(Map<String, dynamic> json) {
-    from = json['from'];
-    result = json['result'];
-    message = json['message'];
-    quality = json['quality'];
-    format = json['format'];
-    timeLength = json['timelength'];
-    acceptFormat = json['accept_format'];
-    acceptDesc = json['accept_description'];
-    acceptQuality = (json['accept_quality'] as List?)
-        ?.map<int>((e) => e as int)
-        .toList();
-    videoCodecid = json['video_codecid'];
-    seekParam = json['seek_param'];
-    seekType = json['seek_type'];
-    supportFormats = (json['support_formats'] as List?)
-        ?.map<FormatItem>((e) => FormatItem.fromJson(e))
-        .toList();
-    dash = json['dash'] != null
-        ? Dash.fromJson(json['dash'], supportFormats)
+    from = json['from'] is String ? json['from'] as String : null;
+    result = json['result'] is String ? json['result'] as String : null;
+    message = json['message'] is String ? json['message'] as String : null;
+    quality = safeToInt(json['quality']);
+    format = json['format'] is String ? json['format'] as String : null;
+    timeLength = safeToInt(json['timelength']);
+    acceptFormat = json['accept_format'] is String
+        ? json['accept_format'] as String
         : null;
-    durl = (json['durl'] as List?)?.map<Durl>((e) => Durl.fromJson(e)).toList();
-    volume = json['volume'] == null ? null : Volume.fromJson(json['volume']);
-    lastPlayTime = json['last_play_time'];
-    lastPlayCid = json['last_play_cid'];
-    curLanguage = json['cur_language'];
-    language = json['language'] == null
-        ? null
-        : Language.fromJson(json['language']);
+    acceptDesc = json['accept_description'] is List
+        ? json['accept_description'] as List
+        : null;
+    acceptQuality = json['accept_quality'] is List
+        ? (json['accept_quality'] as List)
+              .whereType<num>()
+              .where((e) => e.isFinite)
+              .map((e) => e.toInt())
+              .toList()
+        : null;
+    videoCodecid = safeToInt(json['video_codecid']);
+    seekParam = json['seek_param'] is String
+        ? json['seek_param'] as String
+        : null;
+    seekType = json['seek_type'] is String ? json['seek_type'] as String : null;
+    supportFormats = json['support_formats'] is List
+        ? (json['support_formats'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map<FormatItem>(FormatItem.fromJson)
+              .toList()
+        : null;
+    dash = json['dash'] is Map<String, dynamic>
+        ? Dash.fromJson(json['dash'] as Map<String, dynamic>, supportFormats)
+        : null;
+    durl = json['durl'] is List
+        ? (json['durl'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map<Durl>(Durl.fromJson)
+              .toList()
+        : null;
+    volume = json['volume'] is Map<String, dynamic>
+        ? Volume.fromJson(json['volume'] as Map<String, dynamic>)
+        : null;
+    lastPlayTime = safeToInt(json['last_play_time']);
+    lastPlayCid = safeToInt(json['last_play_cid']);
+    curLanguage = json['cur_language'] is String
+        ? json['cur_language'] as String
+        : null;
+    language = json['language'] is Map<String, dynamic>
+        ? Language.fromJson(json['language'] as Map<String, dynamic>)
+        : null;
     // debug
     // final clipInfoList = [
     //   {
@@ -121,9 +145,10 @@ class PlayUrlModel {
     //   },
     // ];
     try {
-      final List? clipInfoList = json['clip_info_list'];
-      if (clipInfoList != null && clipInfoList.isNotEmpty) {
+      final clipInfoList = json['clip_info_list'];
+      if (clipInfoList is List && clipInfoList.isNotEmpty) {
         this.clipInfoList = clipInfoList
+            .whereType<Map<String, dynamic>>()
             .map((e) => SegmentItemModel.fromPgcJson(e, timeLength))
             .toList();
       }
@@ -143,10 +168,14 @@ class Language {
   List<LanguageItem>? items;
 
   Language.fromJson(Map<String, dynamic> json) {
-    support = json['support'];
-    items =
-        (json['items'] as List?)?.map((e) => LanguageItem.fromJson(e)).toList()
-          ?..sort(_sort);
+    support = safeToBool(json['support']);
+    items = json['items'] is List
+        ? ((json['items'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(LanguageItem.fromJson)
+                .toList()
+              ..sort(_sort))
+        : null;
   }
 }
 
@@ -171,10 +200,12 @@ class LanguageItem {
   bool isAi = false;
 
   LanguageItem.fromJson(Map<String, dynamic> json) {
-    lang = json['lang'];
-    isAi = json['production_type'] == 2;
+    lang = json['lang'] is String ? json['lang'] as String : null;
+    isAi = safeToInt(json['production_type']) == 2;
     title = '${json['title']}${isAi ? '（AI）' : ''}';
-    subtitleLang = json['subtitle_lang'];
+    subtitleLang = json['subtitle_lang'] is String
+        ? json['subtitle_lang'] as String
+        : null;
   }
 }
 
@@ -192,18 +223,24 @@ class Dash {
   List<AudioItem>? audio;
 
   Dash.fromJson(Map<String, dynamic> json, List<FormatItem>? supportFormats) {
-    duration = json['duration'];
-    minBufferTime = json['minBufferTime'];
-    video = (json['video'] as List?)
-        ?.map<VideoItem>((e) => VideoItem.fromJson(e, supportFormats))
-        .toList();
+    duration = safeToInt(json['duration']);
+    final rawMinBufferTime = json['minBufferTime'];
+    minBufferTime = rawMinBufferTime is num && rawMinBufferTime.isFinite
+        ? rawMinBufferTime.toDouble()
+        : null;
+    video = json['video'] is List
+        ? (json['video'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map<VideoItem>((e) => VideoItem.fromJson(e, supportFormats))
+              .toList()
+        : null;
     final audio = [
-      if (json['flac']?['audio'] case Map<String, dynamic> flac)
+      if (json['flac'] case {'audio': final Map<String, dynamic> flac})
         AudioItem.fromJson(flac),
-      if (json['dolby']?['audio'] case List list)
-        ...list.map((e) => AudioItem.fromJson(e)),
-      if (json['audio'] case List list)
-        ...list.map((e) => AudioItem.fromJson(e)),
+      if (json['dolby'] case {'audio': final List list})
+        ...list.whereType<Map<String, dynamic>>().map(AudioItem.fromJson),
+      if (json['audio'] case final List list)
+        ...list.whereType<Map<String, dynamic>>().map(AudioItem.fromJson),
     ];
     this.audio = audio.isEmpty ? null : audio;
   }
@@ -230,13 +267,15 @@ class Durl {
 
   factory Durl.fromJson(Map<String, dynamic> json) {
     return Durl(
-      order: json['order'],
-      length: json['length'],
-      size: json['size'],
-      ahead: json['ahead'],
-      vhead: json['vhead'],
-      url: json['url'],
-      backupUrl: (json['backup_url'] as List?)?.fromCast<String>(),
+      order: safeToInt(json['order']),
+      length: safeToInt(json['length']),
+      size: safeToInt(json['size']),
+      ahead: json['ahead'] is String ? json['ahead'] as String : null,
+      vhead: json['vhead'] is String ? json['vhead'] as String : null,
+      url: json['url'] is String ? json['url'] as String : null,
+      backupUrl: json['backup_url'] is List
+          ? (json['backup_url'] as List).fromCast<String>()
+          : null,
     );
   }
 
@@ -278,20 +317,29 @@ abstract class BaseItem {
   });
 
   BaseItem.fromJson(Map<String, dynamic> json) {
-    id = json['id'];
-    baseUrl = json['baseUrl'] ?? json['base_url'];
-    backupUrl = ((json['backupUrl'] ?? json['backup_url']) as List?)
-        ?.fromCast<String>();
-    bandWidth = json['bandWidth'] ?? json['bandwidth'];
-    mimeType = json['mime_type'];
-    codecs = json['codecs'];
-    width = json['width'];
-    height = json['height'];
-    frameRate = json['frameRate'] ?? json['frame_rate'];
-    sar = json['sar'];
-    startWithSap = json['startWithSap'] ?? json['start_with_sap'];
-    segmentBase = json['segmentBase'] ?? json['segment_base'];
-    codecid = json['codecid'];
+    id = safeToInt(json['id']) ?? 0;
+    baseUrl = json['baseUrl'] is String
+        ? json['baseUrl'] as String
+        : (json['base_url'] is String ? json['base_url'] as String : null);
+    final rawBackupUrl = json['backupUrl'] is List
+        ? json['backupUrl'] as List
+        : (json['backup_url'] is List ? json['backup_url'] as List : null);
+    backupUrl = rawBackupUrl?.fromCast<String>();
+    bandWidth = safeToInt(json['bandWidth']) ?? safeToInt(json['bandwidth']);
+    mimeType = json['mime_type'] is String ? json['mime_type'] as String : null;
+    codecs = json['codecs'] is String ? json['codecs'] as String : null;
+    width = safeToInt(json['width']);
+    height = safeToInt(json['height']);
+    frameRate = json['frameRate'] is String
+        ? json['frameRate'] as String
+        : (json['frame_rate'] is String ? json['frame_rate'] as String : null);
+    sar = json['sar'] is String ? json['sar'] as String : null;
+    startWithSap =
+        safeToInt(json['startWithSap']) ?? safeToInt(json['start_with_sap']);
+    segmentBase = json['segmentBase'] is Map
+        ? json['segmentBase'] as Map
+        : (json['segment_base'] is Map ? json['segment_base'] as Map : null);
+    codecid = safeToInt(json['codecid']);
   }
 
   Iterable<String> get playUrls sync* {
@@ -320,17 +368,16 @@ class VideoItem extends BaseItem {
     required this.quality,
   });
 
-  VideoItem.fromJson(Map<String, dynamic> json, List<FormatItem>? formats)
-    : super.fromJson(json) {
-    quality = VideoQuality.fromFormat(json['id'], formats);
+  VideoItem.fromJson(super.json, List<FormatItem>? formats) : super.fromJson() {
+    quality = VideoQuality.fromFormat(id, formats);
   }
 }
 
 class AudioItem extends BaseItem {
   late String quality;
 
-  AudioItem.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    quality = AudioQuality.fromCode(json['id']).desc;
+  AudioItem.fromJson(super.json) : super.fromJson() {
+    quality = AudioQuality.fromCode(id).desc;
   }
 }
 
@@ -365,11 +412,17 @@ class FormatItem {
   List<String>? codecs;
 
   FormatItem.fromJson(Map<String, dynamic> json) {
-    quality = json['quality'];
-    format = json['format'];
-    newDesc = json['new_description'];
-    displayDesc = json['display_desc'];
-    codecs = (json['codecs'] as List?)?.fromCast<String>();
+    quality = safeToInt(json['quality']);
+    format = json['format'] is String ? json['format'] as String : null;
+    newDesc = json['new_description'] is String
+        ? json['new_description'] as String
+        : null;
+    displayDesc = json['display_desc'] is String
+        ? json['display_desc'] as String
+        : null;
+    codecs = json['codecs'] is List
+        ? (json['codecs'] as List).fromCast<String>()
+        : null;
   }
 }
 
@@ -399,15 +452,18 @@ class Volume {
   static const double minTpValue = -9.0;
   static const double maxTpValue = 0.0;
 
+  static num _safeNum(dynamic value) =>
+      value is num && value.isFinite ? value : 0;
+
   factory Volume.fromJson(Map<String, dynamic> json) {
     return Volume(
-      measuredI: json["measured_i"] ?? 0,
-      measuredLra: json["measured_lra"] ?? 0,
-      measuredTp: json["measured_tp"] ?? 0,
-      measuredThreshold: json["measured_threshold"] ?? 0,
-      targetOffset: json["target_offset"] ?? 0,
-      targetI: json["target_i"] ?? 0,
-      targetTp: json["target_tp"] ?? 0,
+      measuredI: _safeNum(json["measured_i"]),
+      measuredLra: _safeNum(json["measured_lra"]),
+      measuredTp: _safeNum(json["measured_tp"]),
+      measuredThreshold: _safeNum(json["measured_threshold"]),
+      targetOffset: _safeNum(json["target_offset"]),
+      targetI: _safeNum(json["target_i"]),
+      targetTp: _safeNum(json["target_tp"]),
       // multiSceneArgs: json["multi_scene_args"] == null ? null : MultiSceneArgs.fromJson(json["multi_scene_args"]),
     );
   }
@@ -423,7 +479,7 @@ class Volume {
   };
 
   static Volume? fromCache(dynamic json) {
-    if (json == null) return null;
+    if (json is! Map<String, dynamic>) return null;
     try {
       return .fromJson(json);
     } catch (_) {}

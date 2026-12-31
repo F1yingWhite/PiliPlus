@@ -71,8 +71,8 @@ class _SearchAllPanelState
             child: SearchAllUserItem(item: e),
           );
         }),
-        if (controller.searchMedia != null) ...[
-          _buildPgc(controller.searchMedia!),
+        if (controller.searchMedia case final media? when media.isNotEmpty) ...[
+          _buildPgc(media),
           SliverToBoxAdapter(
             child: Divider(
               height: 14,
@@ -100,6 +100,7 @@ class _SearchAllPanelState
         itemCount: list.length,
         scrollDirection: .horizontal,
         physics: const AlwaysScrollableScrollPhysics(),
+        addAutomaticKeepAlives: false,
         itemBuilder: (context, index) {
           return SearchPgcItem(item: list[index]);
         },

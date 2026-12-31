@@ -16,6 +16,7 @@ class BlackListController
     extends CommonListController<BlackListData, BlackListItem> {
   int? _total;
   final blackMids = GlobalData().blackMids;
+  final Set<Object> _removingMids = {};
 
   @override
   void onInit() {
@@ -41,22 +42,35 @@ class BlackListController
   }
 
   Future<bool> onRemove(BuildContext context, int index, name, mid) async {
-    final confirm = await showConfirmDialog(
-      context: context,
-      title: Text('确定将 $name 移出黑名单？'),
-    );
-    if (confirm) {
+    if (mid == null || !_removingMids.add(mid)) return false;
+    try {
+      final confirm = await showConfirmDialog(
+        context: context,
+        title: Text('确定将 $name 移出黑名单？'),
+      );
+      if (isClosed || !confirm) return false;
       final result = await VideoHttp.relationMod(mid: mid, act: 6, reSrc: 11);
+      if (isClosed) return false;
       if (result.isSuccess) {
-        loadingState
-          ..value.data!.removeAt(index)
-          ..refresh();
-        _total -= 1;
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          final targetIndex =
+              index >= 0 && index < list.length && list[index].mid == mid
+              ? index
+              : list.indexWhere((e) => e.mid == mid);
+          if (targetIndex != -1) {
+            list.removeAt(targetIndex);
+            loadingState.refresh();
+            _total -= 1;
+          }
+        }
         SmartDialog.showToast('移除成功');
         return true;
       }
+      return false;
+    } finally {
+      _removingMids.remove(mid);
     }
-    return false;
   }
 
   @override
@@ -67,7 +81,7 @@ class BlackListController
   void onClose() {
     super.onClose();
     if (loadingState.value case Success(:final response?)) {
-      blackMids.addAll(response.map((e) => e.mid!));
+      blackMids.addAll(response.map((e) => e.mid).nonNulls);
     }
     Pref.blackMids = blackMids;
   }

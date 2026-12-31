@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_fav/media_list_response.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceFavData {
   int? id;
@@ -8,12 +9,12 @@ class SpaceFavData {
   SpaceFavData({this.id, this.name, this.mediaListResponse});
 
   factory SpaceFavData.fromJson(Map<String, dynamic> json) => SpaceFavData(
-    id: json['id'] as int?,
-    name: json['name'] as String?,
-    mediaListResponse: json['mediaListResponse'] == null
-        ? null
-        : MediaListResponse.fromJson(
+    id: safeToInt(json['id']),
+    name: json['name'] is String ? json['name'] as String : null,
+    mediaListResponse: json['mediaListResponse'] is Map<String, dynamic>
+        ? MediaListResponse.fromJson(
             json['mediaListResponse'] as Map<String, dynamic>,
-          ),
+          )
+        : null,
   );
 }

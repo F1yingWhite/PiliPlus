@@ -51,18 +51,30 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
     return ViewSafeArea.horizontal(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 640),
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            color: theme.colorScheme.surface,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              buildInputView(),
-              Flexible(child: buildPanelContainer(Colors.transparent)),
-            ],
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 640),
+            decoration: BoxDecoration(
+              color:
+                  theme.bottomSheetTheme.backgroundColor ??
+                  theme.colorScheme.surface,
+              border: Border(
+                top: BorderSide(
+                  width: 0.6,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.2,
+                  ),
+                ),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                buildInputView(),
+                Flexible(child: buildPanelContainer(Colors.transparent)),
+              ],
+            ),
           ),
         ),
       ),
@@ -82,11 +94,14 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
       onChoose: onChooseEmote,
       roomId: liveController.roomId,
       onSendEmoticonUnique: (emote) {
+        final unique = emote.emoticonUnique;
+        if (unique == null || isPublishing) return;
+        isPublishing = true;
         onCustomPublish(
-          message: emote.emoticonUnique!,
+          message: unique,
           dmType: 1,
           emoticonOptions: '[object Object]',
-        );
+        ).whenComplete(() => isPublishing = false);
       },
     ),
   );
@@ -133,6 +148,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
           Obx(
             () => enablePublish.value
                 ? iconButton(
+                    tooltip: '清空',
                     iconSize: 22,
                     iconColor: theme.colorScheme.onSurfaceVariant,
                     onPressed: () {
@@ -173,8 +189,8 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
       final buffer = StringBuffer();
       for (final e in editController.items) {
         if (e.type == .at) {
-          replyMid = int.parse(e.rawText);
-          replyDmid = e.id!;
+          replyMid = int.tryParse(e.rawText) ?? 0;
+          replyDmid = e.id ?? '';
         } else {
           buffer.write(e.rawText);
         }
@@ -191,7 +207,9 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
     );
     if (res.isSuccess) {
       hasPub = true;
-      Get.back();
+      if (mounted) {
+        Get.back();
+      }
       liveController
         ..savedDanmaku?.clear()
         ..savedDanmaku = null;

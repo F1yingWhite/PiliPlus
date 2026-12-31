@@ -23,7 +23,7 @@ class FloatingNavigationBar extends StatelessWidget {
   // ignore: prefer_const_constructors_in_immutables
   FloatingNavigationBar({
     super.key,
-    this.animationDuration = const Duration(milliseconds: 500),
+    this.animationDuration = const Duration(milliseconds: 300),
     this.selectedIndex = 0,
     required this.destinations,
     this.onDestinationSelected,
@@ -378,44 +378,46 @@ class NavigationIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, child) {
-        final double scale = animation.isDismissed
-            ? 0.0
-            : _anim.evaluate(animation);
-
-        return Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.diagonal3Values(scale, 1.0, 1.0),
-          child: child,
-        );
-      },
-
-      child: _StatusTransitionWidgetBuilder(
+    return RepaintBoundary(
+      child: AnimatedBuilder(
         animation: animation,
         builder: (context, child) {
-          return _SelectableAnimatedBuilder(
-            isSelected: animation.isForwardOrCompleted,
-            duration: const Duration(milliseconds: 100),
-            alwaysDoFullAnimation: true,
-            builder: (context, fadeAnimation) {
-              return FadeTransition(
-                opacity: fadeAnimation,
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    shape: _kNavigationShape,
-                    color: color ?? Theme.of(context).colorScheme.secondary,
-                  ),
-                  child: const SizedBox(
-                    width: _kIndicatorWidth,
-                    height: _kIndicatorHeight,
-                  ),
-                ),
-              );
-            },
+          final double scale = animation.isDismissed
+              ? 0.0
+              : _anim.evaluate(animation);
+
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.diagonal3Values(scale, 1.0, 1.0),
+            child: child,
           );
         },
+
+        child: _StatusTransitionWidgetBuilder(
+          animation: animation,
+          builder: (context, child) {
+            return _SelectableAnimatedBuilder(
+              isSelected: animation.isForwardOrCompleted,
+              duration: const Duration(milliseconds: 100),
+              alwaysDoFullAnimation: true,
+              builder: (context, fadeAnimation) {
+                return FadeTransition(
+                  opacity: fadeAnimation,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      shape: _kNavigationShape,
+                      color: color ?? Theme.of(context).colorScheme.secondary,
+                    ),
+                    child: const SizedBox(
+                      width: _kIndicatorWidth,
+                      height: _kIndicatorHeight,
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -652,12 +654,29 @@ class _CurvedAnimationBuilderState extends State<_CurvedAnimationBuilder> {
   late AnimationStatus _animationDirection;
   AnimationStatus? _preservedDirection;
 
+  void _syncStatus(AnimationStatus status) {
+    _animationDirection = status;
+    _preservedDirection = switch (status) {
+      AnimationStatus.forward || AnimationStatus.reverse => status,
+      AnimationStatus.completed || AnimationStatus.dismissed => null,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
-    _animationDirection = widget.animation.status;
-    _updateStatus(widget.animation.status);
+    _syncStatus(widget.animation.status);
     widget.animation.addStatusListener(_updateStatus);
+  }
+
+  @override
+  void didUpdateWidget(_CurvedAnimationBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      oldWidget.animation.removeStatusListener(_updateStatus);
+      _syncStatus(widget.animation.status);
+      widget.animation.addStatusListener(_updateStatus);
+    }
   }
 
   @override
@@ -700,9 +719,6 @@ class _CurvedAnimationBuilderState extends State<_CurvedAnimationBuilder> {
   }
 }
 
-const _indicatorDark = Color(0x15FFFFFF);
-const _indicatorLight = Color(0x10000000);
-
 class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
   _NavigationBarDefaultsM3(this.context)
     : super(
@@ -715,9 +731,11 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
   late final _colors = Theme.of(context).colorScheme;
   late final _textTheme = Theme.of(context).textTheme;
 
-  BorderSide get borderSide => _colors.isDark
-      ? const BorderSide(color: Color(0x08FFFFFF))
-      : const BorderSide(color: Color(0x08000000));
+  BorderSide get borderSide => BorderSide(
+    color: _colors.outlineVariant.withValues(
+      alpha: _colors.isDark ? 0.30 : 0.45,
+    ),
+  );
 
   @override
   Color? get backgroundColor => _colors.surfaceContainer;
@@ -743,8 +761,9 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
   }
 
   @override
-  Color? get indicatorColor =>
-      _colors.isDark ? _indicatorDark : _indicatorLight;
+  Color? get indicatorColor => _colors.secondaryContainer.withValues(
+    alpha: _colors.isDark ? 0.45 : 0.70,
+  );
 
   @override
   ShapeBorder? get indicatorShape => const StadiumBorder();

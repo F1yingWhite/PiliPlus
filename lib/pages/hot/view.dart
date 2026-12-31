@@ -65,6 +65,7 @@ class _HotPageState extends State<HotPage>
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: controller.scrollController,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           if (Pref.showHotRcmd)
             SliverToBoxAdapter(
@@ -77,24 +78,26 @@ class _HotPageState extends State<HotPage>
                       iconUrl: 'https://i0.hdslb.com/bfs/archive/a3f11218aaf4521b4967db2ae164ecd3052586b9.png',
                       title: '排行榜',
                       onTap: () {
-                        try {
-                          final homeController = Get.find<HomeController>();
-                          final index = homeController.tabs.indexOf(
-                            HomeTabType.rank,
-                          );
-                          if (index != -1) {
-                            homeController.tabController.animateTo(index);
-                          } else {
-                            Get.to(
-                              SimpleScaffold(
-                                appBar: AppBar(title: const Text('排行榜')),
-                                body: const ViewSafeArea.horizontal(
-                                  child: RankPage(),
-                                ),
-                              ),
+                        if (Get.isRegistered<HomeController>()) {
+                          try {
+                            final homeController = Get.find<HomeController>();
+                            final index = homeController.tabs.indexOf(
+                              HomeTabType.rank,
                             );
-                          }
-                        } catch (_) {}
+                            if (index != -1) {
+                              homeController.tabController.animateTo(index);
+                              return;
+                            }
+                          } catch (_) {}
+                        }
+                        Get.to(
+                          () => SimpleScaffold(
+                            appBar: AppBar(title: const Text('排行榜')),
+                            body: const ViewSafeArea.horizontal(
+                              child: RankPage(),
+                            ),
+                          ),
+                        );
                       },
                     ),
                     _buildEntranceItem(
@@ -129,15 +132,23 @@ class _HotPageState extends State<HotPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     controller.onLoadMore();
                   }
+                  final item = response[index];
                   return VideoCardH(
-                    videoItem: response[index],
-                    onRemove: () => controller.loadingState
-                      ..value.data!.removeAt(index)
-                      ..refresh(),
+                    videoItem: item,
+                    onRemove: () {
+                      final list = controller.loadingState.value.dataOrNull;
+                      if (list == null) return;
+                      final idx = list.indexOf(item);
+                      if (idx != -1) {
+                        list.removeAt(idx);
+                        controller.loadingState.refresh();
+                      }
+                    },
                   );
                 },
                 itemCount: response.length,

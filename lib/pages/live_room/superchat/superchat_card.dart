@@ -8,6 +8,7 @@ import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/selectable_region_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -28,12 +29,14 @@ class SuperChatCard extends StatefulWidget {
     this.onRemove,
     this.persistentSC = false,
     this.onReport,
+    this.opacity = 1.0,
   });
 
   final SuperChatItem item;
   final VoidCallback? onRemove;
   final bool persistentSC;
   final VoidCallback? onReport;
+  final double opacity;
 
   @override
   State<SuperChatCard> createState() => _SuperChatCardState();
@@ -41,7 +44,7 @@ class SuperChatCard extends StatefulWidget {
 
 class _SuperChatCardState extends State<SuperChatCard> {
   Timer? _timer;
-  RxInt? _remains;
+  ValueNotifier<int>? _remains;
   late SuperChatItem item;
 
   @override
@@ -53,15 +56,22 @@ class _SuperChatCardState extends State<SuperChatCard> {
   @override
   void didUpdateWidget(SuperChatCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.item != oldWidget.item) {
+    if (widget.item != oldWidget.item ||
+        widget.persistentSC != oldWidget.persistentSC) {
       _init();
     }
   }
 
+  void _closeRemains() {
+    _remains?.dispose();
+    _remains = null;
+  }
+
   void _init() {
     item = widget.item;
-    if (widget.persistentSC) return;
     _cancelTimer();
+    _closeRemains();
+    if (widget.persistentSC) return;
     if (item.expired) {
       _remove();
       return;
@@ -69,7 +79,7 @@ class _SuperChatCardState extends State<SuperChatCard> {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final offset = item.endTime - now;
     if (offset > 0) {
-      _remains = offset.obs;
+      _remains = ValueNotifier<int>(offset);
       _startTimer();
     } else {
       _remove();
@@ -77,20 +87,28 @@ class _SuperChatCardState extends State<SuperChatCard> {
   }
 
   void _remove() {
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => Timer(const Duration(seconds: 1), _onRemove),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _cancelTimer();
+      _timer = Timer(const Duration(seconds: 1), _onRemove);
+    });
   }
 
   void _onRemove() {
+    if (!mounted) return;
     item.expired = true;
     widget.onRemove?.call();
   }
 
   void _callback(_) {
-    final remains = _remains!.value;
-    if (remains > 0) {
-      _remains!.value = remains - 1;
+    final remains = _remains;
+    if (remains == null) {
+      _cancelTimer();
+      return;
+    }
+    final val = remains.value;
+    if (val > 0) {
+      remains.value = val - 1;
     } else {
       _cancelTimer();
       _onRemove();
@@ -98,6 +116,7 @@ class _SuperChatCardState extends State<SuperChatCard> {
   }
 
   void _startTimer() {
+    _cancelTimer();
     _timer = Timer.periodic(const Duration(seconds: 1), _callback);
   }
 
@@ -109,6 +128,7 @@ class _SuperChatCardState extends State<SuperChatCard> {
   @override
   void dispose() {
     _cancelTimer();
+    _closeRemains();
     super.dispose();
   }
 
@@ -166,7 +186,11 @@ class _SuperChatCardState extends State<SuperChatCard> {
         ),
       ],
     ).whenComplete(() {
-      if (flag && mounted) {
+      if (flag &&
+          mounted &&
+          !widget.persistentSC &&
+          _remains != null &&
+          _timer == null) {
         _startTimer();
       }
     });
@@ -174,16 +198,30 @@ class _SuperChatCardState extends State<SuperChatCard> {
 
   @override
   Widget build(BuildContext context) {
-    return _build(item: item, remains: _remains, showMenu: _showMenu);
+    return _build(
+      item: item,
+      remains: _remains,
+      showMenu: _showMenu,
+      bgCacheHeight: _kTopHeight.cacheSize(context),
+      opacity: widget.opacity.clamp(0.0, 1.0),
+    );
   }
 }
+
+Color _applyOpacity(Color color, double opacity) =>
+    opacity >= 1.0 ? color : color.withValues(alpha: color.a * opacity);
 
 Widget _build({
   required SuperChatItem item,
   Function(Offset, SuperChatItem)? showMenu,
-  RxInt? remains,
+  ValueNotifier<int>? remains,
+  int? bgCacheHeight,
+  double opacity = 1.0,
 }) {
-  final bottomColor = ColourUtils.parseColor(item.backgroundBottomColor);
+  final bottomColor = _applyOpacity(
+    ColourUtils.parseColor(item.backgroundBottomColor),
+    opacity,
+  );
   final border = BorderSide(color: bottomColor);
 
   Widget name = Text(
@@ -191,7 +229,10 @@ Widget _build({
     maxLines: 1,
     overflow: .ellipsis,
     style: TextStyle(
-      color: ColourUtils.parseColor(item.userInfo.nameColor),
+      color: _applyOpacity(
+        ColourUtils.parseColor(item.userInfo.nameColor),
+        opacity,
+      ),
     ),
   );
   if (item.medalInfo case final medal?) {
@@ -199,10 +240,24 @@ Widget _build({
       name = Row(
         spacing: 5,
         children: [
-          MedalWidget.fromMedalInfo(
-            medal: medal,
-            padding: MedalWidget.mediumPadding,
-          ),
+          opacity >= 1.0
+              ? MedalWidget.fromMedalInfo(
+                  medal: medal,
+                  padding: MedalWidget.mediumPadding,
+                )
+              : MedalWidget(
+                  medalName: medal.name!,
+                  level: medal.level!,
+                  backgroundColor: _applyOpacity(
+                    ColourUtils.parseMedalColor(medal.v2MedalColorStart!),
+                    opacity,
+                  ),
+                  nameColor: _applyOpacity(
+                    ColourUtils.parseColor(medal.v2MedalColorText!),
+                    opacity,
+                  ),
+                  padding: MedalWidget.mediumPadding,
+                ),
           Flexible(child: name),
         ],
       );
@@ -216,24 +271,35 @@ Widget _build({
   Widget price = Text("￥${item.price}", style: TextStyle(color: bottomColor));
   Widget? remains_;
   if (remains != null) {
-    remains_ = Obx(
-      () => Text(
-        remains.toString(),
-        style: const TextStyle(fontSize: 14, color: Colors.grey),
+    remains_ = RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: remains,
+        builder: (_, value, _) => Text(
+          value.toString(),
+          style: TextStyle(
+            fontSize: 14,
+            color: bottomColor.withValues(alpha: bottomColor.a * 0.78),
+          ),
+        ),
       ),
     );
   } else {
     price = Row(
       crossAxisAlignment: .end,
       mainAxisAlignment: .spaceBetween,
+      spacing: 4,
       children: [
         price,
-        Text(
-          DateFormatUtils.format(
-            item.startSime,
-            format: DateFormatUtils.longFormatDs,
+        Flexible(
+          child: Text(
+            DateFormatUtils.format(
+              item.startSime,
+              format: DateFormatUtils.longFormatDs,
+            ),
+            maxLines: 1,
+            overflow: .ellipsis,
+            style: TextStyle(color: bottomColor, fontSize: 13.5),
           ),
-          style: TextStyle(color: bottomColor, fontSize: 13.5),
         ),
       ],
     );
@@ -242,23 +308,31 @@ Widget _build({
   Widget top = Container(
     decoration: BoxDecoration(
       borderRadius: const .vertical(top: .circular(8)),
-      color: ColourUtils.parseColor(item.backgroundColor),
+      color: _applyOpacity(
+        ColourUtils.parseColor(item.backgroundColor),
+        opacity,
+      ),
       border: Border(top: border, left: border, right: border),
       image: item.backgroundImage == null
           ? null
           : DecorationImage(
               alignment: .topRight,
-              image: CachedNetworkImageProvider(
-                ImageUtils.safeThumbnailUrl(item.backgroundImage),
+              opacity: opacity,
+              image: ResizeImage.resizeIfNeeded(
+                null,
+                bgCacheHeight,
+                CachedNetworkImageProvider(
+                  ImageUtils.safeThumbnailUrl(item.backgroundImage),
+                ),
               ),
             ),
     ),
-    height: _kTopHeight,
+    constraints: const BoxConstraints(minHeight: _kTopHeight),
     padding: const EdgeInsets.all(_kTopPadding),
     child: Row(
       spacing: 12,
       children: [
-        _avatar(item.userInfo.face, item.userInfo.faceFrame),
+        _avatar(item.userInfo.face, item.userInfo.faceFrame, opacity: opacity),
         Expanded(
           child: Column(
             mainAxisSize: .min,
@@ -274,7 +348,10 @@ Widget _build({
   final Widget msg;
 
   final style = TextStyle(
-    color: ColourUtils.parseColor(item.messageFontColor),
+    color: _applyOpacity(
+      ColourUtils.parseColor(item.messageFontColor),
+      opacity,
+    ),
     // decoration: widget.persistentSC && item.deleted
     //     ? .lineThrough
     //     : null,
@@ -330,12 +407,18 @@ const _kAvatarSize = 45.0;
 const _kTopPadding = 8.0;
 const _kTopHeight = _kAvatarSize + 2 * _kTopPadding;
 
-Widget _avatar(String face, String? faceFrame) {
+Widget _avatar(String face, String? faceFrame, {double opacity = 1.0}) {
+  final Color? color = opacity < 1.0
+      ? Color.fromRGBO(255, 255, 255, opacity)
+      : null;
+  final BlendMode? colorBlendMode = opacity < 1.0 ? BlendMode.modulate : null;
   final avatar = NetworkImgLayer(
     src: face,
     width: _kAvatarSize,
     height: _kAvatarSize,
     type: .avatar,
+    color: color,
+    colorBlendMode: colorBlendMode,
   );
   if (faceFrame != null && faceFrame.isNotEmpty) {
     const ratio = 1.16;
@@ -353,6 +436,8 @@ Widget _avatar(String face, String? faceFrame) {
             width: pendantSize,
             height: pendantSize,
             src: faceFrame,
+            color: color,
+            colorBlendMode: colorBlendMode,
             placeHolder: () => null,
           ),
         ),
@@ -367,18 +452,25 @@ Future<void> _screenShot(BuildContext context, SuperChatItem item) async {
     context,
     Material(
       type: .transparency,
-      child: _build(item: item),
+      child: _build(
+        item: item,
+        bgCacheHeight: (_kTopHeight * 3).round(),
+      ),
     ),
     constraints: const BoxConstraints(maxWidth: 400),
     pixelRatio: 3,
     future: Future.pause, // wait for asset async loaded
   );
-  final bytes = await image.toByteData(format: .png);
-  image.dispose();
-  final picName =
-      'Bili_SuperChat_${item.roomid}_${item.userInfo.uname}_￥${item.price}_${item.id}';
-  ImageUtils.saveByteImg(
-    bytes: bytes!.buffer.asUint8List(),
-    fileName: picName,
-  );
+  try {
+    final bytes = await image.toByteData(format: .png);
+    if (bytes == null) return;
+    final picName =
+        'Bili_SuperChat_${item.roomid}_${item.userInfo.uname}_￥${item.price}_${item.id}';
+    ImageUtils.saveByteImg(
+      bytes: bytes.buffer.asUint8List(),
+      fileName: picName,
+    );
+  } finally {
+    image.dispose();
+  }
 }

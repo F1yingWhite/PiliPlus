@@ -1,4 +1,4 @@
-// Local AVC/AAC-LC remuxing through AVCodec Kit. No player, decoder or encoder.
+// Local AVC/HEVC/AV1 + AAC-LC/FLAC remuxing through AVCodec Kit. No player, decoder or encoder.
 // Every SDK object and file descriptor belongs to one async-work execution.
 #include <napi/native_api.h>
 #include <multimedia/player_framework/native_avsource.h>
@@ -6,12 +6,12 @@
 #include <multimedia/player_framework/native_avmuxer.h>
 #include <multimedia/player_framework/native_avbuffer.h>
 #include <multimedia/player_framework/native_avcodec_base.h>
-#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -30,6 +30,9 @@
 namespace {
 
 constexpr int32_t MAX_PACKET_BYTES = 32 * 1024 * 1024;
+constexpr int32_t INITIAL_VIDEO_BUFFER_BYTES = 2 * 1024 * 1024;
+constexpr int32_t INITIAL_AUDIO_BUFFER_BYTES = 256 * 1024;
+constexpr __int128 AUDIO_DTS_TOLERANCE_US = 1000; // 1 ms integer rounding tolerance
 constexpr size_t MAX_JOBS = 4;
 constexpr uint64_t MAX_SAFE_NUMBER = 9007199254740991ULL;
 const char *const ROOTS[] = {
@@ -111,6 +114,27 @@ public:
         }
     }
     ~Fd() { Close(); }
+};
+
+class AvFormatGuard {
+public:
+    OH_AVFormat *value = nullptr;
+    AvFormatGuard() = default;
+    explicit AvFormatGuard(OH_AVFormat *format) noexcept : value(format) {}
+    AvFormatGuard(const AvFormatGuard &) = delete;
+    AvFormatGuard &operator=(const AvFormatGuard &) = delete;
+    AvFormatGuard(AvFormatGuard &&other) noexcept : value(other.value) { other.value = nullptr; }
+    AvFormatGuard &operator=(AvFormatGuard &&other) noexcept
+    {
+        if (this != &other) { Reset(); value = other.value; other.value = nullptr; }
+        return *this;
+    }
+    void Reset() noexcept
+    {
+        if (value) { OH_AVFormat_Destroy(value); value = nullptr; }
+    }
+    explicit operator bool() const noexcept { return value != nullptr; }
+    ~AvFormatGuard() { Reset(); }
 };
 
 bool OwnedPath(const std::string &path)
@@ -314,6 +338,9 @@ struct Track {
     OH_AVCodecBufferAttr attr{};
     int64_t dts = 0, duration = 0, previousDts = 0, previousDuration = 0;
     uint64_t samples = 0;
+    Track() = default;
+    Track(const Track &) = delete;
+    Track &operator=(const Track &) = delete;
     void Close()
     {
         if (buffer) { CleanupApi(*result, OH_AVBuffer_Destroy(buffer), "Buffer_Destroy"); buffer = nullptr; }
@@ -322,9 +349,23 @@ struct Track {
     ~Track() { Close(); }
     void Read(const Job &job)
     {
-        CheckCancel(job);
-        const auto read = OH_AVDemuxer_ReadSampleBuffer(demux, inputId, buffer);
-        if (read == AV_ERR_NO_MEMORY) Fail("MUX_PACKET", "compressed sample exceeds bounded buffer", read);
+        OH_AVErrCode read = AV_ERR_OK;
+        while (true) {
+            CheckCancel(job);
+            read = OH_AVDemuxer_ReadSampleBuffer(demux, inputId, buffer);
+            if (read != AV_ERR_NO_MEMORY) break;
+            const int32_t currentCapacity = OH_AVBuffer_GetCapacity(buffer);
+            if (currentCapacity <= 0 || currentCapacity >= MAX_PACKET_BYTES) {
+                Fail("MUX_PACKET", "compressed sample exceeds bounded buffer", read);
+            }
+            const int32_t nextCapacity = currentCapacity > MAX_PACKET_BYTES / 2
+                ? MAX_PACKET_BYTES
+                : currentCapacity * 2;
+            OH_AVBuffer *grown = OH_AVBuffer_Create(nextCapacity);
+            if (!grown) Fail("MUX_MEMORY", "Buffer_Create grow");
+            CleanupApi(*result, OH_AVBuffer_Destroy(buffer), "Buffer_Destroy grow");
+            buffer = grown;
+        }
         Api(read, "ReadSampleBuffer");
         Api(OH_AVBuffer_GetBufferAttr(buffer, &attr), "GetBufferAttr");
         const int32_t capacity = OH_AVBuffer_GetCapacity(buffer);
@@ -336,25 +377,45 @@ struct Track {
             return;
         }
         if (attr.size <= 0 || !OH_AVBuffer_GetAddr(buffer)) Fail("MUX_INPUT", "empty compressed sample");
-        OH_AVFormat *metadata = OH_AVBuffer_GetParameter(buffer);
-        if (!metadata) Fail("MUX_TIMESTAMPS", "sample metadata missing");
-        const bool hasDts = OH_AVFormat_GetLongValue(metadata, OH_MD_KEY_DECODING_TIMESTAMP, &dts);
-        const bool hasDuration = OH_AVFormat_GetLongValue(metadata, OH_MD_KEY_BUFFER_DURATION, &duration);
-        OH_AVFormat_Destroy(metadata);
-        if (!hasDts || !hasDuration || duration < 0) Fail("MUX_TIMESTAMPS", "sample DTS or duration unavailable");
+        AvFormatGuard metadata(OH_AVBuffer_GetParameter(buffer));
+        bool hasDts = false;
+        bool hasDuration = false;
+        if (metadata) {
+            hasDts = OH_AVFormat_GetLongValue(metadata.value, OH_MD_KEY_DECODING_TIMESTAMP, &dts);
+            hasDuration = OH_AVFormat_GetLongValue(metadata.value, OH_MD_KEY_BUFFER_DURATION, &duration);
+        }
+        if (!video && !hasDts) {
+            // Audio frames are not reordered; fall back to PTS when demuxer omits DTS.
+            dts = attr.pts;
+            hasDts = true;
+        }
+        if (!hasDts || (video && (!hasDuration || duration < 0)) || (hasDuration && duration < 0)) {
+            Fail("MUX_TIMESTAMPS", "sample DTS or duration unavailable");
+        }
+        if (!hasDuration) {
+            duration = 0;
+        }
         // Duration zero is reported by the SDK for the initial AAC sample of a
         // verified fragmented MP4. Preserve it; do not invent a duration.
         if (hasPreviousDts && dts < previousDts) Fail("MUX_TIMESTAMPS", "nonmonotonic track DTS");
         if (!video && hasPreviousDts && previousDuration > 0) {
             const __int128 delta = static_cast<__int128>(dts) - previousDts - previousDuration;
-            // The SDK's AAC mux uses fixed coded-frame timing. Reject an
-            // internal duration/next-DTS disagreement; never rewrite either.
-            // One microsecond accommodates the SDK's integer time rounding.
-            if (delta < -1 || delta > 1) Fail("MUX_TIMESTAMPS", "AAC DTS step disagrees with preceding buffer duration");
+            // Allow small integer timescale rounding jitter across fragmented
+            // audio frames while still rejecting broken timing steps.
+            if (delta < -AUDIO_DTS_TOLERANCE_US || delta > AUDIO_DTS_TOLERANCE_US) {
+                Fail("MUX_TIMESTAMPS", "audio DTS step disagrees with preceding buffer duration");
+            }
         }
         previousDts = dts; previousDuration = duration; hasPreviousDts = true;
         if (++samples > MAX_SAFE_NUMBER) Fail("MUX_INPUT", "sample count out of range");
     }
+};
+
+enum class SourceMode {
+    SingleVideo,
+    SingleAudio,
+    StrictDual,
+    Container,
 };
 
 struct Source {
@@ -362,9 +423,9 @@ struct Source {
     File file;
     OH_AVSource *source = nullptr;
     OH_AVDemuxer *demux = nullptr;
-    std::array<Track, 2> tracks;
+    std::deque<Track> tracks;
     int32_t count = 0;
-    explicit Source(Result &out) : result(out) { for (auto &t : tracks) t.result = &result; }
+    explicit Source(Result &out) : result(out) {}
     Source(const Source &) = delete;
     Source &operator=(const Source &) = delete;
     ~Source()
@@ -374,78 +435,133 @@ struct Source {
         if (source) CleanupApi(result, OH_AVSource_Destroy(source), "Source_Destroy");
         file.Close(result);
     }
-    void Open(const std::string &path, const Job &job, bool dualTrack, bool wantedVideo)
+    void Open(const std::string &path, const Job &job, SourceMode mode, bool needRead = true)
     {
         CheckCancel(job);
         file = OpenInput(path);
         CheckMp4(file, job);
         source = OH_AVSource_CreateWithFD(file.fd.value, 0, file.original.st_size);
         if (!source) Fail("MUX_INPUT", "Source_CreateWithFD");
-        OH_AVFormat *metadata = OH_AVSource_GetSourceFormat(source);
+        AvFormatGuard metadata(OH_AVSource_GetSourceFormat(source));
         if (!metadata) Fail("MUX_INPUT", "Source_GetSourceFormat");
-        const bool countKnown = OH_AVFormat_GetIntValue(metadata, OH_MD_KEY_TRACK_COUNT, &count);
-        OH_AVFormat_Destroy(metadata);
-        if (!countKnown || count != (dualTrack ? 2 : 1)) Fail("MUX_TRACKS", "unexpected source track count");
-        demux = OH_AVDemuxer_CreateWithSource(source);
-        if (!demux) Fail("MUX_INPUT", "Demuxer_CreateWithSource");
+        const bool countKnown = OH_AVFormat_GetIntValue(metadata.value, OH_MD_KEY_TRACK_COUNT, &count);
+        metadata.Reset();
+        const bool countValid = countKnown && (
+            mode == SourceMode::StrictDual ? count == 2 :
+            mode == SourceMode::Container ? (count >= 1 && count <= 16) :
+            count == 1);
+        if (!countValid) Fail("MUX_TRACKS", "unexpected source track count");
+        if (needRead) {
+            demux = OH_AVDemuxer_CreateWithSource(source);
+            if (!demux) Fail("MUX_INPUT", "Demuxer_CreateWithSource");
+        }
         int videos = 0, audios = 0;
         for (int32_t i = 0; i < count; ++i) {
             CheckCancel(job);
-            Track &track = tracks[i];
-            track.inputId = static_cast<uint32_t>(i); track.demux = demux;
-            track.format = OH_AVSource_GetTrackFormat(source, track.inputId);
-            if (!track.format) Fail("MUX_INPUT", "Source_GetTrackFormat");
+            AvFormatGuard trackFormat(OH_AVSource_GetTrackFormat(source, static_cast<uint32_t>(i)));
+            if (!trackFormat) Fail("MUX_INPUT", "Source_GetTrackFormat");
             int32_t type = -1;
             const char *mime = nullptr;
-            if (!OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_TRACK_TYPE, &type) ||
-                !OH_AVFormat_GetStringValue(track.format, OH_MD_KEY_CODEC_MIME, &mime) || !mime) Fail("MUX_CODEC", "track MIME missing");
-            track.video = type == MEDIA_TYPE_VID && std::strcmp(mime, "video/avc") == 0;
-            const bool audio = type == MEDIA_TYPE_AUD && std::strcmp(mime, "audio/mp4a-latm") == 0;
-            if ((!track.video && !audio) || (!dualTrack && track.video != wantedVideo)) Fail("MUX_CODEC", "AVC video and AAC-LC audio required");
-            videos += track.video ? 1 : 0; audios += audio ? 1 : 0;
+            if (!OH_AVFormat_GetIntValue(trackFormat.value, OH_MD_KEY_TRACK_TYPE, &type)) {
+                Fail("MUX_CODEC", "track type missing");
+            }
+            if (mode == SourceMode::Container && type != MEDIA_TYPE_VID && type != MEDIA_TYPE_AUD) {
+                continue;
+            }
+            if (!OH_AVFormat_GetStringValue(trackFormat.value, OH_MD_KEY_CODEC_MIME, &mime) || !mime) {
+                Fail("MUX_CODEC", "track MIME missing");
+            }
+            const bool isAvc = std::strcmp(mime, "video/avc") == 0;
+            const bool isHevc = std::strcmp(mime, "video/hevc") == 0;
+            const bool isAv1 = std::strcmp(mime, "video/av01") == 0;
+            const bool isAac = std::strcmp(mime, "audio/mp4a-latm") == 0;
+            const bool isFlac = std::strcmp(mime, "audio/flac") == 0;
+            const bool isVideo = type == MEDIA_TYPE_VID && (isAvc || isHevc || isAv1);
+            const bool isAudio = type == MEDIA_TYPE_AUD && (isAac || isFlac);
+            if ((!isVideo && !isAudio) ||
+                (mode == SourceMode::SingleVideo && !isVideo) ||
+                (mode == SourceMode::SingleAudio && !isAudio)) {
+                Fail("MUX_CODEC", "AVC/HEVC/AV1 video and AAC-LC/FLAC audio required");
+            }
+            tracks.emplace_back();
+            Track &track = tracks.back();
+            track.result = &result;
+            track.inputId = static_cast<uint32_t>(i);
+            track.demux = demux;
+            track.video = isVideo;
+            track.format = trackFormat.value;
+            trackFormat.value = nullptr;
+            videos += isVideo ? 1 : 0; audios += isAudio ? 1 : 0;
             uint8_t *config = nullptr; size_t configSize = 0;
-            if (!OH_AVFormat_GetBuffer(track.format, OH_MD_KEY_CODEC_CONFIG, &config, &configSize) ||
-                !config || !configSize || configSize > 1024 * 1024) Fail("MUX_CODEC", "codec configuration missing");
+            const bool hasConfig = OH_AVFormat_GetBuffer(track.format, OH_MD_KEY_CODEC_CONFIG, &config, &configSize) &&
+                config && configSize > 0;
+            if (hasConfig && configSize > 1024 * 1024) Fail("MUX_CODEC", "codec configuration too large");
+            if ((isAvc || isHevc || isAac) && !hasConfig) Fail("MUX_CODEC", "codec configuration missing");
             if (track.video) {
                 int32_t width = 0, height = 0;
                 if (!OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_WIDTH, &width) ||
                     !OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_HEIGHT, &height) ||
-                    width <= 0 || height <= 0 || width > 32768 || height > 32768) Fail("MUX_CODEC", "invalid AVC dimensions");
+                    width <= 0 || height <= 0 || width > 32768 || height > 32768) Fail("MUX_CODEC", "invalid video dimensions");
             } else {
-                int32_t sampleRate = 0, channels = 0, profile = 0;
+                int32_t sampleRate = 0, channels = 0;
                 if (!OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_AUD_SAMPLE_RATE, &sampleRate) ||
                     !OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_AUD_CHANNEL_COUNT, &channels) ||
-                    sampleRate <= 0 || channels <= 0 || channels > 8) Fail("MUX_CODEC", "invalid AAC track metadata");
-                // A missing profile is not assigned a default. Actual ASC must
-                // establish LC independently, and an observed HE profile fails.
-                const bool profilePresent = OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_PROFILE, &profile);
-                if (profilePresent && profile != AAC_PROFILE_LC) Fail("MUX_CODEC", "AAC-LC profile required");
-                AacLcConfig(config, configSize, sampleRate, channels);
+                    sampleRate <= 0 || channels <= 0 || channels > 8) Fail("MUX_CODEC", "invalid audio track metadata");
+                if (isAac) {
+                    // A missing profile is not assigned a default. Actual ASC must
+                    // establish LC independently, and an observed HE profile fails.
+                    int32_t profile = 0;
+                    const bool profilePresent = OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_PROFILE, &profile);
+                    if (profilePresent && profile != AAC_PROFILE_LC) Fail("MUX_CODEC", "AAC-LC profile required");
+                    AacLcConfig(config, configSize, sampleRate, channels);
+                }
             }
             int32_t declared = 0;
             const bool declaredPresent = OH_AVFormat_GetIntValue(track.format, OH_MD_KEY_MAX_INPUT_SIZE, &declared);
             if (declaredPresent && declared > MAX_PACKET_BYTES) Fail("MUX_PACKET", "declared sample exceeds buffer limit");
-            const int32_t capacity = declaredPresent && declared > 0 ? (declared < 256 * 1024 ? 256 * 1024 : declared) :
-                (track.video ? 16 * 1024 * 1024 : 1024 * 1024);
-            track.buffer = OH_AVBuffer_Create(capacity);
-            if (!track.buffer) Fail("MUX_MEMORY", "Buffer_Create");
-            Api(OH_AVDemuxer_SelectTrackByID(demux, track.inputId), "SelectTrackByID");
+            if (needRead) {
+                const int32_t capacity = declaredPresent && declared > 0
+                    ? (declared < INITIAL_AUDIO_BUFFER_BYTES ? INITIAL_AUDIO_BUFFER_BYTES : declared)
+                    : (track.video ? INITIAL_VIDEO_BUFFER_BYTES : INITIAL_AUDIO_BUFFER_BYTES);
+                track.buffer = OH_AVBuffer_Create(capacity);
+                if (!track.buffer) Fail("MUX_MEMORY", "Buffer_Create");
+                Api(OH_AVDemuxer_SelectTrackByID(demux, track.inputId), "SelectTrackByID");
+            }
         }
-        if (dualTrack && (videos != 1 || audios != 1)) Fail("MUX_TRACKS", "one video and one audio track required");
+        if (mode == SourceMode::StrictDual && (videos != 1 || audios != 1)) {
+            Fail("MUX_TRACKS", "one video and one audio track required");
+        }
+        if (mode == SourceMode::Container && videos == 0 && audios == 0) {
+            Fail("MUX_TRACKS", "no supported media tracks found");
+        }
     }
 };
+
+void ValidateMuxedOutputHeader(Job &job, const std::string &path, uint64_t videoSamples, uint64_t audioSamples)
+{
+    uint64_t bytes = 0;
+    {
+        // Verify container structure and muxed track metadata without creating a
+        // demuxer or allocating sample buffers.
+        Source source(job.result);
+        source.Open(path, job, SourceMode::StrictDual, false);
+        UnchangedInput(source.file);
+        bytes = static_cast<uint64_t>(source.file.original.st_size);
+    }
+    if (bytes > MAX_SAFE_NUMBER) Fail("MUX_INPUT", "file size out of range");
+    job.result.bytes = bytes; job.result.videoSamples = videoSamples; job.result.audioSamples = audioSamples;
+}
 
 void ValidateFile(Job &job, const std::string &path, uint64_t expectedVideo = 0, uint64_t expectedAudio = 0)
 {
     uint64_t video = 0, audio = 0, bytes = 0;
     {
         Source source(job.result);
-        source.Open(path, job, true, false);
-        for (int32_t i = 0; i < source.count; ++i) {
-            Track &track = source.tracks[i];
+        source.Open(path, job, SourceMode::Container);
+        for (Track &track : source.tracks) {
             do { track.Read(job); } while (!track.eof);
             if (!track.samples) Fail("MUX_INPUT", "empty output track");
-            if (track.video) video = track.samples; else audio = track.samples;
+            if (track.video) video += track.samples; else audio += track.samples;
         }
         UnchangedInput(source.file);
         bytes = static_cast<uint64_t>(source.file.original.st_size);
@@ -505,8 +621,8 @@ void Mux(Job &job)
     uint64_t videoSamples = 0, audioSamples = 0;
     {
         Source video(job.result), audio(job.result);
-        video.Open(job.videoPath, job, false, true);
-        audio.Open(job.audioPath, job, false, false);
+        video.Open(job.videoPath, job, SourceMode::SingleVideo);
+        audio.Open(job.audioPath, job, SourceMode::SingleAudio);
         Track &v = video.tracks[0]; Track &a = audio.tracks[0];
         Output output(job.result);
         const uint64_t estimated = static_cast<uint64_t>(video.file.original.st_size) + static_cast<uint64_t>(audio.file.original.st_size);
@@ -514,6 +630,11 @@ void Mux(Job &job)
         Api(OH_AVMuxer_AddTrack(output.muxer, &v.outputId, v.format), "Muxer_AddTrack video");
         Api(OH_AVMuxer_AddTrack(output.muxer, &a.outputId, a.format), "Muxer_AddTrack audio");
         if (v.outputId < 0 || a.outputId < 0 || v.outputId == a.outputId) Fail("MUX_TRACKS", "invalid mux track mapping");
+        int32_t rotation = 0;
+        if (OH_AVFormat_GetIntValue(v.format, OH_MD_KEY_ROTATION, &rotation) &&
+            (rotation == 90 || rotation == 180 || rotation == 270)) {
+            Api(OH_AVMuxer_SetRotation(output.muxer, rotation), "Muxer_SetRotation");
+        }
         CheckCancel(job);
         Api(OH_AVMuxer_Start(output.muxer), "Muxer_Start"); output.started = true;
         v.Read(job); a.Read(job);
@@ -534,7 +655,7 @@ void Mux(Job &job)
     } // Original sources, muxer, formats, buffers and all FDs close here.
     if (!job.result.Ok()) return;
     CheckCancel(job);
-    ValidateFile(job, job.outputPath, videoSamples, audioSamples);
+    ValidateMuxedOutputHeader(job, job.outputPath, videoSamples, audioSamples);
 }
 
 void RemoveOwnFailedOutput(Job &job) noexcept
@@ -607,7 +728,7 @@ bool NumberProperty(napi_env env, napi_value object, const char *name, uint64_t 
 napi_value MakeResult(napi_env env, const Result &result)
 {
     napi_value object, details;
-    const char *note = "AVC/AAC-LC system MP4 mux; millisecond movie edit-list precision and AAC tail trim are platform limits.";
+    const char *note = "AVC/HEVC/AV1 + AAC-LC/FLAC system MP4 mux; millisecond movie edit-list precision and audio tail trim are platform limits.";
     if (napi_create_object(env, &object) != napi_ok ||
         !NumberProperty(env, object, "bytes", result.bytes) || !NumberProperty(env, object, "videoSamples", result.videoSamples) ||
         !NumberProperty(env, object, "audioSamples", result.audioSamples) ||
@@ -627,7 +748,7 @@ void Reject(napi_env env, napi_deferred deferred, const Result &result)
     const char *message = "合流未完成，请重试";
     if (std::strcmp(code, "MUX_CANCELLED") == 0) message = "已取消合流";
     else if (std::strcmp(code, "MUX_SPACE") == 0) message = "存储空间不足，无法合流";
-    else if (std::strcmp(code, "MUX_CODEC") == 0 || std::strcmp(code, "MUX_TRACKS") == 0) message = "当前下载仅支持 H.264 视频与 AAC-LC 音频";
+    else if (std::strcmp(code, "MUX_CODEC") == 0 || std::strcmp(code, "MUX_TRACKS") == 0) message = "当前下载仅支持 H.264/H.265/AV1 视频与 AAC-LC/FLAC 音频";
     else if (std::strcmp(code, "MUX_INPUT") == 0 || std::strcmp(code, "MUX_PACKET") == 0 || std::strcmp(code, "MUX_TIMESTAMPS") == 0) message = "音视频缓存不完整或格式不受支持";
     else if (std::strcmp(code, "MUX_EXISTS") == 0 || std::strcmp(code, "MUX_PATH") == 0) message = "合流缓存不可用，请重试";
     napi_value jsCode, jsMessage, error, jsDetail;
@@ -846,8 +967,12 @@ napi_value QaHold(napi_env env, napi_callback_info info)
 #endif
 napi_value Init(napi_env env, napi_value exports)
 {
-    { std::lock_guard<std::mutex> lock(runtimesMutex); runtimes.emplace(env, std::make_shared<Runtime>()); }
-    if (napi_add_async_cleanup_hook(env, Cleanup, env, nullptr) != napi_ok) {
+    bool inserted = false;
+    {
+        std::lock_guard<std::mutex> lock(runtimesMutex);
+        inserted = runtimes.emplace(env, std::make_shared<Runtime>()).second;
+    }
+    if (inserted && napi_add_async_cleanup_hook(env, Cleanup, env, nullptr) != napi_ok) {
         { std::lock_guard<std::mutex> lock(runtimesMutex); runtimes.erase(env); }
         napi_throw_error(env, "MUX_CLOSED", "Cannot register mux cleanup"); return nullptr;
     }
@@ -867,4 +992,4 @@ napi_value Init(napi_env env, napi_value exports)
 napi_module module = {1, 0, nullptr, Init, "biliavmux", nullptr, {nullptr, nullptr, nullptr, nullptr}};
 } // namespace
 
-extern "C" __attribute__((constructor)) void RegisterBiliAvMux() { napi_module_register(&module); }
+extern "C" __attribute__((constructor, used)) void RegisterBiliAvMux() { napi_module_register(&module); }

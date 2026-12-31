@@ -72,9 +72,6 @@ class MainController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    if (Pref.autoUpdate) {
-      Update.checkUpdate();
-    }
 
     setNavBarConfig();
 
@@ -98,27 +95,41 @@ class MainController extends GetxController
     }
 
     dynamicBadgeMode = Pref.dynamicBadgeMode;
-
     hasDyn = navigationBars.contains(NavigationBarType.dynamics);
-    if (dynamicBadgeMode != DynamicBadgeMode.hidden) {
-      if (hasDyn && navigationBars[selectedIndex.value] != .dynamics) {
-        if (checkDynamic) {
-          _lastCheckDynamicAt = DateTime.now().millisecondsSinceEpoch;
-        }
-        getUnreadDynamic();
-      }
-    }
-
     hasHome = navigationBars.contains(NavigationBarType.home);
-    if (msgBadgeMode != DynamicBadgeMode.hidden) {
-      if (hasHome) {
-        lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
-        queryUnreadMsg();
-      }
+
+    final shouldCheckDynamic =
+        dynamicBadgeMode != DynamicBadgeMode.hidden &&
+        hasDyn &&
+        navigationBars[selectedIndex.value] != .dynamics;
+    final shouldCheckUnread =
+        msgBadgeMode != DynamicBadgeMode.hidden && hasHome;
+
+    if (Pref.autoUpdate || shouldCheckDynamic || shouldCheckUnread) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed) return;
+        if (Pref.autoUpdate) {
+          Update.checkUpdate();
+        }
+        if (shouldCheckDynamic) {
+          if (checkDynamic) {
+            _lastCheckDynamicAt = DateTime.now().millisecondsSinceEpoch;
+          }
+          getUnreadDynamic();
+        }
+        if (shouldCheckUnread) {
+          lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
+          queryUnreadMsg();
+        }
+      });
     }
   }
 
+  int _unreadMsgGen = 0;
+  int _unreadDynGen = 0;
+
   void clearUnreadMsg() {
+    _unreadMsgGen++;
     msgUnReadCount.value = null;
   }
 
@@ -131,9 +142,15 @@ class MainController extends GetxController
       return;
     }
 
-    int count = 0;
+    final reqGen = ++_unreadMsgGen;
     final res = await ImGrpc.getTotalUnread();
+    if (isClosed ||
+        reqGen != _unreadMsgGen ||
+        !accountService.isLogin.value) {
+      return;
+    }
     if (res case Success(:final response)) {
+      int count = 0;
       final msgUnread = response.msgFeedUnread.unread;
       for (final item in msgUnReadTypes) {
         switch (item) {
@@ -155,19 +172,19 @@ class MainController extends GetxController
             break;
         }
       }
-    }
 
-    final countStr = count == 0
-        ? null
-        : count > 99
-        ? '99+'
-        : count.toString();
-    if (msgUnReadCount.value == countStr) {
-      if (isChangeType) {
-        msgUnReadCount.refresh();
+      final countStr = count == 0
+          ? null
+          : count > 99
+          ? '99+'
+          : count.toString();
+      if (msgUnReadCount.value == countStr) {
+        if (isChangeType) {
+          msgUnReadCount.refresh();
+        }
+      } else {
+        msgUnReadCount.value = countStr;
       }
-    } else {
-      msgUnReadCount.value = countStr;
     }
   }
 
@@ -175,14 +192,20 @@ class MainController extends GetxController
     if (!accountService.isLogin.value || !hasDyn) {
       return;
     }
+    final reqGen = ++_unreadDynGen;
     DynGrpc.dynRed().then((res) {
-      if (res != null) {
-        setDynCount(res);
+      if (isClosed ||
+          reqGen != _unreadDynGen ||
+          !accountService.isLogin.value ||
+          res == null) {
+        return;
       }
+      dynCount.value = res;
     });
   }
 
   void setDynCount([int count = 0]) {
+    _unreadDynGen++;
     if (!hasDyn) return;
     dynCount.value = count;
   }
@@ -204,13 +227,15 @@ class MainController extends GetxController
   void setNavBarConfig() {
     List<int>? navBarSort =
         (GStorage.setting.get(SettingBoxKey.navBarSort) as List?)?.fromCast();
-    late final List<NavigationBarType> navigationBars;
+    final List<NavigationBarType> navigationBars;
     if (navBarSort == null || navBarSort.isEmpty) {
       navigationBars = NavigationBarType.values;
     } else {
-      navigationBars = navBarSort
+      final filtered = navBarSort
+          .where((i) => i >= 0 && i < NavigationBarType.values.length)
           .map(NavigationBarType.values.elementAt)
           .toList();
+      navigationBars = filtered.isEmpty ? NavigationBarType.values : filtered;
     }
     this.navigationBars = navigationBars;
     final defPage = Pref.defaultHomePage;
@@ -266,6 +291,9 @@ class MainController extends GetxController
   }
 
   void setIndex(int value) {
+    if (value < 0 || value >= navigationBars.length) {
+      return;
+    }
     feedBack();
 
     final currentNav = navigationBars[value];
@@ -312,11 +340,18 @@ class MainController extends GetxController
   }
 
   bool refreshRecommendations() {
-    if (navigationBars[selectedIndex.value] == NavigationBarType.home &&
-        homeController.tabs[homeController.tabController.index] ==
-            HomeTabType.rcmd) {
-      homeController.showRefresh();
-      return true;
+    final navIndex = selectedIndex.value;
+    if (navIndex < 0 || navIndex >= navigationBars.length) {
+      return false;
+    }
+    if (navigationBars[navIndex] == NavigationBarType.home) {
+      final tabIndex = homeController.tabController.index;
+      if (tabIndex >= 0 &&
+          tabIndex < homeController.tabs.length &&
+          homeController.tabs[tabIndex] == HomeTabType.rcmd) {
+        homeController.showRefresh();
+        return true;
+      }
     }
     return false;
   }
@@ -324,16 +359,20 @@ class MainController extends GetxController
   @override
   void onClose() {
     barOffset?.close();
+    showBottomBar?.close();
     controller.dispose();
     super.onClose();
   }
 
   @override
   void onChangeAccount(bool isLogin) {
+    _unreadMsgGen++;
+    _unreadDynGen++;
     if (isLogin) {
       queryUnreadMsg();
       getUnreadDynamic();
     } else {
+      clearUnreadMsg();
       setDynCount();
     }
   }

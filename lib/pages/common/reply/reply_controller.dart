@@ -20,7 +20,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 mixin MainReplyLocateMixin on ReplyLocateMixin<MainListReply> {
-  final Map args = Get.arguments ?? const {};
+  final Map args = Get.arguments is Map ? Map.of(Get.arguments as Map) : {};
 
   Int64? targetRootRpId; // highlight
   void clearTargetRootRpId() {
@@ -51,11 +51,10 @@ mixin MainReplyLocateMixin on ReplyLocateMixin<MainListReply> {
 
   void onAnimRootReply(ReplyInfo rootReply) {
     targetRootRpId = rootRpId;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => colorAnimController
-          .forward(from: 0)
-          .whenComplete(clearTargetRootRpId),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isClosed) return;
+      colorAnimController.forward(from: 0).whenComplete(clearTargetRootRpId);
+    });
   }
 }
 
@@ -73,7 +72,9 @@ mixin ReplyLocateMixin<T>
   Animation<Color?> colorAnim(ColorScheme colorScheme) =>
       _colorAnim ??= colorAnimController.drive(
         ColorTween(
-          begin: colorScheme.onInverseSurface,
+          begin: colorScheme.surface == Colors.black
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.onInverseSurface,
           end: colorScheme.surface,
         ).chain(CurveTween(curve: const Interval(0.8, 1.0))),
       );
@@ -195,6 +196,7 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     nextOffset = null;
     subjectControl = null;
     return super.onRefresh();
@@ -290,6 +292,7 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
         )
         .then(
           (replyInfo) {
+            if (isClosed) return;
             if (replyInfo is ReplyInfo) {
               savedReplies.remove(key);
               if (loadingState.value case Success(:final response)) {
@@ -297,7 +300,10 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
                   loadingState.value = Success([replyInfo]);
                 } else {
                   if (oid != null) {
-                    response.insert(hasUpTop ? 1 : 0, replyInfo);
+                    response.insert(
+                      hasUpTop && response.isNotEmpty ? 1 : 0,
+                      replyInfo,
+                    );
                   } else {
                     replyItem!
                       ..count += 1
@@ -319,13 +325,26 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
         );
   }
 
-  void onRemove(int index, ReplyInfo item, int? subIndex) {
-    if (subIndex == null) {
-      loadingState.value.data!.removeAt(index);
+  void onRemove(int index, ReplyInfo item, ReplyInfo? subItem) {
+    if (subItem == null) {
+      final list = loadingState.value.dataOrNull;
+      if (list == null) return;
+      final itemIdx = list.indexWhere(
+        (e) => identical(e, item) || e.id == item.id,
+      );
+      if (itemIdx == -1) return;
+      list.removeAt(itemIdx);
+      if (item.hasReplyControl() && item.replyControl.isUpTop) {
+        hasUpTop = false;
+      }
     } else {
+      final subIdx = item.replies.indexWhere(
+        (e) => identical(e, subItem) || e.id == subItem.id,
+      );
+      if (subIdx == -1) return;
       item
         ..count -= 1
-        ..replies.removeAt(subIndex);
+        ..replies.removeAt(subIdx);
     }
     count.value -= 1;
     loadingState.refresh();
@@ -353,13 +372,21 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
       rpid: item.id,
       isUpTop: isUpTop,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      item.replyControl.isUpTop = !isUpTop;
-      if (!isUpTop && index != 0) {
-        final list = loadingState.value.data!;
-        list
-          ..first.replyControl.isUpTop = false
-          ..insert(0, list.removeAt(index));
+      item.ensureReplyControl().isUpTop = !isUpTop;
+      hasUpTop = !isUpTop;
+      if (!isUpTop) {
+        final list = loadingState.value.dataOrNull;
+        if (list != null && list.isNotEmpty) {
+          final currentIndex = list.indexOf(item);
+          if (currentIndex > 0) {
+            if (list.first.hasReplyControl()) {
+              list.first.replyControl.isUpTop = false;
+            }
+            list.insert(0, list.removeAt(currentIndex));
+          }
+        }
       }
       loadingState.refresh();
       SmartDialog.showToast('${isUpTop ? '取消' : ''}置顶成功');

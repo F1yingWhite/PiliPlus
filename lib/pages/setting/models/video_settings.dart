@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/plugin/pl_player/models/audio_output_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/hwdec_type.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -136,59 +137,61 @@ List<SettingsModel> get videoSettings => [
         '首选解码格式：${(Pref.preferCodecsCellular.map((i) => i.name).join(","))}，请根据设备支持情况与需求调整',
     onTap: _showCellularCodecsDialog,
   ),
-  if (kDebugMode || Platform.isAndroid)
+  if ((kDebugMode && !PlatformUtils.isOhos) || Platform.isAndroid)
     NormalModel(
       title: '音频输出设备',
       leading: const Icon(Icons.speaker_outlined),
       getSubtitle: () => '当前：${Pref.audioOutput}',
       onTap: _showAudioOutputDialog,
     ),
-  NormalModel(
-    title: '缓冲大小',
-    leading: const Icon(Icons.storage_outlined),
-    getSubtitle: () =>
-        '当前：${Pref.bufferSize}MB。点播视频的前向和后向缓冲区大小（此选项即mpv的--demuxer-max-bytes，--demuxer-max-back-bytes）。直播流请设置下方的直播缓冲大小',
-    onTap: _showBufferSizeDialog,
-  ),
-  NormalModel(
-    title: '缓冲时长',
-    leading: const Icon(Icons.av_timer),
-    getSubtitle: () =>
-        '当前：${Pref.bufferSec}s。点播视频的实际缓冲为大小与时长二者的最小值（此选项即mpv的--cache-secs）。直播流该选项无效，请设置下方的直播缓冲时长',
-    onTap: _showBufferSecDialog,
-  ),
-  NormalModel(
-    title: '直播缓冲大小',
-    leading: const Icon(Icons.storage_outlined),
-    getSubtitle: () =>
-        '当前：${Pref.liveBufferSize > 0 ? '${Pref.liveBufferSize}MB' : '跟随缓冲大小（${(Pref.bufferSize * 2).toStringAsFixed(0)}MB）'}。仅对直播流生效，小于等于0时使用缓冲大小的2倍（此选项即mpv的--demuxer-max-bytes）',
-    onTap: _showLiveBufferSizeDialog,
-  ),
-  NormalModel(
-    title: '直播缓冲时长',
-    leading: const Icon(Icons.av_timer),
-    getSubtitle: () =>
-        '当前：${Pref.liveBufferSec > 0 ? '${Pref.liveBufferSec}s' : '不限制'}。仅对直播流生效，大于0时可限制直播缓冲时长以降低延迟（此选项即mpv的--cache-secs）',
-    onTap: _showLiveBufferSecDialog,
-  ),
-  NormalModel(
-    title: '自动同步',
-    leading: const Icon(Icons.sync_rounded),
-    getSubtitle: () => '当前：${Pref.autosync}（此项即mpv的--autosync）',
-    onTap: _showAutoSyncDialog,
-  ),
-  NormalModel(
-    title: '视频同步',
-    leading: const Icon(Icons.view_timeline_outlined),
-    getSubtitle: () => '当前：${Pref.videoSync}（此项即mpv的--video-sync）',
-    onTap: _showVideoSyncDialog,
-  ),
-  NormalModel(
-    title: '硬解模式',
-    leading: const Icon(Icons.memory_outlined),
-    getSubtitle: () => '当前：${Pref.hardwareDecoding}（此项即mpv的--hwdec）',
-    onTap: _showHwDecDialog,
-  ),
+  if (!PlatformUtils.isOhos) ...[
+    NormalModel(
+      title: '缓冲大小',
+      leading: const Icon(Icons.storage_outlined),
+      getSubtitle: () =>
+          '当前：${Pref.bufferSize}MB。点播视频的前向和后向缓冲区大小（此选项即mpv的--demuxer-max-bytes，--demuxer-max-back-bytes）。直播流请设置下方的直播缓冲大小',
+      onTap: _showBufferSizeDialog,
+    ),
+    NormalModel(
+      title: '缓冲时长',
+      leading: const Icon(Icons.av_timer),
+      getSubtitle: () =>
+          '当前：${Pref.bufferSec}s。点播视频的实际缓冲为大小与时长二者的最小值（此选项即mpv的--cache-secs）。直播流该选项无效，请设置下方的直播缓冲时长',
+      onTap: _showBufferSecDialog,
+    ),
+    NormalModel(
+      title: '直播缓冲大小',
+      leading: const Icon(Icons.storage_outlined),
+      getSubtitle: () =>
+          '当前：${Pref.liveBufferSize > 0 ? '${Pref.liveBufferSize}MB' : '跟随缓冲大小（${(Pref.bufferSize * 2).toStringAsFixed(0)}MB）'}。仅对直播流生效，小于等于0时使用缓冲大小的2倍（此选项即mpv的--demuxer-max-bytes）',
+      onTap: _showLiveBufferSizeDialog,
+    ),
+    NormalModel(
+      title: '直播缓冲时长',
+      leading: const Icon(Icons.av_timer),
+      getSubtitle: () =>
+          '当前：${Pref.liveBufferSec > 0 ? '${Pref.liveBufferSec}s' : '不限制'}。仅对直播流生效，大于0时可限制直播缓冲时长以降低延迟（此选项即mpv的--cache-secs）',
+      onTap: _showLiveBufferSecDialog,
+    ),
+    NormalModel(
+      title: '自动同步',
+      leading: const Icon(Icons.sync_rounded),
+      getSubtitle: () => '当前：${Pref.autosync}（此项即mpv的--autosync）',
+      onTap: _showAutoSyncDialog,
+    ),
+    NormalModel(
+      title: '视频同步',
+      leading: const Icon(Icons.view_timeline_outlined),
+      getSubtitle: () => '当前：${Pref.videoSync}（此项即mpv的--video-sync）',
+      onTap: _showVideoSyncDialog,
+    ),
+    NormalModel(
+      title: '硬解模式',
+      leading: const Icon(Icons.memory_outlined),
+      getSubtitle: () => '当前：${Pref.hardwareDecoding}（此项即mpv的--hwdec）',
+      onTap: _showHwDecDialog,
+    ),
+  ],
 ];
 
 Future<void> _showCDNDialog(BuildContext context, VoidCallback setState) async {
@@ -226,7 +229,27 @@ Future<void> _showLiveCDNDialog(
           ),
         ),
         TextButton(
-          onPressed: () => Get.back(result: host),
+          onPressed: () {
+            if (host.isEmpty) {
+              Get.back(result: '');
+              return;
+            }
+            final trimmed = host.trim().replaceAll(RegExp(r'/+$'), '');
+            if (trimmed.isEmpty) {
+              SmartDialog.showToast('请输入有效的 CDN host');
+              return;
+            }
+            final normalized =
+                trimmed.startsWith('http://') || trimmed.startsWith('https://')
+                ? trimmed
+                : 'https://$trimmed';
+            final uri = Uri.tryParse(normalized);
+            if (uri == null || uri.host.isEmpty) {
+              SmartDialog.showToast('请输入有效的 CDN host');
+              return;
+            }
+            Get.back(result: normalized);
+          },
           child: const Text('确定'),
         ),
       ],
@@ -237,9 +260,6 @@ Future<void> _showLiveCDNDialog(
       res = null;
       await GStorage.setting.delete(SettingBoxKey.liveCdnUrl);
     } else {
-      if (!res.startsWith('http')) {
-        res = 'https://$res';
-      }
       await GStorage.setting.put(SettingBoxKey.liveCdnUrl, res);
     }
     VideoUtils.liveCdnUrl = res;
@@ -524,6 +544,7 @@ void _showDecimalDialog(
   required double defVal,
   required String title,
   required String? suffix,
+  bool allowZero = false,
 }) {
   String value = (GStorage.setting.get(key) ?? defVal).toString();
   showDialog(
@@ -550,6 +571,12 @@ void _showDecimalDialog(
           onPressed: () async {
             try {
               final val = double.parse(value);
+              if (!val.isFinite || (allowZero ? val < 0 : val <= 0)) {
+                SmartDialog.showToast(
+                  allowZero ? '请输入有效的非负数' : '请输入有效的正数',
+                );
+                return;
+              }
               Get.back();
               await GStorage.setting.put(key, val);
               setState();
@@ -592,6 +619,7 @@ void _showLiveBufferSizeDialog(BuildContext context, VoidCallback setState) =>
       defVal: Pref.liveBufferSize,
       title: '直播缓冲大小',
       suffix: 'MB',
+      allowZero: true,
     );
 
 void _showLiveBufferSecDialog(BuildContext context, VoidCallback setState) =>
@@ -602,4 +630,5 @@ void _showLiveBufferSecDialog(BuildContext context, VoidCallback setState) =>
       defVal: Pref.liveBufferSec,
       title: '直播缓冲时长',
       suffix: 's',
+      allowZero: true,
     );

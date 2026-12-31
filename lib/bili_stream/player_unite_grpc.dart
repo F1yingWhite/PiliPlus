@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:PiliPlus/bili_stream/ohos_codec_capability.dart';
 import 'package:PiliPlus/bili_stream/proto_wire.dart';
 import 'package:PiliPlus/grpc/grpc_req.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -8,6 +10,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 
@@ -232,9 +235,15 @@ abstract final class PlayerUniteGrpc {
     // Sort video tracks descending by quality id to match Web playurl ordering.
     videos.sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
 
-    // Populate non-null `codecs` on every FormatItem (VideoUtils.findTargetVideo
-    // force-unwraps `targetFormat.codecs!`) and keep `accept_quality` strictly
-    // aligned with qualities that actually have playable tracks.
+    // Sort raw formats descending by quality BEFORE building support_formats,
+    // accept_quality, and accept_description so indices stay 100% aligned.
+    rawFormats.sort(
+      (a, b) => (b['quality'] as int).compareTo(a['quality'] as int),
+    );
+
+    // Populate non-null `codecs` on every FormatItem and only emit playable
+    // formats into `support_formats` when DASH videos are present, eliminating
+    // false `missingVideoQualityBelowHighest` extra round-trips on normal opens.
     final formats = <Map<String, dynamic>>[];
     final acceptQuality = <int>[];
     final acceptDesc = <String>[];
@@ -242,6 +251,7 @@ abstract final class PlayerUniteGrpc {
       final qn = fmt['quality'] as int;
       final qnCodecs = codecsByQuality[qn];
       final hasTrack = qnCodecs != null && qnCodecs.isNotEmpty;
+      if (videos.isNotEmpty && !hasTrack) continue;
       fmt['codecs'] = hasTrack ? qnCodecs : <String>['avc1.640032'];
       formats.add(fmt);
       if (hasTrack || (videos.isEmpty && qn == segmentQuality)) {
@@ -249,24 +259,26 @@ abstract final class PlayerUniteGrpc {
         acceptDesc.add((fmt['new_description'] as String?) ?? '');
       }
     }
-    acceptQuality.sort((a, b) => b.compareTo(a));
 
+    final vodQuality = vod.number(1);
+    final vodTimelength = vod.number(3);
+    final vodCodecId = vod.number(4);
     final data = <String, dynamic>{
       'quality':
-          vod.number(1) > 0 &&
-              (acceptQuality.isEmpty || acceptQuality.contains(vod.number(1)))
-          ? vod.number(1)
+          vodQuality > 0 &&
+              (acceptQuality.isEmpty || acceptQuality.contains(vodQuality))
+          ? vodQuality
           : (videos.isNotEmpty ? videos.first['id'] : segmentQuality),
       'format': vod.text(2),
-      'timelength': vod.number(3) > 0 ? vod.number(3) : null,
-      'video_codecid': vod.number(4) > 0 ? vod.number(4) : null,
+      'timelength': vodTimelength > 0 ? vodTimelength : null,
+      'video_codecid': vodCodecId > 0 ? vodCodecId : null,
       'accept_quality': acceptQuality,
       'accept_description': acceptDesc,
       'support_formats': formats,
     };
 
     if (videos.isNotEmpty) {
-      final durationSec = vod.number(3) > 0 ? (vod.number(3) / 1000).ceil() : 0;
+      final durationSec = vodTimelength > 0 ? (vodTimelength / 1000).ceil() : 0;
       data['dash'] = {
         'duration': durationSec,
         'video': videos,
@@ -358,7 +370,7 @@ abstract final class PlayerUniteGrpc {
         'type.googleapis.com/bilibili.app.playerunite.pgcanymodel.PGCAnyModel') {
       return supplement.message(2);
     }
-    return BiliProtoMessage(Uint8List(0));
+    return BiliProtoMessage.empty;
   }
 
   static String? _extractDenial(BiliProtoMessage reply) {
@@ -401,25 +413,56 @@ abstract final class PlayerUniteGrpc {
     }
 
     try {
+      final resolvedQuality = qn > 0 ? qn : 120;
+      var preferCodec = 0;
+      try {
+        final configured = Pref.preferCodecs;
+        final resolvedCodecs = OhosCodecCapability.resolvePreferredCodecs(
+          configured,
+          isDefaultSetting: OhosCodecCapability.isDefaultPreferCodecsSetting(
+            configured,
+          ),
+          height: resolvedQuality >= 120 ? 2160 : null,
+        );
+        if (resolvedCodecs.isNotEmpty) {
+          preferCodec = OhosCodecCapability.preferCodecCode(
+            resolvedCodecs.first,
+          );
+        }
+      } catch (_) {}
+
       final payload = buildRequest(
         aid: resolvedAid,
         bvid: resolvedBvid,
         cid: cid,
-        quality: qn > 0 ? qn : 120,
+        quality: resolvedQuality,
         videoType: videoType,
         epId: resolvedEpId,
+        preferCodec: preferCodec,
         voiceBalance: voiceBalance,
       );
 
-      final response = await Request().post<Uint8List>(
-        HttpString.appBaseUrl + method,
-        data: GrpcReq.compressProtobuf(payload),
-        options: Options(
-          contentType: 'application/grpc',
-          responseType: ResponseType.bytes,
-          extra: {'account': Accounts.video},
-        ),
-      );
+      final cancelToken = CancelToken();
+      final response = await Request()
+          .post<Uint8List>(
+            HttpString.appBaseUrl + method,
+            data: GrpcReq.compressProtobuf(payload),
+            cancelToken: cancelToken,
+            options: Options(
+              contentType: 'application/grpc',
+              responseType: ResponseType.bytes,
+              sendTimeout: const Duration(milliseconds: 3500),
+              receiveTimeout: const Duration(milliseconds: 4500),
+              extra: {'account': Accounts.video, 'silent': true},
+            ),
+          )
+          .timeout(
+            const Duration(milliseconds: 5500),
+            onTimeout: () {
+              cancelToken.cancel('PlayViewUnite timeout');
+              throw TimeoutException('PlayViewUnite timeout');
+            },
+          );
 
       final grpcStatus = response.headers.value('Grpc-Status');
       if (grpcStatus != null && grpcStatus != '0') {
@@ -431,8 +474,10 @@ abstract final class PlayerUniteGrpc {
         return null;
       }
 
-      final raw = response.data;
-      if (raw == null || raw.length < 5) return null;
+      final Object? raw = response.data;
+      if (raw is! Uint8List || raw.length < 5) return null;
+      final frameLen = ByteData.sublistView(raw, 1, 5).getInt32(0, Endian.big);
+      if (frameLen < 0 || 5 + frameLen > raw.length) return null;
 
       final decompressed = GrpcReq.decompressProtobuf(raw);
       return decodeReply(

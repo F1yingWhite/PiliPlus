@@ -118,26 +118,46 @@ class RenderImageGrid extends RenderBox
 
   OnShowMenu? _onSecondaryTapUp;
   set onSecondaryTapUp(OnShowMenu? value) {
+    if (_onSecondaryTapUp == value) return;
     _onSecondaryTapUp = value;
+    _tapGestureRecognizer.onSecondaryTapUp = value != null
+        ? _handleSecondaryTapUp
+        : null;
   }
 
   OnShowMenu? _onLongPressStart;
   set onLongPressStart(OnShowMenu? value) {
+    if (_onLongPressStart == value) return;
     _onLongPressStart = value;
+    if (value != null) {
+      _longPressGestureRecognizer ??= LongPressGestureRecognizer()
+        ..onLongPressStart = _handleLongPressStart;
+    } else {
+      _longPressGestureRecognizer
+        ?..onLongPressStart = null
+        ..dispose();
+      _longPressGestureRecognizer = null;
+    }
   }
 
   int? _index;
 
   void _handleOnTap() {
-    _onTap(_index!);
+    if (_index case final index?) {
+      _onTap(index);
+    }
   }
 
   void _handleSecondaryTapUp(TapUpDetails details) {
-    _onSecondaryTapUp!(_index!, details.globalPosition);
+    if (_index case final index?) {
+      _onSecondaryTapUp?.call(index, details.globalPosition);
+    }
   }
 
   void _handleLongPressStart(LongPressStartDetails details) {
-    _onLongPressStart!(_index!, details.globalPosition);
+    if (_index case final index?) {
+      _onLongPressStart?.call(index, details.globalPosition);
+    }
   }
 
   @override
@@ -171,8 +191,19 @@ class RenderImageGrid extends RenderBox
     final info = imageGridInfo!;
     final row = info.row;
     final column = info.column;
-    final width = info.size.width;
-    final height = info.size.height;
+    if (row <= 0 || column <= 0) {
+      RenderBox? child = firstChild;
+      while (child != null) {
+        child.layout(const BoxConstraints.tightFor(width: 0, height: 0));
+        final childParentData = child.parentData as MultiChildLayoutParentData
+          ..offset = Offset.zero;
+        child = childParentData.nextSibling;
+      }
+      size = constraints.constrainDimensions(0, 0);
+      return;
+    }
+    final width = math.max(0.0, info.size.width);
+    final height = math.max(0.0, info.size.height);
     final childConstraints = BoxConstraints.tightFor(
       width: width,
       height: height,
@@ -501,16 +532,19 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
     List<ImageModel> picArr,
     BoxConstraints layoutInfo,
   ) {
-    final maxWidth = math.min(layoutInfo.maxWidth, _maxWidth);
+    final length = picArr.length;
+    if (length == 0) {
+      return (row: 0, column: 0, size: Size.zero);
+    }
+    final maxWidth = math.max(0.0, math.min(layoutInfo.maxWidth, _maxWidth));
     double imageWidth;
     double imageHeight;
-    final length = picArr.length;
     final isSingle = length == 1;
     final isFour = length == 4;
     if (length == 2) {
-      imageWidth = imageHeight = (maxWidth - space) / 2;
+      imageWidth = imageHeight = math.max(0.0, (maxWidth - space) / 2);
     } else {
-      imageHeight = imageWidth = (maxWidth - 2 * space) / 3;
+      imageHeight = imageWidth = math.max(0.0, (maxWidth - 2 * space) / 3);
       if (isSingle) {
         final img = picArr.first;
         final width = img.width;
@@ -525,7 +559,11 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
         if (width != 1) {
           imageWidth = math.min(imageWidth, width.toDouble());
         }
-        imageHeight = imageWidth * math.min(ratioHW, Style.imgMaxRatio);
+        imageWidth = math.max(0.0, imageWidth);
+        imageHeight = math.max(
+          0.0,
+          imageWidth * math.min(ratioHW, Style.imgMaxRatio),
+        );
       }
     }
 

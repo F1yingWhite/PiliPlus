@@ -66,12 +66,13 @@ mixin LiveMedalMixin<T extends StatefulWidget>
         if (response != null && response.isNotEmpty) {
           showDialog(
             context: context,
+            barrierColor: ThemeUtils.darkTheme.dialogTheme.barrierColor,
             builder: (context) => Theme(
               data: ThemeUtils.darkTheme,
               child: AlertDialog(
                 contentPadding: const .symmetric(vertical: 10),
                 constraints: const BoxConstraints(
-                  minWidth: 380,
+                  minWidth: 280,
                   maxWidth: 380,
                   maxHeight: 420,
                 ),
@@ -86,126 +87,143 @@ mixin LiveMedalMixin<T extends StatefulWidget>
     }
   }
 
-  Widget? showMedalList(BuildContext dialogCtx, List<FansMedalItem> response) {
-    var length = response.length;
-    final list = CustomScrollView(
-      shrinkWrap: true,
-      slivers: [
-        SliverList.builder(
-          itemCount: response.length,
-          itemBuilder: (context, index) {
-            if (!medalController.isEnd && index == response.length - 1) {
-              medalController.onLoadMore().whenComplete(() {
-                if (length != response.length && dialogCtx.mounted) {
-                  (dialogCtx as Element).markNeedsBuild();
-                }
-              });
-            }
-
-            final item = response[index];
-            return ListTile(
-              dense: true,
-              leading: Radio(
-                value: item.medal.wearingStatus,
-                // ignore: deprecated_member_use
-                groupValue: 1,
-                // ignore: deprecated_member_use
-                onChanged: (value) {},
-                visualDensity: .compact,
-                materialTapTargetSize: .shrinkWrap,
-              ),
-              onTap: () async {
-                final isWearing = item.medal.wearingStatus == 1;
-                final updated = isWearing
-                    ? await medalController.onTakeOff(item, refresh: false)
-                    : await medalController.onWear(item, refresh: false);
-                if (!mounted) return;
-                if (updated) {
-                  if (context.mounted) {
-                    (context as Element).markNeedsBuild();
-                  }
-                  final res = await liveController.getUserMedal();
-                  if (!isWearing && res && mounted) {
-                    final medal = liveController.medal.rawValue;
-                    if (medal != null && medal.id != item.uinfoMedal.id) {
-                      SmartDialog.showToast('该直播间不支持展示其他粉丝牌');
+  Widget showMedalList(BuildContext dialogCtx, List<FansMedalItem> response) {
+    return StatefulBuilder(
+      builder: (dialogContext, setState) {
+        final length = response.length;
+        final list = CustomScrollView(
+          shrinkWrap: true,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          slivers: [
+            SliverList.builder(
+              itemCount: response.length,
+              addAutomaticKeepAlives: false,
+              itemBuilder: (_, index) {
+                if (!medalController.isEnd && index >= response.length - 3) {
+                  medalController.onLoadMore().whenComplete(() {
+                    if (length != response.length && dialogContext.mounted) {
+                      setState(() {});
                     }
-                  }
+                  });
                 }
+
+                final item = response[index];
+                return ListTile(
+                  dense: true,
+                  leading: IgnorePointer(
+                    child: Radio(
+                      value: item.medal.wearingStatus,
+                      // ignore: deprecated_member_use
+                      groupValue: 1,
+                      // ignore: deprecated_member_use
+                      onChanged: (_) {},
+                      visualDensity: .compact,
+                      materialTapTargetSize: .shrinkWrap,
+                    ),
+                  ),
+                  onTap: () async {
+                    final isWearing = item.medal.wearingStatus == 1;
+                    final updated = isWearing
+                        ? await medalController.onTakeOff(item, refresh: false)
+                        : await medalController.onWear(item, refresh: false);
+                    if (!mounted) return;
+                    if (updated) {
+                      if (dialogContext.mounted) {
+                        setState(() {});
+                      }
+                      final res = await liveController.getUserMedal();
+                      if (!isWearing && res && mounted) {
+                        final medal = liveController.medal.rawValue;
+                        if (medal != null && medal.id != item.uinfoMedal.id) {
+                          SmartDialog.showToast('该直播间不支持展示其他粉丝牌');
+                        }
+                      }
+                    }
+                  },
+                  title: Row(
+                    spacing: 10,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const .new(minWidth: 60),
+                        child: Align(
+                          alignment: .centerLeft,
+                          child: MedalWidget.fromMedalInfo(
+                            medal: item.uinfoMedal,
+                            padding: MedalWidget.mediumPadding,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          item.anchorInfo.nickName,
+                          maxLines: 1,
+                          overflow: .ellipsis,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
               },
-              title: Row(
-                spacing: 10,
+            ),
+          ],
+        );
+
+        return Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .start,
+          children: [
+            Flexible(child: list),
+            Padding(
+              padding: const .symmetric(horizontal: 24),
+              child: Row(
+                mainAxisAlignment: .spaceBetween,
                 children: [
-                  ConstrainedBox(
-                    constraints: const .new(minWidth: 60),
-                    child: Align(
-                      alignment: .centerLeft,
-                      child: MedalWidget.fromMedalInfo(
-                        medal: item.uinfoMedal,
-                        padding: MedalWidget.mediumPadding,
+                  GestureDetector(
+                    behavior: .translucent,
+                    onTap: () => {Get.back(), showMedalSettingDialog()},
+                    child: Padding(
+                      padding: const .symmetric(vertical: 8),
+                      child: Text(
+                        '展示设置',
+                        style: TextStyle(color: colorScheme.primary),
                       ),
                     ),
                   ),
-                  Text(
-                    item.anchorInfo.nickName,
-                    style: const TextStyle(fontSize: 14),
+                  GestureDetector(
+                    behavior: .translucent,
+                    onTap: () => {
+                      Get.back(),
+                      Get.key.currentState!
+                          .push(
+                            PublishRoute(
+                              transitionDuration: const Duration(
+                                milliseconds: 150,
+                              ),
+                              pageBuilder: (_, _, _) => const FansMedalPage(),
+                              transitionBuilder: (_, animation, _, child) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: child,
+                                  ),
+                            ),
+                          )
+                          .whenComplete(liveController.getUserMedal),
+                    },
+                    child: Padding(
+                      padding: const .symmetric(vertical: 8),
+                      child: Text(
+                        '勋章管理',
+                        style: TextStyle(color: colorScheme.primary),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            );
-          },
-        ),
-      ],
-    );
-
-    return Column(
-      mainAxisSize: .min,
-      crossAxisAlignment: .start,
-      children: [
-        Flexible(child: list),
-        Padding(
-          padding: const .symmetric(horizontal: 24),
-          child: Row(
-            mainAxisAlignment: .spaceBetween,
-            children: [
-              GestureDetector(
-                behavior: .translucent,
-                onTap: () => {Get.back(), showMedalSettingDialog()},
-                child: Padding(
-                  padding: const .symmetric(vertical: 8),
-                  child: Text(
-                    '展示设置',
-                    style: TextStyle(color: colorScheme.primary),
-                  ),
-                ),
-              ),
-              GestureDetector(
-                behavior: .translucent,
-                onTap: () => {
-                  Get.back(),
-                  Get.key.currentState!
-                      .push(
-                        PublishRoute(
-                          transitionDuration: const Duration(milliseconds: 150),
-                          pageBuilder: (_, _, _) => const FansMedalPage(),
-                          transitionBuilder: (_, animation, _, child) =>
-                              FadeTransition(opacity: animation, child: child),
-                        ),
-                      )
-                      .whenComplete(liveController.getUserMedal),
-                },
-                child: Padding(
-                  padding: const .symmetric(vertical: 8),
-                  child: Text(
-                    '勋章管理',
-                    style: TextStyle(color: colorScheme.primary),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

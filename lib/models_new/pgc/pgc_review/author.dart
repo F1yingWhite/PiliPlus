@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_avatar.dart' show Vip;
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Author {
   String? avatar;
@@ -16,12 +17,12 @@ class Author {
   });
 
   factory Author.fromJson(Map<String, dynamic> json) => Author(
-    avatar: json['avatar'] as String?,
-    level: json['level'] as int?,
-    mid: json['mid'] as int?,
-    uname: json['uname'] as String?,
-    vip: json['vip'] == null
-        ? null
-        : Vip.fromJson(json['vip'] as Map<String, dynamic>),
+    avatar: json['avatar'] is String ? json['avatar'] as String : null,
+    level: safeToInt(json['level']),
+    mid: safeToInt(json['mid']),
+    uname: json['uname'] is String ? json['uname'] as String : null,
+    vip: json['vip'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip'] as Map<String, dynamic>)
+        : null,
   );
 }

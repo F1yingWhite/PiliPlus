@@ -1,15 +1,18 @@
 import 'dart:math' show pow;
 
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/widgets.dart' show BuildContext, MediaQuery;
 
 const unitArr = ['B', 'K', 'M', 'G', 'T', 'P'];
 
 extension ImageExtension on num {
   int? cacheSize(BuildContext context) {
-    if (this == 0) {
+    if (!isFinite || this <= 0) {
       return null;
     }
-    return (this * MediaQuery.devicePixelRatioOf(context)).round();
+    final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    final dpr = PlatformUtils.isOhos && rawDpr > 2.25 ? 2.25 : rawDpr;
+    return (this * dpr).round();
   }
 
   String get formatSize {

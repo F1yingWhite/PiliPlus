@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_avatar.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Author {
   int? mid;
@@ -22,19 +23,19 @@ class Author {
   });
 
   factory Author.fromJson(Map<String, dynamic> json) => Author(
-    mid: json['mid'] as int?,
-    name: json['name'] as String?,
-    face: json['face'] as String?,
-    level: json['level'] as int?,
-    isSeniorMember: json['is_senior_member'] as int?,
-    vipInfo: json['vip_info'] == null
-        ? null
-        : Vip.fromJson(json['vip_info'] as Map<String, dynamic>),
-    pendant: json['pendant'] == null
-        ? null
-        : Pendant.fromJson(json['pendant'] as Map<String, dynamic>),
-    official: json['official'] == null
-        ? null
-        : BaseOfficialVerify.fromJson(json['official'] as Map<String, dynamic>),
+    mid: safeToInt(json['mid']),
+    name: json['name'] is String ? json['name'] as String : null,
+    face: json['face'] is String ? json['face'] as String : null,
+    level: safeToInt(json['level']),
+    isSeniorMember: safeToInt(json['is_senior_member']),
+    vipInfo: json['vip_info'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip_info'] as Map<String, dynamic>)
+        : null,
+    pendant: json['pendant'] is Map<String, dynamic>
+        ? Pendant.fromJson(json['pendant'] as Map<String, dynamic>)
+        : null,
+    official: json['official'] is Map<String, dynamic>
+        ? BaseOfficialVerify.fromJson(json['official'] as Map<String, dynamic>)
+        : null,
   );
 }

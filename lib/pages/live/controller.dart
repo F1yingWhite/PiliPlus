@@ -43,7 +43,7 @@ class LiveController extends CommonListController
 
   final followController = ScrollController();
 
-  bool showFirstFrame = false;
+  final RxBool showFirstFrame = false.obs;
 
   @override
   void checkIsEnd(int length) {
@@ -94,31 +94,40 @@ class LiveController extends CommonListController
     return LiveHttp.liveFeedIndex(pn: page);
   }
 
+  void _jumpFollowToTop() {
+    if (!isClosed && followController.hasClients) {
+      followController.jumpToTop();
+    }
+  }
+
+  int _topReqGen = 0;
+
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     count = null;
     page = 1;
     isEnd = false;
     if (areaIndex.value != 0) {
-      queryTop().whenComplete(followController.jumpToTop);
+      queryTop().whenComplete(_jumpFollowToTop);
       return queryData();
     }
-    return queryData().whenComplete(followController.jumpToTop);
+    return queryData().whenComplete(_jumpFollowToTop);
   }
 
   Future<void> queryTop() async {
-    final res = await LiveHttp.liveFeedIndex(pn: page, moduleSelect: true);
+    final gen = ++_topReqGen;
+    final res = await LiveHttp.liveFeedIndex(pn: 1, moduleSelect: true);
+    if (isClosed || gen != _topReqGen) return;
     if (res case Success(:final response)) {
       topState.value = Pair(
         first: response.followItem,
         second: response.areaItem,
       );
-      areaIndex.value =
-          (response.areaItem?.cardData?.areaEntranceV3?.list?.indexWhere(
-                (e) => e.areaV2Id == areaId && e.areaV2ParentId == parentAreaId,
-              ) ??
-              -2) +
-          1;
+      final idx = response.areaItem?.cardData?.areaEntranceV3?.list?.indexWhere(
+        (e) => e.areaV2Id == areaId && e.areaV2ParentId == parentAreaId,
+      );
+      areaIndex.value = (idx != null && idx >= 0) ? idx + 1 : 0;
     }
   }
 
@@ -129,6 +138,7 @@ class LiveController extends CommonListController
     if (index == areaIndex.value) {
       return;
     }
+    _topReqGen++;
     tagIndex.value = 0;
     newTags = null;
     sortType = null;
@@ -157,7 +167,8 @@ class LiveController extends CommonListController
   }
 
   void _jumpToListTop() {
-    if (scrollController.hasClients &&
+    if (!isClosed &&
+        scrollController.hasClients &&
         scrollController.position.pixels > _topHeight) {
       scrollController.jumpTo(_topHeight);
     }

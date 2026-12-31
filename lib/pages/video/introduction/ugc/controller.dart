@@ -40,6 +40,7 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:dio/dio.dart' show Options;
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -75,6 +76,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   late int _partIndex = 0;
   int get partIndex => _partIndex;
   final indexNotifier = ValueNotifier(null);
+  Timer? _followStatusTimer;
 
   @override
   bool get hasEpisodes {
@@ -91,7 +93,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     expand = RxBool(alwaysExpandIntroPanel);
     if (!alwaysExpandIntroPanel && Pref.expandIntroPanelH) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!expand.value && !DeviceUtils.size.isPortrait) {
+        if (!isClosed && !expand.value && !DeviceUtils.size.isPortrait) {
           expand.toggle();
         }
       });
@@ -102,15 +104,15 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   // 获取视频简介&分p
   @override
   Future<void> queryVideoIntro() async {
+    final reqBvid = bvid;
     queryVideoTags();
-    final res = await VideoHttp.videoIntro(bvid: bvid);
+    final res = await VideoHttp.videoIntro(bvid: reqBvid);
+    if (isClosed || reqBvid != bvid) return;
     if (res case Success(:final response)) {
       if (response.redirectUrl != null &&
           videoDetailCtr.epId == null &&
           videoDetailCtr.seasonId == null) {
-        if (!isClosed) {
-          PageUtils.viewPgcFromUri(response.redirectUrl!, off: true);
-        }
+        PageUtils.viewPgcFromUri(response.redirectUrl!, off: true);
         return;
       }
       videoPlayerServiceHandler?.onVideoDetailChange(
@@ -171,15 +173,18 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       _partIndex = 0;
     }
 
-    final seasonCid = data.isPageReversed ? data.pages!.last.cid : data.cid;
+    final seasonCid = data.isPageReversed
+        ? data.pages?.lastOrNull?.cid
+        : data.cid;
     if (force || _seasonCid != seasonCid) {
       _seasonCid = seasonCid;
       final season = data.ugcSeason;
       if (season == null) {
         _seasonIndex = 0;
       } else {
-        for (final (sectionIndex, section) in season.sections!.indexed) {
-          final episodes = section.episodes!;
+        for (final (sectionIndex, section)
+            in (season.sections ?? const []).indexed) {
+          final episodes = section.episodes ?? const [];
           for (final (seasonIndex, episode) in episodes.indexed) {
             if (episode.cid == seasonCid) {
               _sectionIndex = sectionIndex;
@@ -197,13 +202,16 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
   // 获取up主粉丝数
   Future<void> queryUserStat(List<Staff>? staff) async {
+    final reqBvid = bvid;
     if (staff != null && staff.isNotEmpty) {
       final res = await Request().get(
         Api.relations,
         queryParameters: {'fids': staff.map((item) => item.mid).join(',')},
+        options: Options(extra: const {'silent': true}),
       );
-      if (res.data['code'] == 0) {
-        staffRelations.addAll({'status': true, ...?res.data['data']});
+      if (isClosed || reqBvid != bvid) return;
+      if (res.data case {'code': 0, 'data': final Map data}) {
+        staffRelations.assignAll({'status': true, ...data});
       }
     } else {
       final mid = videoDetail.value.owner?.mid;
@@ -211,6 +219,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         return;
       }
       final res = await MemberHttp.memberCardInfo(mid: mid);
+      if (isClosed || reqBvid != bvid) return;
       if (res case Success(:final response)) {
         userStat.value = response;
       }
@@ -218,19 +227,23 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   }
 
   Future<void> queryAllStatus() async {
-    final result = await VideoHttp.videoRelation(bvid: bvid);
+    final reqBvid = bvid;
+    final result = await VideoHttp.videoRelation(bvid: reqBvid);
+    if (isClosed || reqBvid != bvid) return;
     if (result case Success(:final response)) {
       late final stat = videoDetail.value.stat;
-      if (response.like!) {
+      final like = response.like ?? false;
+      final favorite = response.favorite ?? false;
+      if (like) {
         stat?.like = max(1, stat.like);
       }
-      if (response.favorite!) {
+      if (favorite) {
         stat?.favorite = max(1, stat.favorite);
       }
-      hasLike.value = response.like!;
-      hasDislike.value = response.dislike!;
-      coinNum.value = response.coin!;
-      hasFav.value = response.favorite!;
+      hasLike.value = like;
+      hasDislike.value = response.dislike ?? false;
+      coinNum.value = response.coin ?? 0;
+      hasFav.value = favorite;
     }
   }
 
@@ -247,8 +260,14 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       SmartDialog.showToast('已三连');
       return;
     }
-    final result = await VideoHttp.ugcTriple(bvid: bvid);
+    final reqBvid = bvid;
+    final hadCoin = hasCoin;
+    final result = await VideoHttp.ugcTriple(bvid: reqBvid);
     if (result case Success(:final response)) {
+      if (response.coin == true && !hadCoin) {
+        GlobalData().afterCoin(2);
+      }
+      if (isClosed || reqBvid != bvid) return;
       late final stat = videoDetail.value.stat;
       if (response.like == true && !hasLike.value) {
         stat?.like++;
@@ -257,7 +276,6 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       if (response.coin == true && !hasCoin) {
         stat?.coin += 2;
         coinNum.value = 2;
-        GlobalData().afterCoin(2);
       }
       if (response.fav == true && !hasFav.value) {
         stat?.favorite++;
@@ -269,7 +287,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       } else {
         SmartDialog.showToast('三连成功');
       }
-    } else {
+    } else if (!isClosed && reqBvid == bvid) {
       result.toast();
     }
   }
@@ -277,6 +295,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   // （取消）点赞
   @override
   Future<void> actionLikeVideo() async {
+    feedBack();
     if (!isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
@@ -284,8 +303,10 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     if (videoDetail.value.stat == null) {
       return;
     }
+    final reqBvid = bvid;
     final newVal = !hasLike.value;
-    final result = await VideoHttp.likeVideo(bvid: bvid, type: newVal);
+    final result = await VideoHttp.likeVideo(bvid: reqBvid, type: newVal);
+    if (isClosed || reqBvid != bvid) return;
     if (result case Success(:final response)) {
       SmartDialog.showToast(newVal ? response : '取消赞');
       videoDetail.value.stat?.like += newVal ? 1 : -1;
@@ -299,16 +320,20 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   }
 
   Future<void> actionDislikeVideo() async {
+    feedBack();
     if (!isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    final reqBvid = bvid;
+    final newVal = !hasDislike.value;
     final res = await VideoHttp.dislikeVideo(
-      bvid: bvid,
-      type: !hasDislike.value,
+      bvid: reqBvid,
+      type: newVal,
     );
+    if (isClosed || reqBvid != bvid) return;
     if (res.isSuccess) {
-      if (!hasDislike.value) {
+      if (newVal) {
         SmartDialog.showToast('点踩成功');
         hasDislike.value = true;
         if (hasLike.value) {
@@ -371,8 +396,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
               onTap: () {
                 Get.back();
                 ShareUtils.shareText(
-                  '${videoDetail.title} '
-                  'UP主: ${videoDetail.owner!.name!}'
+                  '${videoDetail.title ?? ''} '
+                  'UP主: ${videoDetail.owner?.name ?? ''}'
                   ' - $videoUrl',
                 );
               },
@@ -439,11 +464,18 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
   // 查询关注状态
   Future<void> queryFollowStatus() async {
+    final reqBvid = bvid;
     final videoDetail = this.videoDetail.value;
-    if (videoDetail.owner == null || videoDetail.staff?.isNotEmpty == true) {
+    final reqMid = videoDetail.owner?.mid;
+    if (reqMid == null || videoDetail.staff?.isNotEmpty == true) {
       return;
     }
-    final res = await UserHttp.userRelation(videoDetail.owner!.mid!);
+    final res = await UserHttp.userRelation(reqMid);
+    if (isClosed ||
+        reqBvid != bvid ||
+        reqMid != this.videoDetail.value.owner?.mid) {
+      return;
+    }
     if (res case Success(:final response)) {
       if (response.special == 1) response.attribute = -10;
       followStatus.value = response;
@@ -471,6 +503,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         act: 6,
         reSrc: 11,
       );
+      if (isClosed) return;
       if (res.isSuccess) {
         followStatus
           ..value.attribute = 0
@@ -484,14 +517,20 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         isFollow: attr != 0,
         followStatus: followStatus.value,
         afterMod: (attribute) {
+          if (isClosed) return;
           followStatus
             ..value.attribute = attribute
             ..refresh();
-          Timer(const Duration(milliseconds: 500), queryFollowStatus);
+          _followStatusTimer?.cancel();
+          _followStatusTimer = Timer(const Duration(milliseconds: 500), () {
+            if (!isClosed) queryFollowStatus();
+          });
         },
       );
     }
   }
+
+  int _episodeChangeSeq = 0;
 
   // 修改分P或番剧分集
   @override
@@ -499,6 +538,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     BaseEpisodeItem episode, {
     bool isStein = false,
   }) async {
+    final reqSeq = ++_episodeChangeSeq;
     try {
       final String bvid = episode.bvid ?? this.bvid;
       final int aid = episode.aid ?? IdUtils.bv2av(bvid);
@@ -510,6 +550,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
           cid = res.cid;
           dimension = res.dimension;
         }
+        if (isClosed || reqSeq != _episodeChangeSeq) return false;
       }
       if (cid == null) {
         return false;
@@ -610,9 +651,13 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     } else if (videoDetailCtr.isPlayAll) {
       episodes.addAll(videoDetailCtr.mediaList);
     } else if (videoDetail.hasSeason) {
-      for (final section in videoDetail.ugcSeason!.sections!) {
-        episodes.addAll(section.episodes!);
+      for (final section in videoDetail.ugcSeason!.sections ?? const []) {
+        episodes.addAll(section.episodes ?? const []);
       }
+    }
+
+    if (episodes.isEmpty) {
+      return false;
     }
 
     final targetCid = skipPart ? seasonCid : this.cid.rawValue;
@@ -666,8 +711,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       } else if (videoDetailCtr.isPlayAll) {
         episodes.addAll(videoDetailCtr.mediaList);
       } else if (videoDetail.ugcSeason != null) {
-        for (final section in videoDetail.ugcSeason!.sections!) {
-          episodes.addAll(section.episodes!);
+        for (final section in videoDetail.ugcSeason!.sections ?? const []) {
+          episodes.addAll(section.episodes ?? const []);
         }
       }
 
@@ -735,6 +780,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   }
 
   bool playRelated() {
+    if (isClosed) return false;
     RelatedController relatedCtr;
     if (Get.isRegistered<RelatedController>(tag: heroTag)) {
       relatedCtr = Get.find<RelatedController>(tag: heroTag);
@@ -775,32 +821,41 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       return null;
     }
     SmartDialog.showLoading(msg: '正在获取AI总结');
-    final res = await VideoHttp.aiConclusion(
-      bvid: bvid,
-      cid: cid,
-      upMid: mid,
-    );
-    SmartDialog.dismiss();
-    if (res case Success(:final response)) {
-      return response.modelResult;
-    } else if (res is Error && res.code == 1) {
-      SmartDialog.showToast("AI处理中，请稍后再试");
-    } else {
-      SmartDialog.showToast("当前视频暂不支持AI视频总结");
+    try {
+      final res = await VideoHttp.aiConclusion(
+        bvid: bvid,
+        cid: cid,
+        upMid: mid,
+      );
+      if (res case Success(:final response)) {
+        return response.modelResult;
+      } else if (res is Error && res.code == 1) {
+        SmartDialog.showToast("AI处理中，请稍后再试");
+      } else {
+        SmartDialog.showToast("当前视频暂不支持AI视频总结");
+      }
+      return null;
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
-    return null;
   }
 
   Future<void> aiConclusion() async {
-    aiConclusionResult = await getAiConclusion(
-      bvid,
-      cid.value,
+    final reqBvid = bvid;
+    final reqCid = cid.value;
+    final res = await getAiConclusion(
+      reqBvid,
+      reqCid,
       videoDetail.value.owner?.mid,
     );
+    if (isClosed || reqBvid != bvid || reqCid != cid.value) return;
+    aiConclusionResult = res;
   }
 
   @override
   void onClose() {
+    _followStatusTimer?.cancel();
+    _followStatusTimer = null;
     indexNotifier.dispose();
     super.onClose();
   }

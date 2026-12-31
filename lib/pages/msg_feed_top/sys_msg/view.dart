@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -41,6 +42,7 @@ class _SysMsgPageState extends State<SysMsgPage> {
         onRefresh: _sysMsgController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -79,9 +81,10 @@ class _SysMsgPageState extends State<SysMsgPage> {
             color: Colors.grey.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemCount: response.length,
             itemBuilder: (context, int index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _sysMsgController.onLoadMore();
               }
               final item = response[index];
@@ -102,7 +105,7 @@ class _SysMsgPageState extends State<SysMsgPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 4),
-                    Text.rich(
+                    ManagedRichText(
                       _buildContent(theme, item.content ?? ''),
                       style: TextStyle(
                         fontSize: 14,

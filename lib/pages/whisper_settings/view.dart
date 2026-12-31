@@ -56,6 +56,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
   ) async {
     final settings = {key: item};
     final res = await _controller.onSet(settings);
+    if (!mounted) return res;
     if (res) {
       widget.onUpdate?.call(settings);
     }
@@ -73,14 +74,17 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
         WhisperSettingsPage(
           imSettingType: item.redirect.settingPage.parentSettingType,
           onUpdate: (value) {
-            _controller.loadingState
-              ..value.data[key]?.redirect.settingPage.subSettings.addAll(value)
-              ..refresh();
+            if (!mounted) return;
+            if (_controller.loadingState.value case Success(:final response)) {
+              response[key]?.redirect.settingPage.subSettings.addAll(value);
+              _controller.loadingState.refresh();
+            }
           },
         ),
         preventDuplicates: false,
       );
     } else if (item.redirect.hasWindowSelect()) {
+      if (_controller.isPending(key)) return;
       String? selected;
       showDialog(
         context: context,
@@ -95,6 +99,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
               return DialogOption(
                 onPressed: () async {
                   if (!e.selected) {
+                    if (_controller.isPending(key)) return;
                     Get.back();
                     for (final j in item.redirect.windowSelect.item) {
                       j.selected = false;
@@ -104,11 +109,12 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
                     _controller.loadingState.refresh();
                     final settings = {key: item};
                     final res = await _controller.onSet(settings);
+                    if (!mounted) return;
                     if (!res) {
                       for (final j in item.redirect.windowSelect.item) {
                         j.selected = j.text == selected;
                       }
-                      item.redirect.selectedSummary = selected!;
+                      item.redirect.selectedSummary = selected ?? '';
                       _controller.loadingState.refresh();
                     }
                   }
@@ -166,6 +172,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
           builder: (context) {
             final keys = response.keys.toList()..sort();
             return CustomScrollView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
               slivers: [
                 ViewSliverSafeArea.bottom(
                   sliver: SliverList.separated(
@@ -178,6 +185,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
                         onSet: () => onSet(key, response, item),
                         onRedirect: () =>
                             onRedirect(theme, key, response, item),
+                        isPending: () => _controller.isPending(key),
                       );
                     },
                     separatorBuilder: (context, index) => divider,

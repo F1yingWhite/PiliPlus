@@ -9,10 +9,16 @@ class Section {
     this.episodes,
   });
 
-  factory Section.fromJson(Map<String, dynamic> json) => Section(
-    title: json['title'],
-    episodes: (json['episodes'] as List<dynamic>?)
-        ?.map((e) => EpisodeItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-  );
+  factory Section.fromJson(Map<String, dynamic> json) {
+    final episodes = json['episodes'];
+    return Section(
+      title: json['title'] is String ? json['title'] as String : null,
+      episodes: episodes is List
+          ? episodes
+                .whereType<Map<String, dynamic>>()
+                .map(EpisodeItem.fromJson)
+                .toList()
+          : null,
+    );
+  }
 }

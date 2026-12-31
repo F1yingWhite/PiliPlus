@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -66,10 +68,13 @@ class _ContributionRankPanelState extends State<ContributionRankPanel>
             ).colorScheme.outline.withValues(alpha: 0.3),
             onTap: (index) {
               if (!_tabController.indexIsChanging) {
-                Get.find<ContributionRankController>(
-                  tag:
-                      '${widget.roomId}${LiveContributionRankType.values[index].name}',
-                ).scrollController.animToTop();
+                final tag =
+                    '${widget.roomId}${LiveContributionRankType.values[index].name}';
+                if (Get.isRegistered<ContributionRankController>(tag: tag)) {
+                  Get.find<ContributionRankController>(
+                    tag: tag,
+                  ).scrollController.animToTop();
+                }
               }
             },
           ),
@@ -129,6 +134,8 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
   Widget build(BuildContext context) {
     super.build(context);
     final showScore = widget.type == .online_rank;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final itemExtent = math.max(60.0, textScaler.scale(38) + 26);
     return Material(
       type: .transparency,
       child: refreshIndicator(
@@ -136,10 +143,15 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
         child: CustomScrollView(
           controller: _controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(
-                () => _buildBody(showScore, _controller.loadingState.value),
+                () => _buildBody(
+                  showScore,
+                  itemExtent,
+                  _controller.loadingState.value,
+                ),
               ),
             ),
           ],
@@ -150,6 +162,7 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
 
   Widget _buildBody(
     bool showScore,
+    double itemExtent,
     LoadingState<List<LiveContributionRankItem>?> state,
   ) {
     return switch (state) {
@@ -158,6 +171,7 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
         response != null && response.isNotEmpty
             ? SliverFixedExtentList.builder(
                 itemCount: response.length,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
                   final item = response[index];
                   return _Item(
@@ -166,7 +180,7 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
                     showScore: showScore,
                   );
                 },
-                itemExtent: 60,
+                itemExtent: itemExtent,
               )
             : HttpError(onReload: _controller.onReload),
       Error(:final errMsg) => HttpError(
@@ -194,10 +208,15 @@ class _Item extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget child = Text(item.name!);
+    Widget child = Text(
+      item.name ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     if (item.uinfoMedal case final uinfoMedal?) {
       try {
         child = Column(
+          mainAxisSize: .min,
           spacing: 4,
           crossAxisAlignment: .start,
           children: [

@@ -41,12 +41,11 @@ mixin SearchVideoMixin on SearchVideoController {
 
   void _jump2Video() {
     if (IdUtils.avRegexExact.hasMatch(keyword)) {
-      _hasJump2Video = true;
-      PiliScheme.videoPush(
-        int.parse(keyword.substring(2)),
-        null,
-        showDialog: false,
-      );
+      final aid = int.tryParse(keyword.substring(2));
+      if (aid != null) {
+        _hasJump2Video = true;
+        PiliScheme.videoPush(aid, null, showDialog: false);
+      }
     } else if (IdUtils.bvRegexExact.hasMatch(keyword)) {
       _hasJump2Video = true;
       PiliScheme.videoPush(null, keyword, showDialog: false);
@@ -110,6 +109,7 @@ class SearchVideoController
                   firstDate: firstDate,
                   lastDate: isFirst ? pubEndDate : DateTime.now(),
                 ).then((selectedDate) {
+                  if (!context.mounted || isClosed) return;
                   if (selectedDate != null) {
                     if (isFirst) {
                       customPubBeginDate = true;

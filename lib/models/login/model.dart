@@ -28,13 +28,13 @@ class CaptchaDataModel {
   String? genTime;
 
   CaptchaDataModel.fromJson(Map<String, dynamic> json) {
-    type = json["type"];
-    token = json["token"];
-    geetest = json["geetest"] != null
-        ? GeetestData.fromJson(json["geetest"])
+    type = json["type"] is String ? json["type"] as String : null;
+    token = json["token"] is String ? json["token"] as String : null;
+    geetest = json["geetest"] is Map<String, dynamic>
+        ? GeetestData.fromJson(json["geetest"] as Map<String, dynamic>)
         : null;
-    tencent = json["tencent"] != null
-        ? Tencent.fromJson(json["tencent"])
+    tencent = json["tencent"] is Map<String, dynamic>
+        ? Tencent.fromJson(json["tencent"] as Map<String, dynamic>)
         : null;
   }
 }
@@ -48,14 +48,16 @@ class GeetestData {
   final String challenge;
   final String gt;
 
-  factory GeetestData.fromJson(Map<String, dynamic> json) =>
-      GeetestData(challenge: json["challenge"], gt: json["gt"]);
+  factory GeetestData.fromJson(Map<String, dynamic> json) => GeetestData(
+    challenge: json["challenge"] is String ? json["challenge"] as String : '',
+    gt: json["gt"] is String ? json["gt"] as String : '',
+  );
 }
 
 class Tencent {
   Tencent({this.appid});
   String? appid;
   Tencent.fromJson(Map<String, dynamic> json) {
-    appid = json["appid"];
+    appid = json["appid"] is String ? json["appid"] as String : null;
   }
 }

@@ -32,6 +32,7 @@ class SimpleVideoState extends State<SimpleVideo> {
     widget.controller.player.state.videoParams.rotate,
   );
 
+  final ValueNotifier<int> _localChange = ValueNotifier<int>(0);
   StreamSubscription<(int, int)>? _subscription;
   StreamSubscription<dynamic>? _videoParamsSubscription;
 
@@ -54,8 +55,7 @@ class SimpleVideoState extends State<SimpleVideo> {
       if (_visible != visible) {
         _visible = visible;
         if (mounted && !widget.controller.player.disposed) {
-          // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
-          widget.controller.rect.notifyListeners();
+          _localChange.value++;
         }
       }
     });
@@ -65,8 +65,7 @@ class SimpleVideoState extends State<SimpleVideo> {
         if (_quarterTurns != turns) {
           _quarterTurns = turns;
           if (mounted && !widget.controller.player.disposed) {
-            // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
-            widget.controller.rect.notifyListeners();
+            _localChange.value++;
           }
         }
       });
@@ -91,6 +90,7 @@ class SimpleVideoState extends State<SimpleVideo> {
   void dispose() {
     _subscription?.cancel();
     _videoParamsSubscription?.cancel();
+    _localChange.dispose();
     super.dispose();
   }
 
@@ -104,7 +104,7 @@ class SimpleVideoState extends State<SimpleVideo> {
   Widget build(BuildContext context) {
     final ctr = widget.controller;
     return ListenableBuilder(
-      listenable: Listenable.merge([ctr.id, ctr.rect]),
+      listenable: Listenable.merge([ctr.id, ctr.rect, _localChange]),
       builder: (context, _) {
         final id = ctr.id.value;
         final rect = ctr.rect.value;

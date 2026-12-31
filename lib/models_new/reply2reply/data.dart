@@ -20,20 +20,23 @@ class ReplyReplyData {
   });
 
   factory ReplyReplyData.fromJson(Map<String, dynamic> json) => ReplyReplyData(
-    page: json['page'] == null
-        ? null
-        : ReplyPage.fromJson(json['page'] as Map<String, dynamic>),
-    upper: json['upper'] == null
-        ? null
-        : Upper.fromJson(json['upper'] as Map<String, dynamic>),
-    replies: (json['replies'] as List<dynamic>?)
-        ?.map((e) => ReplyItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    root: json['root'] == null
-        ? null
-        : ReplyRoot.fromJson(json['root'] as Map<String, dynamic>),
-    control: json['control'] == null
-        ? null
-        : ReplyControl.fromJson(json['control'] as Map<String, dynamic>),
+    page: json['page'] is Map<String, dynamic>
+        ? ReplyPage.fromJson(json['page'] as Map<String, dynamic>)
+        : null,
+    upper: json['upper'] is Map<String, dynamic>
+        ? Upper.fromJson(json['upper'] as Map<String, dynamic>)
+        : null,
+    replies: json['replies'] is List
+        ? (json['replies'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ReplyItemModel.fromJson)
+              .toList()
+        : null,
+    root: json['root'] is Map<String, dynamic>
+        ? ReplyRoot.fromJson(json['root'] as Map<String, dynamic>)
+        : null,
+    control: json['control'] is Map<String, dynamic>
+        ? ReplyControl.fromJson(json['control'] as Map<String, dynamic>)
+        : null,
   );
 }

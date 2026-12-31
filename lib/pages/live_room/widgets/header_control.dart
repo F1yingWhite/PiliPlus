@@ -18,9 +18,11 @@ import 'package:PiliPlus/services/shutdown_timer_service.dart'
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -28,7 +30,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show NativePlayer;
 
-const _kBtnHeight = 30.0;
+const _kBtnHeight = 40.0;
 
 class LiveHeaderControl extends StatefulWidget {
   const LiveHeaderControl({
@@ -239,56 +241,63 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
   }
 
   Widget _moreBtn(bool isFSOrPip, NativePlayer player) {
-    return SizedBox.square(
-      dimension: 30,
-      child: PopupMenuButton(
-        iconSize: 18,
-        padding: .zero,
-        iconColor: Colors.white,
-        itemBuilder: (context) => [
-          PopupMenuItem(
-            height: 35,
-            onTap: _showLiveStreamDialog,
-            child: const Row(
-              spacing: 8,
-              children: [
-                Icon(Icons.alt_route, size: 17),
-                Text('切换路线', style: TextStyle(fontSize: 14)),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            height: 35,
-            child: const Row(
-              spacing: 8,
-              children: [
-                Icon(Icons.info_outline, size: 17),
-                Text('播放信息', style: TextStyle(fontSize: 14)),
-              ],
-            ),
-            onTap: () =>
-                HeaderControlState.showPlayerInfo(context, player: player),
-          ),
-          if (PlatformUtils.isMobile)
-            PopupMenuItem(
-              height: 35,
-              child: Row(
-                spacing: 8,
-                children: [
-                  const Icon(Icons.volume_up, size: 17),
-                  Text(
-                    '播放器音量: ${player.getProperty('volume').subLength(3)}%',
-                    style: const TextStyle(fontSize: 14),
+    return Theme(
+      data: ThemeUtils.darkTheme,
+      child: Builder(
+        builder: (darkContext) => SizedBox.square(
+          dimension: _kBtnHeight,
+          child: PopupMenuButton(
+            iconSize: 18,
+            padding: .zero,
+            iconColor: Colors.white,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                height: 35,
+                onTap: () => _showLiveStreamDialog(darkContext),
+                child: const Row(
+                  spacing: 8,
+                  children: [
+                    Icon(Icons.alt_route, size: 17),
+                    Text('切换路线', style: TextStyle(fontSize: 14)),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                height: 35,
+                child: const Row(
+                  spacing: 8,
+                  children: [
+                    Icon(Icons.info_outline, size: 17),
+                    Text('播放信息', style: TextStyle(fontSize: 14)),
+                  ],
+                ),
+                onTap: () => HeaderControlState.showPlayerInfo(
+                  darkContext,
+                  player: player,
+                ),
+              ),
+              if (PlatformUtils.isMobile)
+                PopupMenuItem(
+                  height: 35,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      const Icon(Icons.volume_up, size: 17),
+                      Text(
+                        '播放器音量: ${player.getProperty('volume').subLength(3)}%',
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              onTap: () => showPlayerVolumeDialog(
-                context,
-                () {},
-                onChanged: player.setVolume,
-              ),
-            ),
-        ],
+                  onTap: () => showPlayerVolumeDialog(
+                    darkContext,
+                    () {},
+                    onChanged: player.setVolume,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -301,7 +310,7 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
     showCurrTimeIfNeeded(isFullScreen);
 
     return Padding(
-      padding: const .symmetric(horizontal: 14, vertical: 13),
+      padding: const .symmetric(horizontal: 14, vertical: 8),
       child: HeaderLayout(
         leading: isFSOrPip ? _backBtn() : null,
         title: Obx(_titleBuilder),
@@ -315,6 +324,7 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             if (isFullScreen || PlatformUtils.isDesktop) _dmBtn(),
             if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
                 (Platform.isIOS && IOSPipHelper.isAvailable) ||
+                (PlatformUtils.isOhos && OhosPipHelper.isAvailable) ||
                 (PlatformUtils.isDesktop &&
                     (plPlayerController.isDesktopPip || !isFullScreen)))
               _pipBtn(),
@@ -329,13 +339,19 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
     );
   }
 
-  void _showLiveStreamDialog() {
+  void _showLiveStreamDialog(BuildContext sheetContext) {
     final controller = widget.liveController;
+    final darkSheetTheme = ThemeUtils.darkTheme.bottomSheetTheme;
     showModalBottomSheet(
-      context: context,
+      context: sheetContext,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(),
+      backgroundColor:
+          darkSheetTheme.backgroundColor ??
+          ThemeUtils.darkTheme.colorScheme.surface,
+      barrierColor: darkSheetTheme.modalBarrierColor,
+      shape: darkSheetTheme.shape,
       builder: (context) {
         final maxChildSize =
             PlatformUtils.isMobile && !MediaQuery.isPortraitOf(context)
@@ -459,14 +475,24 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                                                     codecIndex: ci,
                                                     liveUrlIndex: ui,
                                                   );
-                                                  GStorage.setting.put(
-                                                    SettingBoxKey.liveStream,
-                                                    [
-                                                      stream.protocolName!,
-                                                      format.formatName!,
-                                                      codec.codecName!,
-                                                    ],
-                                                  );
+                                                  final protocolName =
+                                                      stream.protocolName;
+                                                  final formatName =
+                                                      format.formatName;
+                                                  final codecName =
+                                                      codec.codecName;
+                                                  if (protocolName != null &&
+                                                      formatName != null &&
+                                                      codecName != null) {
+                                                    GStorage.setting.put(
+                                                      SettingBoxKey.liveStream,
+                                                      [
+                                                        protocolName,
+                                                        formatName,
+                                                        codecName,
+                                                      ],
+                                                    );
+                                                  }
                                                 },
                                         );
                                       }).toList(),
@@ -485,7 +511,10 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             );
           },
         );
-        return ModalBottomSheetLayout.width(child: child);
+        return Theme(
+          data: ThemeUtils.darkTheme,
+          child: ModalBottomSheetLayout.width(child: child),
+        );
       },
     );
   }

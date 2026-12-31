@@ -11,16 +11,19 @@ class FavDetailData {
   factory FavDetailData.fromJson(
     Map<String, dynamic> json, {
     bool pageDesc = false,
-  }) => FavDetailData(
-    info: json['info'] == null
-        ? null
-        : FavFolderInfo.fromJson(json['info'] as Map<String, dynamic>),
-    medias:
-        (pageDesc
-                ? (json['medias'] as List<dynamic>?)?.reversed
-                : (json['medias'] as List<dynamic>?))
-            ?.map((e) => FavDetailItemModel.fromJson(e as Map<String, dynamic>))
-            .toList(),
-    hasMore: json['has_more'] as bool?,
-  );
+  }) {
+    final rawMedias = json['medias'];
+    return FavDetailData(
+      info: json['info'] is Map<String, dynamic>
+          ? FavFolderInfo.fromJson(json['info'] as Map<String, dynamic>)
+          : null,
+      medias: rawMedias is List
+          ? (pageDesc ? rawMedias.reversed : rawMedias)
+                .whereType<Map<String, dynamic>>()
+                .map(FavDetailItemModel.fromJson)
+                .toList()
+          : null,
+      hasMore: json['has_more'] is bool ? json['has_more'] as bool : null,
+    );
+  }
 }

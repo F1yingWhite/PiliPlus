@@ -14,6 +14,8 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+const _kBtnHeight = 40.0;
+
 class BottomControl extends StatefulWidget {
   const BottomControl({
     super.key,
@@ -45,15 +47,27 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
   @override
   Widget build(BuildContext context) {
     final isFullScreen = plPlayerController.isFullScreen.value;
+    final darkTheme = ThemeUtils.darkTheme;
+    final darkColorScheme = darkTheme.colorScheme;
+    final menuBgColor =
+        darkTheme.popupMenuTheme.color ??
+        darkColorScheme.surfaceContainerHigh;
+    final menuShape = RoundedRectangleBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      side: BorderSide(
+        color: darkColorScheme.outlineVariant.withValues(alpha: 0.24),
+        width: 0.6,
+      ),
+    );
     return Padding(
-      padding: const .symmetric(horizontal: 14, vertical: 13),
+      padding: const .symmetric(horizontal: 14, vertical: 8),
       child: Material(
         type: .transparency,
         child: Row(
           children: [
             PlayOrPauseButton(plPlayerController: plPlayerController),
             ComBtn(
-              height: 30,
+              height: _kBtnHeight,
               tooltip: '刷新',
               icon: const Icon(
                 Icons.refresh,
@@ -64,7 +78,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
             ),
             const Spacer(),
             ComBtn(
-              height: 30,
+              height: _kBtnHeight,
               tooltip: '屏蔽',
               icon: const Icon(
                 size: 18,
@@ -91,7 +105,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 final enableShowLiveDanmaku =
                     plPlayerController.enableShowLiveDanmaku.value;
                 return ComBtn(
-                  height: 30,
+                  height: _kBtnHeight,
                   tooltip: "${enableShowLiveDanmaku ? '关闭' : '开启'}弹幕",
                   icon: enableShowLiveDanmaku
                       ? const Icon(
@@ -118,7 +132,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
               },
             ),
             ComBtn(
-              height: 30,
+              height: _kBtnHeight,
               tooltip: '弹幕设置',
               icon: const Icon(
                 size: 18,
@@ -128,38 +142,74 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
               onTap: () => showSetDanmaku(isLive: true),
             ),
             Obx(
-              () => PopupMenuButton<VideoFitType>(
-                tooltip: '画面比例',
-                initialValue: plPlayerController.videoFit.value,
-                color: Colors.black.withValues(alpha: 0.8),
-                itemBuilder: (context) {
-                  return VideoFitType.values
-                      .map(
-                        (boxFit) => PopupMenuItem<VideoFitType>(
-                          height: 35,
-                          padding: const EdgeInsets.only(left: 30),
-                          value: boxFit,
-                          onTap: () =>
-                              plPlayerController.toggleVideoFit(boxFit),
-                          child: Text(
-                            boxFit.desc,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                            ),
+              () {
+                final currentFit = plPlayerController.videoFit.value;
+                return PopupMenuButton<VideoFitType>(
+                  tooltip: '画面比例',
+                  initialValue: currentFit,
+                  color: menuBgColor,
+                  shape: menuShape,
+                  itemBuilder: (context) {
+                    return VideoFitType.values
+                        .map(
+                          (boxFit) {
+                            final isSelected = boxFit == currentFit;
+                            return PopupMenuItem<VideoFitType>(
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              value: boxFit,
+                              onTap: () =>
+                                  plPlayerController.toggleVideoFit(boxFit),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                spacing: 12,
+                                children: [
+                                  Text(
+                                    boxFit.desc,
+                                    style: TextStyle(
+                                      color: isSelected
+                                          ? darkColorScheme.primary
+                                          : darkColorScheme.onSurface,
+                                      fontSize: 13,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : null,
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    Icon(
+                                      Icons.check,
+                                      size: 16,
+                                      color: darkColorScheme.primary,
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        )
+                        .toList();
+                  },
+                  child: SizedBox(
+                    height: _kBtnHeight,
+                    child: Center(
+                      widthFactor: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          currentFit.desc,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
                           ),
                         ),
-                      )
-                      .toList();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    plPlayerController.videoFit.value.desc,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
             Obx(
               () {
@@ -172,30 +222,63 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                   padding: .zero,
                   initialValue: quality,
                   onSelected: liveRoomCtr.changeQn,
-                  color: Colors.black.withValues(alpha: 0.8),
+                  color: menuBgColor,
+                  shape: menuShape,
                   itemBuilder: (context) {
                     return liveRoomCtr.acceptQnList
                         .map(
-                          (e) => PopupMenuItem<LiveQuality>(
-                            height: 35,
-                            padding: const EdgeInsets.only(left: 30),
-                            value: e,
-                            child: Text(
-                              e.desc,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
+                          (e) {
+                            final isSelected = e == quality;
+                            return PopupMenuItem<LiveQuality>(
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
                               ),
-                            ),
-                          ),
+                              value: e,
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                spacing: 12,
+                                children: [
+                                  Text(
+                                    e.desc,
+                                    style: TextStyle(
+                                      color: isSelected
+                                          ? darkColorScheme.primary
+                                          : darkColorScheme.onSurface,
+                                      fontSize: 13,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : null,
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    Icon(
+                                      Icons.check,
+                                      size: 16,
+                                      color: darkColorScheme.primary,
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
                         )
                         .toList();
                   },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(
-                      quality.desc,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                  child: SizedBox(
+                    height: _kBtnHeight,
+                    child: Center(
+                      widthFactor: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          quality.desc,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 );
@@ -203,7 +286,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
             ),
             if (!plPlayerController.isDesktopPip)
               ComBtn(
-                height: 30,
+                height: _kBtnHeight,
                 tooltip: isFullScreen ? '退出全屏' : '全屏',
                 icon: isFullScreen
                     ? const Icon(

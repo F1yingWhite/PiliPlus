@@ -16,9 +16,12 @@ class FollowUpModel {
   }
 
   factory FollowUpModel.fromJson(Map<String, dynamic> json) {
-    final model = FollowUpModel.fromUpList(json['up_list']);
+    final rawUpList = json['up_list'];
+    final model = FollowUpModel.fromUpList(
+      rawUpList is Map<String, dynamic> ? rawUpList : null,
+    );
     final liveUsers = json['live_users'];
-    if (liveUsers != null) {
+    if (liveUsers is Map<String, dynamic>) {
       model.liveUsers = LiveUsers.fromJson(liveUsers);
     }
     return model;
@@ -26,18 +29,24 @@ class FollowUpModel {
 
   FollowUpModel.fromUpList(Map<String, dynamic>? json) {
     if (json != null) {
-      upList = (json['items'] as List?)
-          ?.map((e) => UpItem.fromJson(e))
-          .toList();
+      upList = json['items'] is List
+          ? (json['items'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(UpItem.fromJson)
+                .toList()
+          : null;
       hasMore = json['has_more'];
       offset = json['offset'];
     }
   }
 
   FollowUpModel.fromFollowList(Map<String, dynamic> json) {
-    upList = (json['list'] as List?)
-        ?.map((e) => FollowItemModel.fromJson(e))
-        .toList();
+    upList = json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(FollowItemModel.fromJson)
+              .toList()
+        : null;
   }
 }
 
@@ -55,9 +64,12 @@ class LiveUsers {
   LiveUsers.fromJson(Map<String, dynamic> json) {
     count = safeToInt(json['count']) ?? 0;
     group = json['group'];
-    items = (json['items'] as List?)
-        ?.map<LiveUserItem>((e) => LiveUserItem.fromJson(e))
-        .toList();
+    items = json['items'] is List
+        ? (json['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LiveUserItem.fromJson)
+              .toList()
+        : null;
   }
 }
 

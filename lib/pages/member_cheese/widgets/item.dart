@@ -22,37 +22,49 @@ class MemberCheeseItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget child = Column(
+    final ctime = int.tryParse(item.ctime ?? '');
+    Widget top = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          item.title!,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+        Flexible(
+          child: Text(
+            item.title ?? '',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         if (item.status != null) ...[
           const SizedBox(height: 6),
           Text(
             item.status!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
-        if (item.ctime != null) ...[
-          const Spacer(),
-          Text(
-            '收藏于${DateFormatUtils.dateFormat(int.parse(item.ctime!))}',
-            style: TextStyle(
-              fontSize: 12,
-              color: theme.colorScheme.outline,
-            ),
-          ),
-        ],
       ],
     );
+    Widget child = ctime != null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: top),
+              Text(
+                '收藏于${DateFormatUtils.dateFormat(ctime)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ],
+          )
+        : top;
     if (onRemove != null) {
       child = Stack(
         clipBehavior: Clip.none,

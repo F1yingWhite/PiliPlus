@@ -8,10 +8,12 @@ class Eva3Comment {
   });
 
   factory Eva3Comment.fromJson(Map<String, dynamic> json) => Eva3Comment(
-    resourceUrl: json['resource_url'],
-    info: json['info'] == null
-        ? null
-        : Eva3CommentInfo.fromJson(json['info'] as Map<String, dynamic>),
+    resourceUrl: json['resource_url'] is String
+        ? json['resource_url'] as String
+        : null,
+    info: json['info'] is Map<String, dynamic>
+        ? Eva3CommentInfo.fromJson(json['info'] as Map<String, dynamic>)
+        : null,
   );
 }
 
@@ -28,9 +30,13 @@ class Eva3CommentInfo {
 
   factory Eva3CommentInfo.fromJson(Map<String, dynamic> json) =>
       Eva3CommentInfo(
-        id: json['id'] as String?,
-        linkShowText: json['link_show_text'] as String?,
-        source: json['source'] == null ? null : .fromJson(json['source']),
+        id: json['id'] is String ? json['id'] as String : null,
+        linkShowText: json['link_show_text'] is String
+            ? json['link_show_text'] as String
+            : null,
+        source: json['source'] is Map<String, dynamic>
+            ? Eva3CommentSource.fromJson(json['source'] as Map<String, dynamic>)
+            : null,
       );
 }
 
@@ -43,6 +49,6 @@ class Eva3CommentSource {
 
   factory Eva3CommentSource.fromJson(Map<String, dynamic> json) =>
       Eva3CommentSource(
-        desc: json['desc'] as String?,
+        desc: json['desc'] is String ? json['desc'] as String : null,
       );
 }

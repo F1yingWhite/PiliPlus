@@ -134,6 +134,7 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
                 sliver: Obx(() {
                   if (_downloadItems.isNotEmpty) {
                     return SliverGrid.builder(
+                      addAutomaticKeepAlives: false,
                       gridDelegate: gridDelegate,
                       itemBuilder: (context, index) {
                         final entry = _downloadItems[index];
@@ -152,12 +153,14 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
                                 Get.back();
                               }
                             } else {
-                              downloadService.deleteDownload(
+                              await downloadService.deleteDownload(
                                 entry: entry,
                                 removeList: true,
                               );
                             }
-                            GStorage.watchProgress.delete(entry.cid.toString());
+                            await GStorage.watchProgress.delete(
+                              entry.cid.toString(),
+                            );
                           },
                           controller: this,
                         );
@@ -182,32 +185,34 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
       title: const Text('确定删除选中视频？'),
       onConfirm: () async {
         SmartDialog.showLoading();
-        final allChecked = this.allChecked.toList();
-        final isDeleteAll = allChecked.length == _downloadItems.length;
-        await Future.wait([
-          if (isDeleteAll) _closeSub(),
-          GStorage.watchProgress.deleteAll(
-            allChecked.map((e) => e.cid.toString()),
-          ),
-          for (final entry in allChecked)
-            downloadService.deleteDownload(
-              entry: entry,
-              removeList: true,
-              refresh: false,
+        var shouldPop = false;
+        try {
+          final allChecked = this.allChecked.toList();
+          final isDeleteAll = allChecked.length == _downloadItems.length;
+          await Future.wait([
+            if (isDeleteAll) _closeSub(),
+            GStorage.watchProgress.deleteAll(
+              allChecked.map((e) => e.cid.toString()),
             ),
-        ]);
-        downloadService.flagNotifier.refresh();
-        if (isDeleteAll) {
-          SmartDialog.dismiss();
-          if (mounted) {
-            Get.back();
-          }
-        } else {
-          if (enableMultiSelect.value) {
+            for (final entry in allChecked)
+              downloadService.deleteDownload(
+                entry: entry,
+                removeList: true,
+                refresh: false,
+              ),
+          ]);
+          downloadService.flagNotifier.refresh();
+          if (isDeleteAll) {
+            shouldPop = true;
+          } else if (mounted && enableMultiSelect.value) {
             rxCount.value = 0;
             enableMultiSelect.value = false;
           }
+        } finally {
           SmartDialog.dismiss();
+        }
+        if (shouldPop && mounted) {
+          Get.back();
         }
       },
     );

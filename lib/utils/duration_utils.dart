@@ -1,8 +1,6 @@
-import 'dart:math' show pow;
-
 abstract final class DurationUtils {
   static String formatDuration(num? seconds) {
-    if (seconds == null || seconds == 0) {
+    if (seconds == null || !seconds.isFinite || seconds == 0) {
       return '00:00';
     }
     int h = seconds ~/ 3600;
@@ -18,14 +16,23 @@ abstract final class DurationUtils {
   }
 
   static final _splitRegex = RegExp(r'[:：]');
-  static int parseDuration(String? data) {
-    if (data == null || data.isEmpty) {
+  static int parseDuration(dynamic data) {
+    if (data is num) {
+      return data.isFinite ? data.toInt() : 0;
+    }
+    if (data is! String || data.isEmpty) {
       return 0;
     }
-    List<int> split = data.split(_splitRegex).reversed.map(int.parse).toList();
+    final parts = data.split(_splitRegex);
     int duration = 0;
-    for (int i = 0; i < split.length; i++) {
-      duration += split[i] * pow(60, i).toInt();
+    int multiplier = 1;
+    for (int i = parts.length - 1; i >= 0; i--) {
+      final value = int.tryParse(parts[i].trim());
+      if (value == null) {
+        return 0;
+      }
+      duration += value * multiplier;
+      multiplier *= 60;
     }
     return duration;
   }

@@ -28,7 +28,7 @@ abstract final class SponsorBlock {
             'origin': Constants.appName,
             'x-ext-version': BuildConfig.versionName,
           },
-    validateStatus: (status) => true,
+    validateStatus: (s) => s != null && (s < 300 || s >= 400),
   );
 
   static Error _getErrMsg(Response res) {
@@ -40,7 +40,7 @@ abstract final class SponsorBlock {
       409 => '重复提交',
       429 => '提交太快（触发速率控制）',
       500 => '服务器无法获取信息',
-      -1 => res.data['message'].toString(), // DioException
+      -1 => (res.data is Map ? res.data['message'] : res.data)?.toString() ?? '网络错误', // DioException
       _ => res.statusMessage ?? res.statusCode.toString(),
     };
     if (res.statusCode != null && res.statusCode != -1) {
@@ -53,26 +53,40 @@ abstract final class SponsorBlock {
     return Error(statusMessage, code: res.statusCode);
   }
 
+  static final _silentOptions = Options(
+    followRedirects: true,
+    extra: const {'account': NoAccount(), 'silent': true},
+    headers: kDebugMode
+        ? null
+        : {
+            'origin': Constants.appName,
+            'x-ext-version': BuildConfig.versionName,
+          },
+    validateStatus: (s) => s != null && (s < 300 || s >= 400),
+  );
+
   static String _api(String api) => '$_blockServer/api/$api';
 
   static Future<Response> _get(
     String api, {
     Map<String, dynamic>? queryParameters,
+    bool silent = false,
   }) => Request().get(
     _api(api),
     queryParameters: queryParameters,
-    options: _options,
+    options: silent ? _silentOptions : _options,
   );
 
   static Future<Response> _post(
     String api, {
     Object? data,
     Map<String, dynamic>? queryParameters,
+    bool silent = false,
   }) => Request().post(
     _api(api),
     data: data,
     queryParameters: queryParameters,
-    options: _options,
+    options: silent ? _silentOptions : _options,
   );
 
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
@@ -82,11 +96,17 @@ abstract final class SponsorBlock {
     final res = await _get(
       SponsorBlockApi.skipSegments,
       queryParameters: {'videoID': bvid, 'cid': cid},
+      silent: true,
     );
 
     if (res.statusCode == 200) {
       if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+        return Success(
+          list
+              .whereType<Map<String, dynamic>>()
+              .map(SegmentItemModel.fromJson)
+              .toList(),
+        );
       }
     }
     return _getErrMsg(res);
@@ -114,12 +134,13 @@ abstract final class SponsorBlock {
     final res = await _post(
       SponsorBlockApi.viewedVideoSponsorTime,
       data: {'UUID': uuid},
+      silent: true,
     );
     return res.statusCode == 200 ? const Success(null) : _getErrMsg(res);
   }
 
   static Future<LoadingState<void>> ready() async {
-    final res = await _get(SponsorBlockApi.ready);
+    final res = await _get(SponsorBlockApi.ready, silent: true);
     if (res.statusCode == 200) {
       return const Success(null);
     }
@@ -136,8 +157,9 @@ abstract final class SponsorBlock {
         'userID': userId ?? Pref.blockUserID,
         'values': jsonEncode(query),
       },
+      silent: true,
     );
-    if (res.statusCode == 200) {
+    if (res.statusCode == 200 && res.data is Map<String, dynamic>) {
       return Success(UserInfo.fromJson(res.data));
     }
     return _getErrMsg(res);
@@ -173,7 +195,12 @@ abstract final class SponsorBlock {
 
     if (res.statusCode == 200) {
       if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+        return Success(
+          list
+              .whereType<Map<String, dynamic>>()
+              .map(SegmentItemModel.fromJson)
+              .toList(),
+        );
       }
     }
     return _getErrMsg(res);
@@ -198,6 +225,7 @@ abstract final class SponsorBlock {
         'videoID': bvid,
         'cid': cid.toString(),
       },
+      silent: true,
     );
 
     if (res.statusCode == 200) {

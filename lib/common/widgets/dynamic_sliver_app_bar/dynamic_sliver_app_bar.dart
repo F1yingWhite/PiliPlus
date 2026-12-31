@@ -354,7 +354,8 @@ class DynamicFlexibleSpaceBar extends StatelessWidget {
     final double opacity;
     final double topPadding;
 
-    if (settings.maxExtent == .infinity) {
+    if (settings.maxExtent == .infinity ||
+        settings.maxExtent <= settings.minExtent) {
       opacity = 1.0;
       topPadding = 0.0;
     } else {
@@ -374,11 +375,7 @@ class DynamicFlexibleSpaceBar extends StatelessWidget {
       );
       const fadeEnd = 1.0;
       assert(fadeStart <= fadeEnd);
-      // If the min and max extent are the same, the app bar cannot collapse
-      // and the content should be visible, so opacity = 1.
-      opacity = settings.maxExtent == settings.minExtent
-          ? 1.0
-          : 1.0 - Interval(fadeStart, fadeEnd).transform(t);
+      opacity = 1.0 - Interval(fadeStart, fadeEnd).transform(t);
 
       topPadding = _getCollapsePadding(collapseMode, t, settings);
     }

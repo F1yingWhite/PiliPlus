@@ -83,6 +83,7 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: response.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
@@ -105,6 +106,44 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
     };
   }
 
+  Widget _buildActionBtn({
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    const strutStyle = StrutStyle(leading: 0, height: 1, fontSize: 12);
+    return GestureDetector(
+      onTap: onTap,
+      behavior: .opaque,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
+            padding: _kBtnPadding,
+            decoration: BoxDecoration(
+              borderRadius: _kBtnBorderRadius,
+              border: .all(
+                color: color.withValues(alpha: 0.6),
+              ),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: .ellipsis,
+              style: TextStyle(
+                height: 1,
+                fontSize: 12,
+                color: color,
+              ),
+              strutStyle: strutStyle,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildItem(int index, FansMedalItem item) {
     final medal = item.medal;
     final isWearing = medal.wearingStatus == 1;
@@ -112,7 +151,6 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
       medal: item.uinfoMedal,
       padding: const .symmetric(horizontal: 6, vertical: 4),
     );
-    const strutStyle = StrutStyle(leading: 0, height: 1, fontSize: 12);
     final child = Padding(
       padding: const .symmetric(horizontal: 12),
       child: Row(
@@ -158,80 +196,26 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
             child: isWearing
                 ? Align(
                     alignment: .centerLeft,
-                    child: GestureDetector(
+                    child: _buildActionBtn(
+                      label: '取消佩戴',
+                      color: BiliColors.linkBlue,
                       onTap: () => _controller.onTakeOff(item),
-                      behavior: .translucent,
-                      child: Container(
-                        padding: _kBtnPadding,
-                        decoration: BoxDecoration(
-                          borderRadius: _kBtnBorderRadius,
-                          border: .all(
-                            color: BiliColors.linkBlue.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        child: const Text(
-                          '取消佩戴',
-                          style: TextStyle(
-                            height: 1,
-                            fontSize: 12,
-                            color: BiliColors.linkBlue,
-                          ),
-                          strutStyle: strutStyle,
-                        ),
-                      ),
                     ),
                   )
-                : Row(
-                    spacing: 8,
-                    mainAxisSize: .min,
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 0,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      GestureDetector(
+                      _buildActionBtn(
+                        label: '佩戴',
+                        color: BiliColors.linkPurple,
                         onTap: () => _controller.onWear(item),
-                        behavior: .translucent,
-                        child: Container(
-                          padding: _kBtnPadding,
-                          decoration: BoxDecoration(
-                            borderRadius: _kBtnBorderRadius,
-                            border: .all(
-                              color: BiliColors.linkPurple.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                          child: const Text(
-                            '佩戴',
-                            style: TextStyle(
-                              height: 1,
-                              fontSize: 12,
-                              color: BiliColors.linkPurple,
-                            ),
-                            strutStyle: strutStyle,
-                          ),
-                        ),
                       ),
-                      GestureDetector(
+                      _buildActionBtn(
+                        label: '删除',
+                        color: BiliColors.linkOrange,
                         onTap: () => _onDel(item, medalWidget),
-                        behavior: .translucent,
-                        child: Container(
-                          padding: _kBtnPadding,
-                          decoration: BoxDecoration(
-                            borderRadius: _kBtnBorderRadius,
-                            border: .all(
-                              color: BiliColors.linkOrange.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                          child: const Text(
-                            '删除',
-                            style: TextStyle(
-                              height: 1,
-                              fontSize: 12,
-                              color: BiliColors.linkOrange,
-                            ),
-                            strutStyle: strutStyle,
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -289,12 +273,14 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
             mainAxisSize: .min,
             crossAxisAlignment: .start,
             children: [
-              Row(
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
-                  Text('粉丝勋章:  ', style: descStyle),
+                  Text('粉丝勋章:', style: descStyle),
                   medalWidget,
-                  const SizedBox(width: 12),
-                  Text('主播:  ', style: descStyle),
+                  Text('主播:', style: descStyle),
                   Text(
                     item.anchorInfo.nickName,
                     style: TextStyle(fontWeight: theme.bold),
@@ -346,12 +332,24 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
   void _showDelSnackbar(FansMedalItem item) {
     bool cancelled = false;
     final state = ScaffoldMessenger.of(context);
+    final isPureBlack = colorScheme.surface == Colors.black;
     final ctr = state.showSnackBar(
       SnackBar(
         persist: false,
         showCloseIcon: true,
         content: const Text('即将删除'),
-        backgroundColor: colorScheme.onInverseSurface,
+        backgroundColor: isPureBlack
+            ? colorScheme.surfaceContainerHighest
+            : colorScheme.onInverseSurface,
+        shape: isPureBlack
+            ? RoundedRectangleBorder(
+                borderRadius: const .all(.circular(4)),
+                side: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                  width: 0.5,
+                ),
+              )
+            : null,
         action: SnackBarAction(
           label: '取消删除',
           textColor: colorScheme.onSecondaryContainer,

@@ -8,8 +8,8 @@ class PlayurlInfo {
   });
 
   factory PlayurlInfo.fromJson(Map<String, dynamic> json) => PlayurlInfo(
-    playurl: json['playurl'] == null
-        ? null
-        : Playurl.fromJson(json['playurl'] as Map<String, dynamic>),
+    playurl: json['playurl'] is Map<String, dynamic>
+        ? Playurl.fromJson(json['playurl'] as Map<String, dynamic>)
+        : null,
   );
 }

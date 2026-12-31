@@ -3,11 +3,12 @@ class Eva3Video {
 
   Eva3Video({this.info});
 
-  factory Eva3Video.fromJson(Map<String, dynamic> json) => Eva3Video(
-    info: json['info'] == null
-        ? null
-        : Eva3VideoInfo.fromJson(json['info'] as Map<String, dynamic>),
-  );
+  factory Eva3Video.fromJson(Map<String, dynamic> json) {
+    final info = json['info'];
+    return Eva3Video(
+      info: info is Map<String, dynamic> ? Eva3VideoInfo.fromJson(info) : null,
+    );
+  }
 }
 
 class Eva3VideoInfo {
@@ -37,23 +38,30 @@ class Eva3VideoInfo {
     this.videoTs,
   });
 
-  factory Eva3VideoInfo.fromJson(Map<String, dynamic> json) => Eva3VideoInfo(
-    avid: json['avid'] as String?,
-    cid: json['cid'] as String?,
-    epid: json['epid'] as String?,
-    bvid: json['bvid'] as String?,
-    cover: json['cover'] as String?,
-    uri: json['uri'] as String?,
-    jumpUrl: json['jump_url'] as String?,
-    title: json['title'] as String?,
-    desc: json['desc'] as String?,
-    statInfos: (json['stat_infos'] as List<dynamic>?)
-        ?.map((e) => StatInfo.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    videoTs: json['video_ts'] == null
-        ? null
-        : VideoTs.fromJson(json['video_ts'] as Map<String, dynamic>),
-  );
+  factory Eva3VideoInfo.fromJson(Map<String, dynamic> json) {
+    final statInfos = json['stat_infos'];
+    final videoTs = json['video_ts'];
+    return Eva3VideoInfo(
+      avid: json['avid'] is String ? json['avid'] as String : null,
+      cid: json['cid'] is String ? json['cid'] as String : null,
+      epid: json['epid'] is String ? json['epid'] as String : null,
+      bvid: json['bvid'] is String ? json['bvid'] as String : null,
+      cover: json['cover'] is String ? json['cover'] as String : null,
+      uri: json['uri'] is String ? json['uri'] as String : null,
+      jumpUrl: json['jump_url'] is String ? json['jump_url'] as String : null,
+      title: json['title'] is String ? json['title'] as String : null,
+      desc: json['desc'] is String ? json['desc'] as String : null,
+      statInfos: statInfos is List
+          ? statInfos
+                .whereType<Map<String, dynamic>>()
+                .map(StatInfo.fromJson)
+                .toList()
+          : null,
+      videoTs: videoTs is Map<String, dynamic>
+          ? VideoTs.fromJson(videoTs)
+          : null,
+    );
+  }
 }
 
 class StatInfo {
@@ -62,7 +70,7 @@ class StatInfo {
   StatInfo({this.text});
 
   factory StatInfo.fromJson(Map<String, dynamic> json) => StatInfo(
-    text: json['text'] as String?,
+    text: json['text'] is String ? json['text'] as String : null,
   );
 }
 
@@ -74,6 +82,8 @@ class VideoTs {
   });
 
   factory VideoTs.fromJson(Map<String, dynamic> json) => VideoTs(
-    durationText: json['duration_text'] as String?,
+    durationText: json['duration_text'] is String
+        ? json['duration_text'] as String
+        : null,
   );
 }

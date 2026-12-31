@@ -36,22 +36,28 @@ abstract final class UserHttp {
   // }
 
   static Future<LoadingState<UserInfoData>> userInfo() async {
-    final res = await Request().get(Api.userInfo);
-    if (res.data['code'] == 0) {
-      UserInfoData data = UserInfoData.fromJson(res.data['data']);
+    final res = await Request().get(
+      Api.userInfo,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      UserInfoData data = UserInfoData.fromJson(resData);
       GlobalData().coins = data.money;
       return Success(data);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static Future<LoadingState<UserStat>> userStatOwner() async {
-    final res = await Request().get(Api.userStatOwner);
-    if (res.data['code'] == 0) {
-      return Success(UserStat.fromJson(res.data['data']));
+    final res = await Request().get(
+      Api.userStatOwner,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(UserStat.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -75,10 +81,10 @@ abstract final class UserHttp {
         'web_location': 333.881,
       }),
     );
-    if (res.data['code'] == 0) {
-      return Success(LaterData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LaterData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -100,10 +106,10 @@ abstract final class UserHttp {
       },
       options: Options(extra: {'account': account ?? Accounts.history}),
     );
-    if (res.data['code'] == 0) {
-      return Success(HistoryData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(HistoryData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -126,10 +132,10 @@ abstract final class UserHttp {
         contentType: Headers.formUrlEncodedContentType,
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -137,12 +143,14 @@ abstract final class UserHttp {
   static Future<LoadingState<bool>> historyStatus({Account? account}) async {
     final res = await Request().get(
       Api.historyStatus,
-      options: Options(extra: {'account': account ?? Accounts.history}),
+      options: Options(
+        extra: {'account': account ?? Accounts.history, 'silent': true},
+      ),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0, 'data': final bool status}) {
+      return Success(status);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -160,10 +168,10 @@ abstract final class UserHttp {
         contentType: Headers.formUrlEncodedContentType,
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -182,11 +190,13 @@ abstract final class UserHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       SmartDialog.showToast('yeah！稍后再看');
       return const Success(null);
     } else {
-      SmartDialog.showToast(res.data['message'].toString());
+      SmartDialog.showToast(
+        (res.data is Map ? res.data['message'] : res.data).toString(),
+      );
       return const Error(null);
     }
   }
@@ -202,11 +212,13 @@ abstract final class UserHttp {
       data: params,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       SmartDialog.showToast('yeah！成功移除');
       return const Success(null);
     } else {
-      SmartDialog.showToast(res.data['message'].toString());
+      SmartDialog.showToast(
+        (res.data is Map ? res.data['message'] : res.data).toString(),
+      );
       return const Error(null);
     }
   }
@@ -240,10 +252,10 @@ abstract final class UserHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -265,10 +277,10 @@ abstract final class UserHttp {
         contentType: Headers.formUrlEncodedContentType,
       ),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -278,11 +290,12 @@ abstract final class UserHttp {
       queryParameters: {
         'fid': mid,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(RelationData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(RelationData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -301,10 +314,10 @@ abstract final class UserHttp {
       },
       options: Options(extra: {'account': account ?? Accounts.history}),
     );
-    if (res.data['code'] == 0) {
-      return Success(HistoryData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(HistoryData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -323,10 +336,10 @@ abstract final class UserHttp {
         'platform': 'web',
       },
     );
-    if (res.data['code'] == 0 && res.data['data'] is Map) {
-      return Success(SubData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SubData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -337,12 +350,17 @@ abstract final class UserHttp {
     final res = await Request().get(
       Api.videoTags,
       queryParameters: {'bvid': bvid, 'cid': ?cid},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
       return Success(
-        (res.data['data'] as List?)
-            ?.map((e) => VideoTagItem.fromJson(e))
-            .toList(),
+        data is List
+            ? data
+                  .whereType<Map<String, dynamic>>()
+                  .map(VideoTagItem.fromJson)
+                  .toList()
+            : null,
       );
     } else {
       return const Error(null);
@@ -377,19 +395,24 @@ abstract final class UserHttp {
         'with_current': withCurrent,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MediaListData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MediaListData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
   static Future<LoadingState<num?>> getCoin() async {
-    final res = await Request().get(Api.getCoin);
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']?['money']);
+    final res = await Request().get(
+      Api.getCoin,
+      options: Options(extra: const {'silent': true}),
+    );
+    if (res.data is Map && res.data['code'] == 0) {
+      final data = res.data['data'];
+      final money = data is Map ? data['money'] : null;
+      return Success(money is num ? money : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -412,10 +435,10 @@ abstract final class UserHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -426,10 +449,10 @@ abstract final class UserHttp {
         'mid': Accounts.main.mid,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(SpaceSettingData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SpaceSettingData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -444,10 +467,10 @@ abstract final class UserHttp {
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -458,11 +481,12 @@ abstract final class UserHttp {
         'mid': Accounts.main.mid,
         'csrf': Accounts.main.csrf,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -474,10 +498,10 @@ abstract final class UserHttp {
         'web_location': '333.33',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(CoinLogData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(CoinLogData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -489,10 +513,10 @@ abstract final class UserHttp {
         'web_location': '333.33',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(LoginLogData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(LoginLogData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -504,10 +528,10 @@ abstract final class UserHttp {
         'web_location': '333.33',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(CoinLogData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(CoinLogData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -515,18 +539,19 @@ abstract final class UserHttp {
     Object mid,
   ) async {
     final params = {
-      'access_key': Accounts.main.accessKey,
+      'access_key': ?Accounts.main.accessKey,
       'up_mid': mid,
     };
     AppSign.appSign(params);
     final res = await Request().get(
       Api.userRealName,
       queryParameters: params,
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(UserRealNameData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(UserRealNameData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -545,10 +570,10 @@ abstract final class UserHttp {
             '{"platform":"web","device":"pc","spmid":"333.789"}',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -567,10 +592,10 @@ abstract final class UserHttp {
             '{"platform":"web","device":"pc","spmid":"333.789"}',
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(FollowData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(FollowData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -586,10 +611,10 @@ abstract final class UserHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data is Map && res.data['code'] == 0) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

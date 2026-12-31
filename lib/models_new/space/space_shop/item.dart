@@ -23,20 +23,28 @@ class SpaceShopItem {
   });
 
   factory SpaceShopItem.fromJson(Map<String, dynamic> json) => SpaceShopItem(
-    cover: json['cover'] == null
-        ? null
-        : Cover.fromJson(json['cover'] as Map<String, dynamic>),
-    title: json['title'] as String?,
-    cardUrl: json['cardUrl'] as String?,
-    belowLabels: (json['belowLabels'] as List<dynamic>?)
-        ?.map((e) => BelowLabel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    netPrice: json['netPrice'] == null
-        ? null
-        : NetPrice.fromJson(json['netPrice'] as Map<String, dynamic>),
-    benefitInfos: (json['benefitInfos'] as List<dynamic>?)
-        ?.map((e) => BenefitInfo.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    itemSourceName: json['itemSourceName'] as String?,
+    cover: json['cover'] is Map<String, dynamic>
+        ? Cover.fromJson(json['cover'] as Map<String, dynamic>)
+        : null,
+    title: json['title'] is String ? json['title'] as String : null,
+    cardUrl: json['cardUrl'] is String ? json['cardUrl'] as String : null,
+    belowLabels: json['belowLabels'] is List
+        ? (json['belowLabels'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(BelowLabel.fromJson)
+              .toList()
+        : null,
+    netPrice: json['netPrice'] is Map<String, dynamic>
+        ? NetPrice.fromJson(json['netPrice'] as Map<String, dynamic>)
+        : null,
+    benefitInfos: json['benefitInfos'] is List
+        ? (json['benefitInfos'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(BenefitInfo.fromJson)
+              .toList()
+        : null,
+    itemSourceName: json['itemSourceName'] is String
+        ? json['itemSourceName'] as String
+        : null,
   );
 }

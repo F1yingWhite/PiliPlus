@@ -4,7 +4,10 @@ abstract final class Em {
     r'&(lt|gt|quot|apos|nbsp|amp|#x[a-fA-F\d]{2,4});',
   );
 
-  static String regCate(String origin) {
+  static String regCate(String? origin) {
+    if (origin == null || origin.isEmpty) {
+      return '';
+    }
     final matches = _exp.firstMatch(origin);
     return matches?.group(1) ?? origin;
   }
@@ -27,7 +30,10 @@ abstract final class Em {
     );
   }
 
-  static List<({bool isEm, String text})> regTitle(String origin) {
+  static List<({bool isEm, String text})> regTitle(String? origin) {
+    if (origin == null || origin.isEmpty) {
+      return const [];
+    }
     List<({bool isEm, String text})> res = [];
     origin.splitMapJoin(
       _exp,

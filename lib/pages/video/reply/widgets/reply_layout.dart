@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_header_layout.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
@@ -41,7 +43,6 @@ const _kBottomPadding = 5.0;
 const _kPaddingH = _kLeftPadding + _kRightPadding;
 
 const _kHeaderBottomSpacing = 10.0;
-const _kHeaderTotalHeight = kReplyAvatarSize + _kHeaderBottomSpacing;
 
 const _kContentLeftPadding = 45.0;
 const _kContentRightPadding = 6.0;
@@ -139,26 +140,33 @@ class _RenderReplyLayout extends RenderBox
   @override
   void performLayout() {
     final constraints = this.constraints;
-    final maxWidth = constraints.maxWidth;
+    final maxWidth = math.max(0.0, constraints.maxWidth);
 
     double dy = _kTopPadding;
 
-    final childWidth = maxWidth - _kPaddingH;
+    final childWidth = math.max(0.0, maxWidth - _kPaddingH);
 
-    final header = this.header
-      ..layout(
-        BoxConstraints.tightFor(width: childWidth, height: kReplyAvatarSize),
-      );
+    final header = this.header;
+    final headerSize =
+        (header..layout(
+              BoxConstraints(
+                minWidth: childWidth,
+                maxWidth: childWidth,
+                minHeight: kReplyAvatarSize,
+              ),
+              parentUsesSize: true,
+            ))
+            .size;
     setOffset(header, const Offset(_kLeftPadding, _kTopPadding));
-    dy += _kHeaderTotalHeight;
+    dy += headerSize.height + _kHeaderBottomSpacing;
 
     // final needsPad = pad && maxWidth > _kPadWidth;
     final double contentWidth, contentDx;
     if (needsPad) {
-      contentWidth = childWidth - _kContentPaddingH;
+      contentWidth = math.max(0.0, childWidth - _kContentPaddingH);
       contentDx = _kContentDx;
     } else {
-      contentWidth = childWidth - _kContentRightPadding;
+      contentWidth = math.max(0.0, childWidth - _kContentRightPadding);
       contentDx = _kLeftPadding;
     }
     final contentC = BoxConstraints(maxWidth: contentWidth);
@@ -188,10 +196,16 @@ class _RenderReplyLayout extends RenderBox
       final double actionDx;
       final Size actionsSize;
       if (needsPad) {
-        actionsSize = Size(childWidth - _kActionPaddingH, _kActionHeight);
+        actionsSize = Size(
+          math.max(0.0, childWidth - _kActionPaddingH),
+          _kActionHeight,
+        );
         actionDx = _kActionDx;
       } else {
-        actionsSize = Size(maxWidth - 12.0, _kActionHeight);
+        actionsSize = Size(
+          math.max(0.0, maxWidth - 12.0),
+          _kActionHeight,
+        );
         actionDx = 4.0;
       }
 

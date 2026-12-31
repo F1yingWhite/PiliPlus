@@ -67,7 +67,7 @@ List<SettingsModel> get replySettings => [
     title: '屏蔽带货评论',
     leading: const Icon(CustomIcons.shopping_bag_not_interested),
     setKey: SettingBoxKey.antiGoodsReply,
-    defaultVal: false,
+    defaultVal: true,
     onChanged: (value) => ReplyGrpc.antiGoodsReply = value,
   ),
   const NormalModel(
@@ -251,7 +251,7 @@ Future<void> _showReplyDepthDialog(
       title: const Text('线程式评论折叠阈值'),
       min: 0,
       max: 18,
-      divisions: 19,
+      divisions: 18,
       precise: 0,
       value: Pref.foldDepth.toDouble(),
     ),

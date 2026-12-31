@@ -17,6 +17,15 @@ class ZanButtonGrpc extends StatelessWidget {
 
   final ReplyInfo replyItem;
 
+  static const _likeButtonStyle = ButtonStyle(
+    padding: WidgetStatePropertyAll(EdgeInsets.zero),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
+    minimumSize: WidgetStatePropertyAll(Size(40, 40)),
+  );
+
+  static final Set<$fixnum.Int64> _processingRpids = <$fixnum.Int64>{};
+
   Future<void> onHateReply(
     BuildContext context, {
     required bool isLike,
@@ -38,7 +47,12 @@ class ZanButtonGrpc extends StatelessWidget {
       if (isDislike) {
         replyItem.replyControl.action = $fixnum.Int64.ZERO;
       } else {
-        if (isLike) replyItem.like -= $fixnum.Int64.ONE;
+        if (isLike) {
+          final nextLike = replyItem.like - $fixnum.Int64.ONE;
+          replyItem.like = nextLike < $fixnum.Int64.ZERO
+              ? $fixnum.Int64.ZERO
+              : nextLike;
+        }
         replyItem.replyControl.action = $fixnum.Int64.TWO;
       }
       if (context.mounted) {
@@ -69,8 +83,11 @@ class ZanButtonGrpc extends StatelessWidget {
     if (res.isSuccess) {
       SmartDialog.showToast(isLike ? '取消赞' : '点赞成功');
       if (isLike) {
+        final nextLike = replyItem.like - $fixnum.Int64.ONE;
         replyItem
-          ..like -= $fixnum.Int64.ONE
+          ..like = nextLike < $fixnum.Int64.ZERO
+              ? $fixnum.Int64.ZERO
+              : nextLike
           ..replyControl.action = $fixnum.Int64.ZERO;
       } else {
         replyItem
@@ -93,17 +110,11 @@ class ZanButtonGrpc extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLogin = Accounts.main.isLogin;
     final ThemeData theme = Theme.of(context);
-    late bool isProcessing = false;
     final action = replyItem.replyControl.action;
     final isLike = action == $fixnum.Int64.ONE;
     final isDislike = action == $fixnum.Int64.TWO;
     final outline = theme.colorScheme.outline;
     final primary = theme.colorScheme.primary;
-    final ButtonStyle style = TextButton.styleFrom(
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
-    );
 
     @pragma('vm:prefer-inline')
     Future<void> wrapProcessing(
@@ -114,17 +125,20 @@ class ZanButtonGrpc extends StatelessWidget {
       })
       onLikeOrDislike,
     ) async {
-      if (isProcessing) return;
-      isProcessing = true;
-      await onLikeOrDislike(context, isLike: isLike, isDislike: isDislike);
-      isProcessing = false;
+      final rpid = replyItem.id;
+      if (!_processingRpids.add(rpid)) return;
+      try {
+        await onLikeOrDislike(context, isLike: isLike, isDislike: isDislike);
+      } finally {
+        _processingRpids.remove(rpid);
+      }
     }
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 32,
+          height: 40,
           child: TextButton(
             style: const ButtonStyle(
               visualDensity: .compact,
@@ -146,9 +160,9 @@ class ZanButtonGrpc extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: 32,
+          height: 40,
           child: TextButton(
-            style: style,
+            style: _likeButtonStyle,
             onPressed: isLogin
                 ? () => wrapProcessing(onLikeReply)
                 : _toastNotLogin,

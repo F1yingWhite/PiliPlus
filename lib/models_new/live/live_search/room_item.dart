@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class LiveSearchRoomItemModel {
   int? roomid;
@@ -19,15 +20,15 @@ class LiveSearchRoomItemModel {
 
   factory LiveSearchRoomItemModel.fromJson(Map<String, dynamic> json) =>
       LiveSearchRoomItemModel(
-        roomid: json['roomid'] as int?,
-        cover: json['cover'] as String?,
-        title: json['title'] as String?,
-        name: json['name'] as String?,
-        face: json['face'] as String?,
-        watchedShow: json['watched_show'] == null
-            ? null
-            : WatchedShow.fromJson(
+        roomid: safeToInt(json['roomid']),
+        cover: json['cover'] is String ? json['cover'] as String : null,
+        title: json['title'] is String ? json['title'] as String : null,
+        name: json['name'] is String ? json['name'] as String : null,
+        face: json['face'] is String ? json['face'] as String : null,
+        watchedShow: json['watched_show'] is Map<String, dynamic>
+            ? WatchedShow.fromJson(
                 json['watched_show'] as Map<String, dynamic>,
-              ),
+              )
+            : null,
       );
 }

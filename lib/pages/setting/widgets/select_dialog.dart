@@ -9,6 +9,7 @@ import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
@@ -134,7 +135,7 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
       tryLook: false,
       videoType: VideoType.ugc,
     );
-    final item = result.dataOrNull?.dash?.video?.first;
+    final item = result.dataOrNull?.dash?.video?.firstOrNull;
     if (item == null) throw Exception('无法获取视频流');
     return item;
   }
@@ -142,6 +143,7 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   Future<void> _startSpeedTest() async {
     try {
       final videoItem = widget.sample ?? await _getSampleUrl();
+      if (!mounted) return;
       await _testAllCdnServices(videoItem);
     } catch (e) {
       if (kDebugMode) debugPrint('CDN speed test failed: $e');
@@ -184,6 +186,7 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
     await _dio.get(
       url,
       cancelToken: cancelToken,
+      options: Options(responseType: ResponseType.bytes),
       onReceiveProgress: (count, total) {
         if (!mounted) {
           return;
@@ -208,9 +211,17 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
         }
       },
     );
+    if (mounted && downloaded > 0 && _cdnResList[index].value == null) {
+      _updateSpeedResult(
+        index,
+        downloaded,
+        DateTime.now().microsecondsSinceEpoch - start,
+      );
+    }
   }
 
   void _updateSpeedResult(int index, int downloaded, int duration) {
+    if (!mounted || duration <= 0) return;
     final speed = (downloaded / duration).toStringAsPrecision(3);
     _cdnResList[index].value = '${speed}MB/s';
   }
@@ -219,11 +230,11 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
     _tokens
       ..[index]?.cancel()
       ..[index] = null;
+    if (!mounted) return;
     final item = _cdnResList[index];
     if (item.value != null) return;
 
     if (kDebugMode) debugPrint('CDN speed test error: $error');
-    if (!mounted) return;
     String message;
     if (error is DioException) {
       final statusCode = error.response?.statusCode;

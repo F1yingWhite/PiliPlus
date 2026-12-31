@@ -152,7 +152,7 @@ class _MemberContributeState extends State<MemberContribute>
         mid: widget.mid,
         heroTag: widget.heroTag,
       ),
-      _ => Center(child: Text(item.title!)),
+      _ => Center(child: Text(item.title ?? '')),
     };
   }
 }

@@ -14,10 +14,13 @@ abstract class CommonWhisperController<R>
 
   Future<void> onRemove(int index, int talkerId) async {
     final res = await MsgHttp.removeMsg(talkerId);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        list.removeWhere((e) => e.id.privateId.talkerUid.toInt() == talkerId);
+        loadingState.refresh();
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();
@@ -33,12 +36,18 @@ abstract class CommonWhisperController<R>
     final res = isTop
         ? await ImGrpc.unpinSession(sessionId: sessionId)
         : await ImGrpc.pinSession(sessionId: sessionId);
+    if (isClosed) return;
 
     if (res.isSuccess) {
-      List<Session> list = loadingState.value.data!;
-      item.isPinned = isTop ? false : true;
+      item.isPinned = !isTop;
       if (!isTop) {
-        list.insert(0, list.removeAt(index));
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          final currentIndex = list.indexOf(item);
+          if (currentIndex > 0) {
+            list.insert(0, list.removeAt(currentIndex));
+          }
+        }
       }
       loadingState.refresh();
       SmartDialog.showToast('${isTop ? '移除' : ''}置顶成功');
@@ -53,6 +62,7 @@ abstract class CommonWhisperController<R>
       setting: isMuted ? 0 : 1,
       dndUid: talkerUid,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       item.isMuted = !isMuted;
       loadingState.refresh();
@@ -64,6 +74,7 @@ abstract class CommonWhisperController<R>
 
   Future<void> onClearUnread() async {
     final res = await ImGrpc.clearUnread(pageType: sessionPageType);
+    if (isClosed) return;
     if (res.isSuccess) {
       if (loadingState.value case Success(:final response)) {
         if (response != null && response.isNotEmpty) {
@@ -83,6 +94,7 @@ abstract class CommonWhisperController<R>
 
   Future<void> onDeleteList() async {
     final res = await ImGrpc.deleteSessionList(pageType: sessionPageType);
+    if (isClosed) return;
     if (res.isSuccess) {
       loadingState.value = const Success(null);
     } else {

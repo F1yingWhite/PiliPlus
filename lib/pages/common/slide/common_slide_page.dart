@@ -1,7 +1,6 @@
-import 'dart:math' show max;
-
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,9 +15,16 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
   static const double offset = 30.0;
   double? _downDx;
 
-  double get width => (context.findRenderObject() as RenderBox).size.width;
+  double get width {
+    if (!mounted) return 0.0;
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      return box.size.width;
+    }
+    return 0.0;
+  }
 
-  late double _maxWidth;
+  double _maxWidth = 0;
 
   late bool _isRTL = false;
   late final bool enableSlide;
@@ -37,6 +43,7 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
 
   bool _isSlideDxAllowed(double dx) {
     _maxWidth = width;
+    if (_maxWidth <= 0) return false;
     final isLTR = dx <= offset;
     final isRTL = dx >= _maxWidth - offset;
     if (isLTR || isRTL) {
@@ -59,7 +66,7 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
     if (enableSlide) {
       _animController = AnimationController(
         vsync: this,
-        reverseDuration: const Duration(milliseconds: 500),
+        reverseDuration: const Duration(milliseconds: 240),
       );
       _slideDragGestureRecognizer =
           SlideDragGestureRecognizer(isDxAllowed: _isSlideDxAllowed)
@@ -91,12 +98,11 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
     if (enableSlide) {
       return AnimatedBuilder(
         animation: _animController,
-        builder: (context, child) => Align(
-          alignment: .topStart,
-          heightFactor: 1 - _animController.value,
+        builder: (context, child) => FractionalTranslation(
+          translation: Offset(0, _animController.value),
           child: child,
         ),
-        child: buildPage(),
+        child: RepaintBoundary(child: buildPage()),
       );
     }
     return buildPage();
@@ -113,7 +119,7 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
         100) {
       Get.back();
     } else {
-      _animController.reverse();
+      _animController.animateBack(0, curve: Curves.easeOutCubic);
     }
     _downDx = null;
   }
@@ -123,9 +129,14 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    final from = _downDx!;
+    final from = _downDx;
+    if (from == null || _maxWidth <= 0) return;
     final to = details.localPosition.dx;
-    _animController.value = max(0, _isRTL ? from - to : to - from) / _maxWidth;
+    _animController.value = clampDouble(
+      (_isRTL ? from - to : to - from) / _maxWidth,
+      0.0,
+      1.0,
+    );
   }
 
   Widget slideList() => Listener(

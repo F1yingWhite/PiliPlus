@@ -64,12 +64,19 @@ class SearchAllUserItem extends StatelessWidget {
                         Row(
                           spacing: 6,
                           children: [
-                            Flexible(child: Text(item.uname!)),
-                            BiliUtils.levelPicture(
-                              item.level!,
-                              isSeniorMember: item.isSeniorMember == 1,
-                              height: 11,
+                            Flexible(
+                              child: Text(
+                                item.uname ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
+                            if (item.level case final level?)
+                              BiliUtils.levelPicture(
+                                level,
+                                isSeniorMember: item.isSeniorMember == 1,
+                                height: 11,
+                              ),
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -115,6 +122,7 @@ class SearchAllUserItem extends StatelessWidget {
                   itemExtent: _kItemWidth + 10,
                   padding: const .only(left: 12),
                   physics: const AlwaysScrollableScrollPhysics(),
+                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
                     final video = list[index];
                     return _buildVideoItem(
@@ -158,7 +166,7 @@ Widget _buildVideoItem(
         onTap: () => pushVideoH(video),
         onLongPress: PlatformUtils.isMobile
             ? () {
-                Platform.isIOS
+                Platform.isIOS || PlatformUtils.isOhos
                     ? HapticFeedback.heavyImpact()
                     : HapticFeedback.vibrate();
                 onLongPress();
@@ -192,23 +200,34 @@ Widget _buildVideoItem(
                       ),
                       borderRadius: .vertical(bottom: _kRadius),
                     ),
-                    child: Row(
-                      crossAxisAlignment: .end,
-                      mainAxisAlignment: .spaceBetween,
-                      children: [
-                        StatWidget(
-                          type: .play,
-                          value: video.stat.view,
-                          color: Colors.white,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: _kItemWidth - 16,
                         ),
-                        Text(
-                          DurationUtils.formatDuration(video.duration),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.white,
-                          ),
+                        child: Row(
+                          mainAxisSize: .min,
+                          crossAxisAlignment: .end,
+                          mainAxisAlignment: .spaceBetween,
+                          spacing: 4,
+                          children: [
+                            StatWidget(
+                              type: .play,
+                              value: video.stat.view,
+                              color: Colors.white,
+                            ),
+                            Text(
+                              DurationUtils.formatDuration(video.duration),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

@@ -5,9 +5,11 @@ import 'dart:math' as math;
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyUpEvent, LogicalKeyboardKey, HardwareKeyboard;
@@ -46,7 +48,39 @@ class PlayerFocus extends StatelessWidget {
   Widget build(BuildContext context) {
     return Focus(
       autofocus: true,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) {
+          plPlayerController.cancelLongPressTimer();
+          if (plPlayerController.longPressStatus.value) {
+            plPlayerController.setLongPressStatus(false);
+          }
+          if (introController?.isTripling ?? false) {
+            introController?.onCancelTriple();
+          }
+        }
+      },
       onKeyEvent: (node, event) {
+        final primaryContext = FocusManager.instance.primaryFocus?.context;
+        if (primaryContext != null &&
+            (primaryContext.widget is EditableText ||
+                primaryContext.findAncestorWidgetOfExactType<EditableText>() !=
+                    null)) {
+          return KeyEventResult.ignored;
+        }
+        final keyboard = HardwareKeyboard.instance;
+        if (keyboard.isControlPressed ||
+            keyboard.isAltPressed ||
+            keyboard.isMetaPressed) {
+          if (Platform.isMacOS &&
+              event is KeyDownEvent &&
+              keyboard.isMetaPressed &&
+              !keyboard.isControlPressed &&
+              !keyboard.isAltPressed &&
+              event.logicalKey == LogicalKeyboardKey.keyQ) {
+            exit(0);
+          }
+          return KeyEventResult.ignored;
+        }
         final handled = _handleKey(context, event);
         if (handled || _shouldHandle(event.logicalKey)) {
           return KeyEventResult.handled;
@@ -90,7 +124,13 @@ class PlayerFocus extends StatelessWidget {
           ..longPressTimer?.cancel()
           ..longPressTimer = Timer.periodic(
             const Duration(milliseconds: 150),
-            (_) => _setVolume(isIncrease: isIncrease),
+            (_) {
+              if (!hasPlayer) {
+                plPlayerController.cancelLongPressTimer();
+                return;
+              }
+              _setVolume(isIncrease: isIncrease);
+            },
           );
       }
     } else if (event is KeyUpEvent) {
@@ -103,25 +143,19 @@ class PlayerFocus extends StatelessWidget {
 
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
     if (isKeyQ || key == LogicalKeyboardKey.keyR) {
-      if (HardwareKeyboard.instance.isMetaPressed) {
-        if (isKeyQ && Platform.isMacOS) {
-          exit(0);
-        }
-        return true;
-      }
       if (event is KeyDownEvent) {
         if (plPlayerController.isLive) {
           onRefresh?.call();
         } else {
-          introController!.onStartTriple();
+          introController?.onStartTriple();
         }
       } else if (event is KeyUpEvent && !plPlayerController.isLive) {
-        introController!.onCancelTriple(isKeyQ);
+        introController?.onCancelTriple(isKeyQ);
       }
       return true;
     } else if (event is KeyDownEvent) {
       if (introController?.isTripling ?? false) {
-        introController!.onCancelTriple();
+        introController?.onCancelTriple();
       }
     }
 
@@ -186,12 +220,31 @@ class PlayerFocus extends StatelessWidget {
     if (event is KeyDownEvent) {
       switch (key) {
         case LogicalKeyboardKey.space:
-          if (plPlayerController.isLive || canPlay!()) {
+          if (plPlayerController.isLive || (canPlay?.call() ?? true)) {
             if (hasPlayer) {
               plPlayerController.onDoubleTapCenter();
             }
           }
           return true;
+
+        case LogicalKeyboardKey.escape:
+          if (plPlayerController.isDesktopPip) {
+            plPlayerController
+              ..controlsLock.value = false
+              ..showControls.value = false
+              ..exitDesktopPip();
+            return true;
+          }
+          if (isFullScreen) {
+            if (plPlayerController.controlsLock.value) {
+              plPlayerController
+                ..controlsLock.value = false
+                ..showControls.value = false;
+            }
+            plPlayerController.triggerFullScreen(status: false);
+            return true;
+          }
+          return false;
 
         case LogicalKeyboardKey.keyF:
           final isFullScreen = this.isFullScreen;
@@ -220,11 +273,15 @@ class PlayerFocus extends StatelessWidget {
           return true;
 
         case LogicalKeyboardKey.keyP:
-          if (PlatformUtils.isDesktop && hasPlayer && !isFullScreen) {
-            plPlayerController
-              ..toggleDesktopPip()
-              ..controlsLock.value = false
-              ..showControls.value = false;
+          if (hasPlayer) {
+            if (PlatformUtils.isDesktop && !isFullScreen) {
+              plPlayerController
+                ..toggleDesktopPip()
+                ..controlsLock.value = false
+                ..showControls.value = false;
+            } else if (PlatformUtils.isOhos && OhosPipHelper.isAvailable) {
+              plPlayerController.enterPip();
+            }
           }
           return true;
 
@@ -233,7 +290,11 @@ class PlayerFocus extends StatelessWidget {
             final isMuted = !plPlayerController.isMuted;
             plPlayerController.setVolumeCapped(
               plPlayerController.videoPlayerController,
-              isMuted ? 0 : plPlayerController.volume.value,
+              isMuted
+                  ? 0
+                  : PlatformUtils.isDesktop
+                  ? plPlayerController.volume.value
+                  : Pref.playerVolume / 100,
             );
             plPlayerController.isMuted = isMuted;
             SmartDialog.showToast('${isMuted ? '' : '取消'}静音');
@@ -277,9 +338,6 @@ class PlayerFocus extends StatelessWidget {
 
         switch (key) {
           case LogicalKeyboardKey.keyW:
-            if (HardwareKeyboard.instance.isMetaPressed) {
-              return true;
-            }
             introController?.actionCoinVideo();
             return true;
 

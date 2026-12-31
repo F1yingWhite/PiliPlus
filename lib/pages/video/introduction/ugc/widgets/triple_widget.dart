@@ -56,7 +56,8 @@ class TripleWidget extends SingleChildRenderObjectWidget {
     renderObject
       ..preferredSize = size
       ..color = color
-      ..strokeWidth = strokeWidth;
+      ..strokeWidth = strokeWidth
+      ..animation = animation;
   }
 }
 
@@ -71,12 +72,24 @@ class RenderArc extends RenderProxyBox {
     _paint = Paint()
       ..color = color
       ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
       ..style = .stroke;
   }
 
+  @override
+  bool get isRepaintBoundary => true;
+
   late Paint _paint;
 
-  final Animation<double> _animation;
+  Animation<double> _animation;
+  Animation<double> get animation => _animation;
+  set animation(Animation<double> value) {
+    if (_animation == value) return;
+    _animation.removeListener(_onProgressChanged);
+    _animation = value;
+    _animation.addListener(_onProgressChanged);
+    markNeedsPaint();
+  }
 
   void _onProgressChanged() {
     markNeedsPaint();

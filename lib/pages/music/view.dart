@@ -6,6 +6,9 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart'
+    show m3eLoading;
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -52,8 +55,10 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
   @override
   final MusicDetailController controller = Get.putOrFind(
     MusicDetailController.new,
-    tag: Get.parameters['musicId']!,
+    tag: Get.parameters['musicId'] ?? '',
   );
+
+  bool _isUpdatingWish = false;
 
   @override
   dynamic get arguments => null;
@@ -89,7 +94,13 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                       height: 36,
                       type: ImageType.avatar,
                     ),
-                    Text(response.musicTitle!),
+                    Expanded(
+                      child: Text(
+                        response.musicTitle ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -111,6 +122,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
             onRefresh: controller.onRefresh,
             child: DynLayout(
               left: CustomScrollView(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 physics: ReloadScrollPhysics(controller: controller),
                 slivers: [
                   SliverToBoxWithOffsetAdapter(
@@ -128,6 +140,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
         } else {
           child = DynLayout(
             left: CustomScrollView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(child: _buildCard(response)),
@@ -139,6 +152,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
               body: refreshIndicator(
                 onRefresh: controller.onRefresh,
                 child: CustomScrollView(
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   physics: ReloadScrollPhysics(controller: controller),
                   slivers: [
                     buildReplyHeader(),
@@ -156,8 +170,14 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
           body: child,
           fab: _buildBottom(response),
         );
-      default:
-        return const SizedBox.shrink();
+      case Loading():
+        return m3eLoading;
+      case Error(:final errMsg):
+        return HttpError(
+          isSliver: false,
+          errMsg: errMsg,
+          onReload: controller.getMusicDetail,
+        );
     }
   });
 
@@ -273,27 +293,34 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                         count: item.wishCount,
                         status: item.wishListen ?? false,
                         onPressed: () async {
+                          if (_isUpdatingWish) return;
                           if (!Accounts.main.isLogin) {
                             SmartDialog.showToast('请先登录');
                             return;
                           }
-                          final hasLike = item.wishListen ?? false;
-                          final res = await MusicHttp.wishUpdate(
-                            controller.musicId,
-                            hasLike,
-                          );
-                          if (res.isSuccess) {
-                            if (hasLike) {
-                              item.wishCount--;
+                          _isUpdatingWish = true;
+                          try {
+                            final hasLike = item.wishListen ?? false;
+                            final res = await MusicHttp.wishUpdate(
+                              controller.musicId,
+                              hasLike,
+                            );
+                            if (!mounted) return;
+                            if (res.isSuccess) {
+                              if (hasLike) {
+                                item.wishCount--;
+                              } else {
+                                item.wishCount++;
+                              }
+                              item.wishListen = !hasLike;
+                              if (context.mounted) {
+                                (context as Element).markNeedsBuild();
+                              }
                             } else {
-                              item.wishCount++;
+                              res.toast();
                             }
-                            item.wishListen = !hasLike;
-                            if (context.mounted) {
-                              (context as Element).markNeedsBuild();
-                            }
-                          } else {
-                            res.toast();
+                          } finally {
+                            _isUpdatingWish = false;
                           }
                         },
                       ),
@@ -309,7 +336,12 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
   }
 
   Widget _buildArtist(Artist artist, TextStyle? style) {
-    Widget child = Text('${artist.identity}: ${artist.name}', style: style);
+    Widget child = Text(
+      '${artist.identity}: ${artist.name}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
     if (!artist.face.isNullOrEmpty) {
       child = Row(
         spacing: 2,
@@ -321,13 +353,17 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
             height: 15,
             type: ImageType.avatar,
           ),
-          child,
+          Flexible(child: child),
         ],
       );
     }
     child = GestureDetector(
       onTap: artist.mid == null || artist.mid == 0
-          ? () => Utils.copyText(artist.name!)
+          ? () {
+              if (artist.name case final name? when name.isNotEmpty) {
+                Utils.copyText(name);
+              }
+            }
           : () => Get.toNamed(
               '/member',
               parameters: {'mid': artist.mid!.toString()},
@@ -388,19 +424,26 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
               spacing: 10,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GestureDetector(
-                  onTap: () => PageUtils.imageView(
-                    imgList: [SourceModel(url: item.mvCover!)],
-                  ),
-                  child: fromHero(
-                    tag: item.mvCover!,
-                    child: NetworkImgLayer(
-                      src: item.mvCover,
-                      width: 80,
-                      height: 80,
+                if (item.mvCover case final mvCover? when mvCover.isNotEmpty)
+                  GestureDetector(
+                    onTap: () => PageUtils.imageView(
+                      imgList: [SourceModel(url: mvCover)],
                     ),
+                    child: fromHero(
+                      tag: mvCover,
+                      child: NetworkImgLayer(
+                        src: mvCover,
+                        width: 80,
+                        height: 80,
+                      ),
+                    ),
+                  )
+                else
+                  NetworkImgLayer(
+                    src: item.mvCover,
+                    width: 80,
+                    height: 80,
                   ),
-                ),
                 Expanded(
                   child: Column(
                     spacing: 2,
@@ -409,12 +452,19 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                     children: [
                       GestureDetector(
                         onTap: () => _searchMusic(item),
-                        onLongPress: () => Utils.copyText(item.musicTitle!),
+                        onLongPress: () {
+                          if (item.musicTitle case final title?
+                              when title.isNotEmpty) {
+                            Utils.copyText(title);
+                          }
+                        },
                         behavior: HitTestBehavior.opaque,
-                        child: MarqueeText(
-                          item.musicTitle!,
-                          spacing: 30,
-                          style: textTheme.titleMedium,
+                        child: RepaintBoundary(
+                          child: MarqueeText(
+                            item.musicTitle ?? '',
+                            spacing: 30,
+                            style: textTheme.titleMedium,
+                          ),
                         ),
                       ),
                       Wrap(
@@ -514,21 +564,27 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
               ].join('\n'),
             ),
             const Divider(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('热歌榜排名'),
-                _buildRank(item.hotSongHeat?.lastHeat, '热度'),
-                _buildRank(item.listenPv, '总播放量'),
-                _buildRank(
-                  item.musicRelation,
-                  '使用稿件量',
-                  () => Get.to(
-                    const MusicRecommendPage(),
-                    arguments: (id: controller.musicId, item: item),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  const Text('热歌榜排名'),
+                  _buildRank(item.hotSongHeat?.lastHeat, '热度'),
+                  _buildRank(item.listenPv, '总播放量'),
+                  _buildRank(
+                    item.musicRelation,
+                    '使用稿件量',
+                    () => Get.to(
+                      const MusicRecommendPage(),
+                      arguments: (id: controller.musicId, item: item),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -555,79 +611,87 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
           Text('近${heat.length}日热度趋势', style: theme.textTheme.titleMedium),
           Padding(
             padding: const EdgeInsetsGeometry.only(top: 4, right: 22),
-            child: AspectRatio(
-              aspectRatio: 2.0,
-              child: LineChart(
-                LineChartData(
-                  lineTouchData: const LineTouchData(enabled: false),
-                  titlesData: FlTitlesData(
-                    show: true,
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: const AxisTitles(
-                      sideTitles: SideTitles(
-                        reservedSize: 55,
-                        showTitles: true,
+            child: RepaintBoundary(
+              child: AspectRatio(
+                aspectRatio: 2.0,
+                child: LineChart(
+                  LineChartData(
+                    lineTouchData: const LineTouchData(enabled: false),
+                    titlesData: FlTitlesData(
+                      show: true,
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
                       ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 30 * sqrt2,
-                        getTitlesWidget: (index, meta) {
-                          return SideTitleWidget(
-                            angle: -pi / 4,
-                            space: 8 * sqrt2,
-                            meta: meta,
-                            child: Text(
-                              DateFormatUtils.shortFormat.format(
-                                DateTime.fromMillisecondsSinceEpoch(
-                                  heat[index.toInt()].date * 1000,
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: const AxisTitles(
+                        sideTitles: SideTitles(
+                          reservedSize: 55,
+                          showTitles: true,
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 30 * sqrt2,
+                          getTitlesWidget: (index, meta) {
+                            final idx = index.toInt();
+                            if (idx < 0 || idx >= heat.length) {
+                              return const SizedBox.shrink();
+                            }
+                            return SideTitleWidget(
+                              angle: -pi / 4,
+                              space: 8 * sqrt2,
+                              meta: meta,
+                              child: Text(
+                                DateFormatUtils.shortFormat.format(
+                                  DateTime.fromMillisecondsSinceEpoch(
+                                    heat[idx].date * 1000,
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  borderData: FlBorderData(
-                    show: true,
-                    border: Border.all(color: colorScheme.onSurface),
-                  ),
-                  minX: 0,
-                  maxX: (heat.length - 1).toDouble(),
-                  minY: minHeat.toDouble(),
-                  maxY: maxHeat.toDouble(),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: List.generate(
-                        heat.length,
-                        (index) => FlSpot(
-                          index.toDouble(),
-                          heat[index].heat.toDouble(),
-                        ),
-                      ),
-                      color: colorScheme.primary,
-                      barWidth: 1,
-                      dotData: const FlDotData(show: false),
-                      belowBarData: BarAreaData(
-                        show: true,
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            colorScheme.primary.withValues(alpha: 0.5),
-                            colorScheme.onPrimary.withValues(alpha: 0.5),
-                          ],
+                            );
+                          },
                         ),
                       ),
                     ),
-                  ],
+                    borderData: FlBorderData(
+                      show: true,
+                      border: Border.all(color: colorScheme.onSurface),
+                    ),
+                    minX: 0,
+                    maxX: heat.length > 1 ? (heat.length - 1).toDouble() : 1.0,
+                    minY: minHeat.toDouble(),
+                    maxY: maxHeat == minHeat
+                        ? (maxHeat + 1).toDouble()
+                        : maxHeat.toDouble(),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: List.generate(
+                          heat.length,
+                          (index) => FlSpot(
+                            index.toDouble(),
+                            heat[index].heat.toDouble(),
+                          ),
+                        ),
+                        color: colorScheme.primary,
+                        barWidth: 1,
+                        dotData: const FlDotData(show: false),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              colorScheme.primary.withValues(alpha: 0.5),
+                              colorScheme.onPrimary.withValues(alpha: 0.5),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -638,13 +702,15 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
   }
 
   void _searchMusic(MusicDetail item) {
+    final title = item.musicTitle;
+    if (title == null || title.isEmpty) return;
     if (!Platform.isAndroid ||
         !PiliAndroidHelper.openMusic(
-          item.musicTitle!,
+          title,
           item.originArtist ?? item.originArtistList,
           item.album,
         )) {
-      Utils.copyText(item.musicTitle!);
+      Utils.copyText(title);
     }
   }
 }

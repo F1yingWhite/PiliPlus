@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/floating_navigation_bar.dart';
@@ -39,11 +40,14 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   bool get initCanPop => false;
 
+  static bool get _enableKeyboardShortcuts =>
+      Platform.isMacOS || PlatformUtils.isDesktop || PlatformUtils.isOhos;
+
   @override
   void initState() {
     super.initState();
     addObserverMobile(this);
-    if (Platform.isMacOS) {
+    if (_enableKeyboardShortcuts) {
       HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     }
     if (PlatformUtils.isDesktop) {
@@ -51,7 +55,11 @@ class _MainAppState extends PopScopeState<MainApp>
       TrayController.instance.init();
     }
     if (!Platform.isMacOS) {
-      PiliScheme.init();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          PiliScheme.init();
+        }
+      });
     }
   }
 
@@ -104,7 +112,7 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void dispose() {
-    if (Platform.isMacOS) {
+    if (_enableKeyboardShortcuts) {
       HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     }
     if (PlatformUtils.isDesktop) {
@@ -117,19 +125,71 @@ class _MainAppState extends PopScopeState<MainApp>
     super.dispose();
   }
 
-  bool _handleKeyEvent(KeyEvent event) {
-    return event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.keyR &&
-        HardwareKeyboard.instance.isMetaPressed &&
-        _mainController.refreshRecommendations();
+  bool _refreshActiveTab() {
+    final index = _mainController.selectedIndex.value;
+    if (index < 0 || index >= _mainController.navigationBars.length) {
+      return false;
+    }
+    switch (_mainController.navigationBars[index]) {
+      case NavigationBarType.home:
+        _mainController.homeController.showRefresh();
+        return true;
+      case NavigationBarType.dynamics:
+        _mainController.dynamicController.showRefresh();
+        return true;
+      case NavigationBarType.mine:
+        return false;
+    }
   }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) {
+      return false;
+    }
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    final hasCtrlOrMeta =
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isAltPressed;
+
+    if ((hasCtrlOrMeta && key == LogicalKeyboardKey.keyR) ||
+        (!keyboard.isControlPressed &&
+            !keyboard.isMetaPressed &&
+            !keyboard.isAltPressed &&
+            key == LogicalKeyboardKey.f5)) {
+      return _refreshActiveTab();
+    }
+
+    if (hasCtrlOrMeta &&
+        (key == LogicalKeyboardKey.keyK || key == LogicalKeyboardKey.keyF)) {
+      Get.toNamed('/search');
+      return true;
+    }
+
+    return false;
+  }
+
+  static const _ohosDeviceChannel = MethodChannel(
+    'com.piliplus.harmony/device',
+  );
 
   @pragma('vm:prefer-inline')
   static void _onBack() {
     if (Platform.isAndroid) {
       AndroidHelper.back();
     } else if (PlatformUtils.isOhos) {
-      SystemNavigator.pop();
+      _ohosDeviceChannel
+          .invokeMethod<bool>('moveToBackground')
+          .then((moved) {
+            if (moved != true) {
+              SystemNavigator.pop();
+            }
+          })
+          .catchError((_) {
+            SystemNavigator.pop();
+          });
     }
   }
 
@@ -209,6 +269,7 @@ class _MainAppState extends PopScopeState<MainApp>
       }
 
       if (_mainController.hideBottomBar) {
+        final isolatedBottomNav = RepaintBoundary(child: bottomNav);
         if (_mainController.barOffset case final barOffset?) {
           return Obx(
             () => FractionalTranslation(
@@ -216,17 +277,17 @@ class _MainAppState extends PopScopeState<MainApp>
                 0.0,
                 barOffset.value / Style.topBarHeight,
               ),
-              child: bottomNav,
+              child: isolatedBottomNav,
             ),
           );
         }
         if (_mainController.showBottomBar case final showBottomBar?) {
           return Obx(
             () => AnimatedSlide(
-              curve: Curves.easeInOutCubicEmphasized,
-              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutCubic,
+              duration: const Duration(milliseconds: 260),
               offset: Offset(0, showBottomBar.value ? 0 : 1),
-              child: bottomNav,
+              child: isolatedBottomNav,
             ),
           );
         }
@@ -239,6 +300,10 @@ class _MainAppState extends PopScopeState<MainApp>
   Widget _sideBar() {
     if (_mainController.navigationBars.length > 1) {
       if (MediaQuery.isTabletOf(context) && _mainController.optTabletNav) {
+        final textScaler = MediaQuery.textScalerOf(context);
+        final drawerWidth = _mainController.hideSideBarLabel
+            ? 80.0
+            : math.max(130.0, 80.0 + textScaler.scale(50.0));
         return Padding(
           padding: const .only(top: 25),
           child: MediaQuery.removePadding(
@@ -247,9 +312,7 @@ class _MainAppState extends PopScopeState<MainApp>
             child: Obx(
               () => DrawerTheme(
                 data: DrawerThemeData(
-                  width:
-                      (_mainController.hideSideBarLabel ? 80 : 130) +
-                      _padding.left,
+                  width: drawerWidth + _padding.left,
                 ),
                 child: NavigationDrawer(
                   /// apply `lib/scripts/navigation_drawer.patch`
@@ -289,23 +352,37 @@ class _MainAppState extends PopScopeState<MainApp>
           ),
         );
       }
-      return Obx(
-        () => NavigationRail(
-          groupAlignment: 0.5,
-          labelType: _mainController.hideSideBarLabel ? .none : .selected,
-          leading: userAndSearchVertical(),
-          backgroundColor: Colors.transparent,
-          onDestinationSelected: _mainController.setIndex,
-          selectedIndex: _mainController.selectedIndex.value,
-          destinations: _mainController.navigationBars
-              .map(
-                (e) => NavigationRailDestination(
-                  label: Text(e.label),
-                  icon: _buildIcon(type: e),
-                  selectedIcon: _buildIcon(type: e, selected: true),
+      return Padding(
+        padding: EdgeInsets.only(top: _padding.top, left: _padding.left),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: Obx(
+                  () => NavigationRail(
+                    groupAlignment: 0.5,
+                    labelType: _mainController.hideSideBarLabel
+                        ? .none
+                        : .selected,
+                    leading: userAndSearchVertical(),
+                    backgroundColor: Colors.transparent,
+                    onDestinationSelected: _mainController.setIndex,
+                    selectedIndex: _mainController.selectedIndex.value,
+                    destinations: _mainController.navigationBars
+                        .map(
+                          (e) => NavigationRailDestination(
+                            label: Text(e.label),
+                            icon: _buildIcon(type: e),
+                            selectedIcon: _buildIcon(type: e, selected: true),
+                          ),
+                        )
+                        .toList(),
+                  ),
                 ),
-              )
-              .toList(),
+              ),
+            ),
+          ),
         ),
       );
     }

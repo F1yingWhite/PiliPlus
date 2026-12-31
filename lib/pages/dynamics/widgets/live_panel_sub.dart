@@ -17,8 +17,8 @@ Widget livePanelSub(
 }) {
   LivePlayInfo? live = item
       .modules
-      .moduleDynamic!
-      .major
+      .moduleDynamic
+      ?.major
       ?.subscriptionNew
       ?.liveRcmd
       ?.content

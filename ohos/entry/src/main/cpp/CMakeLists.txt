@@ -27,14 +27,30 @@ endforeach()
 
 add_library(bilimpv SHARED bilimpv.cpp mpv_session.cpp player_codec_capability.cpp)
 target_include_directories(bilimpv PRIVATE third_party/mpv/include)
-target_compile_options(bilimpv PRIVATE -Wall -Wextra -Werror -Wno-unused-command-line-argument -fvisibility=hidden)
+target_compile_options(bilimpv PRIVATE
+  -Wall -Wextra -Werror -Wno-unused-command-line-argument
+  -fvisibility=hidden -fvisibility-inlines-hidden
+  $<$<NOT:$<CONFIG:Debug>>:-O2>
+  $<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>
+  $<$<NOT:$<CONFIG:Debug>>:-fdata-sections>)
 target_link_libraries(bilimpv PRIVATE mpv libace_napi.z.so libnative_display_manager.so
   libnative_window.so libhilog_ndk.z.so libnative_media_codecbase.so)
 
 # Resolve the carrier at link time; do not embed a development-machine RPATH.
-target_link_options(bilimpv PRIVATE "-Wl,-rpath-link,${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/${OHOS_ARCH}")
+target_link_options(bilimpv PRIVATE
+  "-Wl,-rpath-link,${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/${OHOS_ARCH}"
+  $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections>
+  $<$<NOT:$<CONFIG:Debug>>:-Wl,--as-needed>)
 
 # Local DASH muxing uses the system AVCodec Kit, independently of the player.
 add_library(biliavmux SHARED bili_avmux.cpp)
-target_compile_options(biliavmux PRIVATE -Wall -Wextra -Werror -Wno-unused-command-line-argument -fvisibility=hidden)
+target_compile_options(biliavmux PRIVATE
+  -Wall -Wextra -Werror -Wno-unused-command-line-argument
+  -fvisibility=hidden -fvisibility-inlines-hidden
+  $<$<NOT:$<CONFIG:Debug>>:-O2>
+  $<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>
+  $<$<NOT:$<CONFIG:Debug>>:-fdata-sections>)
 target_link_libraries(biliavmux PRIVATE libace_napi.z.so libnative_media_avsource.so libnative_media_avdemuxer.so libnative_media_avmuxer.so libnative_media_core.so libnative_media_codecbase.so)
+target_link_options(biliavmux PRIVATE
+  $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections>
+  $<$<NOT:$<CONFIG:Debug>>:-Wl,--as-needed>)

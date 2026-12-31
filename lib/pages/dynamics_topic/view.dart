@@ -25,6 +25,7 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -68,6 +69,7 @@ class _DynTopicPageState extends State<DynTopicPage>
           child: CustomScrollView(
             controller: _controller.scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             slivers: [
               Obx(() => _buildAppBar(_controller.topState.value)),
               Obx(() {
@@ -87,7 +89,7 @@ class _DynTopicPageState extends State<DynTopicPage>
                             selectedColor: colorScheme.onSecondaryContainer,
                             constraints: const BoxConstraints(
                               minWidth: 54,
-                              minHeight: 24,
+                              minHeight: 36,
                             ),
                             tapTargetSize: .shrinkWrap,
                             borderRadius: const .all(.circular(25)),
@@ -138,10 +140,12 @@ class _DynTopicPageState extends State<DynTopicPage>
           child: FloatingActionButton.extended(
             onPressed: () {
               if (_controller.isLogin) {
+                final topicId = int.tryParse(_controller.topicId);
+                if (topicId == null) return;
                 CreateDynPanel.onCreateDyn(
                   context,
                   topic: Pair(
-                    first: int.parse(_controller.topicId),
+                    first: topicId,
                     second: _controller.topicName,
                   ),
                 );
@@ -163,6 +167,19 @@ class _DynTopicPageState extends State<DynTopicPage>
     _controller.appbarOffset = height - kToolbarHeight - topPadding;
   }
 
+  static const double _kOhosMaxImageDpr = 2.25;
+
+  static Widget _capOhosDpr(BuildContext context, Widget child) {
+    if (PlatformUtils.isOhos &&
+        MediaQuery.devicePixelRatioOf(context) > _kOhosMaxImageDpr) {
+      return MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: _kOhosMaxImageDpr),
+        child: child,
+      );
+    }
+    return child;
+  }
+
   Widget _buildAppBar(LoadingState<TopDetails?> topState) {
     return switch (topState) {
       Loading() => const SliverAppBar(),
@@ -174,11 +191,14 @@ class _DynTopicPageState extends State<DynTopicPage>
           clipBehavior: .none,
           children: [
             Positioned.fill(
-              child: ResizedImage.asset(
-                fit: .cover,
-                Assets.topicHeader,
-                filterQuality: .low,
-                gaplessPlayback: true,
+              child: _capOhosDpr(
+                context,
+                ResizedImage.asset(
+                  fit: .cover,
+                  Assets.topicHeader,
+                  filterQuality: .low,
+                  gaplessPlayback: true,
+                ),
               ),
             ),
             ViewSafeArea.horizontal(
@@ -234,14 +254,19 @@ class _DynTopicPageState extends State<DynTopicPage>
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Text(
-                        '${NumUtils.numFormat(response.topicItem!.view)}浏览 · ${NumUtils.numFormat(response.topicItem!.discuss)}讨论',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colorScheme.outline,
+                      Flexible(
+                        fit: FlexFit.tight,
+                        child: Text(
+                          '${NumUtils.numFormat(response.topicItem!.view)}浏览 · ${NumUtils.numFormat(response.topicItem!.discuss)}讨论',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colorScheme.outline,
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Obx(() {
                         final isLike = _controller.isLike.value;
                         WidgetStateProperty<Color>? overlayColor_;
@@ -257,9 +282,12 @@ class _DynTopicPageState extends State<DynTopicPage>
                         return OutlinedButton.icon(
                           style: ButtonStyle(
                             tapTargetSize: .shrinkWrap,
+                            minimumSize: const WidgetStatePropertyAll(
+                              Size(0, 36),
+                            ),
                             visualDensity: const .new(
                               horizontal: -4,
-                              vertical: -4,
+                              vertical: 0,
                             ),
                             side: WidgetStatePropertyAll(
                               BorderSide(
@@ -305,9 +333,12 @@ class _DynTopicPageState extends State<DynTopicPage>
                         return OutlinedButton.icon(
                           style: ButtonStyle(
                             tapTargetSize: .shrinkWrap,
+                            minimumSize: const WidgetStatePropertyAll(
+                              Size(0, 36),
+                            ),
                             visualDensity: const .new(
                               horizontal: -4,
-                              vertical: -4,
+                              vertical: 0,
                             ),
                             side: WidgetStatePropertyAll(
                               BorderSide(
@@ -344,6 +375,7 @@ class _DynTopicPageState extends State<DynTopicPage>
         ),
         actions: [
           IconButton(
+            tooltip: '分享',
             onPressed: () => ShareUtils.shareText(
               '${_controller.topicName} https://m.bilibili.com/topic-detail?topic_id=${_controller.topicId}',
             ),
@@ -394,12 +426,14 @@ class _DynTopicPageState extends State<DynTopicPage>
                       delegate: SliverChildBuilderDelegate(
                         (context, index) => _itemBuilder(response, index),
                         childCount: response.length,
+                        addAutomaticKeepAlives: false,
                       ),
                     )
                   : SliverList.builder(
                       itemBuilder: (context, index) =>
                           _itemBuilder(response, index),
                       itemCount: response.length,
+                      addAutomaticKeepAlives: false,
                     )
             : HttpError(onReload: _controller.onReload),
       Error(:final errMsg) => HttpError(
@@ -410,7 +444,7 @@ class _DynTopicPageState extends State<DynTopicPage>
   }
 
   Widget _itemBuilder(List<TopicCardItem> list, int index) {
-    if (index == list.length - 1) {
+    if (index >= list.length - 4) {
       _controller.onLoadMore();
     }
 

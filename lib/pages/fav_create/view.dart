@@ -35,6 +35,9 @@ class _CreateFavPageState extends State<CreateFavPage> {
   late final TextEditingController _introController;
   String? _cover;
   bool _isPublic = false;
+  bool _isLoaded = false;
+  bool _isLoading = false;
+  bool _isSubmitting = false;
   late final _imagePicker = ImagePicker();
   String? _errMsg;
 
@@ -57,16 +60,21 @@ class _CreateFavPageState extends State<CreateFavPage> {
     }
   }
 
-  void _getFolderInfo() {
+  void _getFolderInfo([bool isReload = false]) {
+    _isLoading = true;
     _errMsg = null;
+    if (isReload) setState(() {});
     FavHttp.favFolderInfo(mediaId: _mediaId).then((res) {
+      if (!mounted) return;
+      _isLoading = false;
       if (res case Success(:final response)) {
         _titleController.text = response.title;
         _introController.text = response.intro ?? '';
         _isPublic = BiliUtils.isPublicFav(response.attr);
         _cover = response.cover;
+        _isLoaded = true;
       } else {
-        _errMsg = res.toString();
+        _errMsg = res is Error ? res.errMsg : null;
       }
       setState(() {});
     });
@@ -87,10 +95,12 @@ class _CreateFavPageState extends State<CreateFavPage> {
         actions: [
           TextButton(
             onPressed: () {
+              if (_isSubmitting) return;
               if (_titleController.text.isEmpty) {
                 SmartDialog.showToast('名称不能为空');
                 return;
               }
+              _isSubmitting = true;
               FavHttp.addOrEditFolder(
                 isAdd: _mediaId == null,
                 mediaId: _mediaId,
@@ -98,16 +108,22 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 privacy: _isPublic ? 0 : 1,
                 cover: _cover ?? '',
                 intro: _introController.text,
-              ).then((res) {
-                if (res case Success(:final response)) {
-                  SmartDialog.showToast('${_mediaId != null ? '编辑' : '创建'}成功');
-                  if (mounted) {
-                    Get.back(result: response);
-                  }
-                } else {
-                  res.toast();
-                }
-              });
+              )
+                  .then((res) {
+                    if (res case Success(:final response)) {
+                      SmartDialog.showToast(
+                        '${_mediaId != null ? '编辑' : '创建'}成功',
+                      );
+                      if (mounted) {
+                        Get.back(result: response);
+                      }
+                    } else {
+                      res.toast();
+                    }
+                  })
+                  .whenComplete(() {
+                    _isSubmitting = false;
+                  });
             },
             child: const Text('完成'),
           ),
@@ -115,11 +131,14 @@ class _CreateFavPageState extends State<CreateFavPage> {
         ],
       ),
       body: _mediaId != null
-          ? _titleController.text.isNotEmpty
+          ? _isLoaded
                 ? _buildBody()
-                : _errMsg?.isNotEmpty == true
-                ? scrollErrorWidget(errMsg: _errMsg, onReload: _getFolderInfo)
-                : m3eLoading
+                : _isLoading
+                ? m3eLoading
+                : scrollErrorWidget(
+                    errMsg: _errMsg,
+                    onReload: () => _getFolderInfo(true),
+                  )
           : _buildBody(),
     );
   }
@@ -131,9 +150,15 @@ class _CreateFavPageState extends State<CreateFavPage> {
         imageQuality: 100,
         requestFullMetadata: false,
       );
-      if (pickedFile != null && mounted) {
+      if (pickedFile != null) {
         String imgPath = pickedFile.path;
-        if (PlatformUtils.isMobile) {
+        if (!mounted) {
+          if (PlatformUtils.isMobile) {
+            File(imgPath).tryDel();
+          }
+          return;
+        }
+        if (PlatformUtils.isMobile && !PlatformUtils.isOhos) {
           final croppedFile = await ImageCropper.platform.cropImage(
             sourcePath: imgPath,
             uiSettings: [
@@ -159,6 +184,10 @@ class _CreateFavPageState extends State<CreateFavPage> {
           if (croppedFile != null) {
             File(imgPath).tryDel();
             imgPath = croppedFile.path;
+          }
+          if (!mounted) {
+            File(imgPath).tryDel();
+            return;
           }
         }
         MsgHttp.uploadImage(
@@ -218,6 +247,9 @@ class _CreateFavPageState extends State<CreateFavPage> {
   }
 
   Widget _buildBody() {
+    final tileColor = colorScheme.surface == Colors.black
+        ? colorScheme.surfaceContainerHigh
+        : colorScheme.onInverseSurface;
     return ViewInsetsSafeArea(
       child: SingleChildScrollView(
         child: ViewSafeArea.bottom(
@@ -228,7 +260,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
               Builder(
                 builder: (context) => ListTile(
                   visualDensity: .standard,
-                  tileColor: colorScheme.onInverseSurface,
+                  tileColor: tileColor,
                   onTap: () => EasyThrottle.throttle(
                     'imagePicker',
                     const Duration(milliseconds: 500),
@@ -258,7 +290,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 ),
               ),
               ListTile(
-                tileColor: colorScheme.onInverseSurface,
+                tileColor: tileColor,
                 title: Row(
                   children: [
                     SizedBox(
@@ -308,7 +340,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
                 ),
               ),
               ListTile(
-                tileColor: colorScheme.onInverseSurface,
+                tileColor: tileColor,
                 title: Row(
                   crossAxisAlignment: .start,
                   children: [
@@ -358,7 +390,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
 
                   return ListTile(
                     onTap: onTap,
-                    tileColor: colorScheme.onInverseSurface,
+                    tileColor: tileColor,
                     leading: Text(
                       '公开',
                       style: leadingStyle,

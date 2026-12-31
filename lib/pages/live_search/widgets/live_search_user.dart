@@ -36,35 +36,43 @@ class LiveSearchUserItem extends StatelessWidget {
               type: ImageType.avatar,
             ),
             const SizedBox(width: 10),
-            Column(
-              mainAxisSize: MainAxisSize.max,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      item.name!,
-                      style: const TextStyle(
-                        fontSize: 14,
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.max,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          item.name ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
-                    ),
-                    if (item.liveStatus == 1) ...[
-                      const SizedBox(width: 10),
-                      Image.asset(
-                        height: 14,
-                        cacheHeight: 14.cacheSize(context),
-                        Assets.livingRect,
-                      ),
+                      if (item.liveStatus == 1) ...[
+                        const SizedBox(width: 10),
+                        Image.asset(
+                          height: 14,
+                          cacheHeight: 14.cacheSize(context),
+                          Assets.livingRect,
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '分区: ${item.areaName ?? ''}    关注数: ${NumUtils.numFormat(item.fansNum ?? 0)}',
-                  style: style,
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '分区: ${item.areaName ?? ''}    关注数: ${NumUtils.numFormat(item.fansNum ?? 0)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ],
+              ),
             ),
           ],
         ),

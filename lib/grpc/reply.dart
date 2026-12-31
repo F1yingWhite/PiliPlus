@@ -9,13 +9,18 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:fixnum/fixnum.dart';
 
 abstract final class ReplyGrpc {
+  static RegExp _compileRegExp(String pattern) {
+    try {
+      return RegExp(pattern, caseSensitive: false);
+    } on FormatException {
+      return RegExp('');
+    }
+  }
+
   static bool antiGoodsReply = Pref.antiGoodsReply;
   static var blockAtOnlyReply = Pref.blockAtOnlyReply;
   static var blockReplyAtCount = Pref.blockReplyAtCount;
-  static RegExp replyRegExp = RegExp(
-    Pref.banWordForReply,
-    caseSensitive: false,
-  );
+  static RegExp replyRegExp = _compileRegExp(Pref.banWordForReply);
   static bool enableFilter = replyRegExp.pattern.isNotEmpty;
 
   // static Future replyInfo({required int rpid}) {
@@ -111,6 +116,7 @@ abstract final class ReplyGrpc {
     required Mode mode,
     required String? offset,
     // Int64? cursorNext,
+    int depth = 0,
   }) async {
     final res = await GrpcReq.request(
       GrpcUrl.mainList,
@@ -148,15 +154,18 @@ abstract final class ReplyGrpc {
         });
       }
 
-      if (response.replies.isEmpty && !response.hasUpTop()) {
-        final offset = response.paginationReply.nextOffset;
-        if (offset.isNotEmpty && !response.cursor.isEnd) {
+      if (depth < 5 && response.replies.isEmpty && !response.hasUpTop()) {
+        final nextOffset = response.paginationReply.nextOffset;
+        if (nextOffset.isNotEmpty &&
+            nextOffset != offset &&
+            !response.cursor.isEnd) {
           return mainList(
             type: type,
             oid: oid,
             rpid: rpid,
             mode: mode,
-            offset: offset,
+            offset: nextOffset,
+            depth: depth + 1,
           );
         }
       }
@@ -186,8 +195,9 @@ abstract final class ReplyGrpc {
       ),
       DetailListReply.fromBuffer,
     );
-    return res
-      ..dataOrNull?.root.replies.removeWhere(
+    if (res case Success(:final response)
+        when response.hasRoot() && response.root.replies.isNotEmpty) {
+      response.root.replies.removeWhere(
         removed == null
             ? needRemoveGrpc
             : (i) {
@@ -196,6 +206,8 @@ abstract final class ReplyGrpc {
                 return flag;
               },
       );
+    }
+    return res;
   }
 
   static Future<LoadingState<FoldListResp>> foldList({
@@ -255,6 +267,7 @@ abstract final class ReplyGrpc {
         keyword: keyword,
       ),
       SearchItemReply.fromBuffer,
+      silent: true,
     );
   }
 

@@ -6,7 +6,7 @@ class MsgFeedTopSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = ColorScheme.of(context).onInverseSurface;
+    final color = Skeleton.blockColor(ColorScheme.of(context));
     return Skeleton(
       child: ListTile(
         leading: Container(

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_search/user_item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class User {
   List<LiveSearchUserItemModel>? list;
@@ -7,9 +8,12 @@ class User {
   User({this.list, this.totalUser});
 
   factory User.fromJson(Map<String, dynamic> json) => User(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => LiveSearchUserItemModel.fromJson(e))
-        .toList(),
-    totalUser: json['total_user'] as int?,
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LiveSearchUserItemModel.fromJson)
+              .toList()
+        : null,
+    totalUser: safeToInt(json['total_user']),
   );
 }

@@ -3,15 +3,26 @@ part of 'package:PiliPlus/pages/live_room/controller.dart';
 mixin _LiveMedalMixin on GetxController, _LiveDataMixin {
   late bool hasMedal = false;
   late final medal = Rxn<UinfoMedal>();
-  late final FansMedalController medalController;
+  FansMedalController? _medalController;
+  FansMedalController get medalController {
+    final controller = _medalController;
+    if (controller != null && !controller.isClosed) {
+      return controller;
+    }
+    final created = Get.putOrFind(FansMedalController.new);
+    _medalController = created;
+    return created;
+  }
 
-  late final String fansPanelUrl =
+  String get fansPanelUrl =>
       'https://live.bilibili.com/p/html/live-app-fanspanel/index.html?roomId=$roomId&anchorId=$ruid&room_id=$roomId&anchor_id=$ruid';
 
   Future<bool> getUserMedal() async {
-    if (isClosed) return false;
+    final anchorId = ruid;
+    if (isClosed || anchorId == null) return false;
 
-    final res = await LiveHttp.userMedalInfo(uid: mid, upId: ruid!);
+    final res = await LiveHttp.userMedalInfo(uid: mid, upId: anchorId);
+    if (isClosed) return false;
     if (res case Success(:final response)) {
       _handleMedalInfo(response);
       return true;
@@ -40,9 +51,11 @@ mixin _LiveMedalMixin on GetxController, _LiveDataMixin {
   Future<void> _autoWearMedal(UinfoMedal? currShow, UinfoMedal lookupV2) async {
     var id = lookupV2.id;
     if (id == null || id == 0) {
+      final anchorId = ruid;
+      if (isClosed || anchorId == null) return;
       final realLookupV2 = (await LiveHttp.userMedalInfo(
         uid: mid,
-        upId: ruid!,
+        upId: anchorId,
       )).dataOrNull?.lookupV2;
       if (isClosed) return;
       id = realLookupV2?.id;
@@ -59,5 +72,11 @@ mixin _LiveMedalMixin on GetxController, _LiveDataMixin {
     } else {
       medal.value = currShow;
     }
+  }
+
+  @override
+  void onClose() {
+    _medalController = null;
+    super.onClose();
   }
 }

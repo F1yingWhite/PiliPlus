@@ -32,7 +32,7 @@ double adjustScrollOffset({
 }
 
 double calcItemHeight(ugc.BaseEpisodeItem episode) {
-  if (episode is ugc.EpisodeItem && episode.pages!.length > 1) {
+  if (episode is ugc.EpisodeItem && (episode.pages?.length ?? 0) > 1) {
     return _kMultiItemHeight; // 110 + 2 + 10 + 45
   }
   return _kItemHeight;
@@ -116,7 +116,9 @@ mixin ScrollOffsetMixin<T extends StatefulWidget> on State<T> {
   ScrollController get scrollController;
 
   void jumpToCurrent([_]) {
-    final position = scrollController.position;
+    if (!mounted || !scrollController.hasClients) return;
+    final position = scrollController.positions.firstOrNull;
+    if (position == null || !position.hasViewportDimension) return;
     final (double offset, double remain) = calcFixedItemOffset(
       index: itemIndex,
       itemCount: itemCount,

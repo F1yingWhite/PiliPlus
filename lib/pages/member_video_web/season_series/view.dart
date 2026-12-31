@@ -4,6 +4,7 @@ import 'package:PiliPlus/models_new/member/season_web/archive.dart';
 import 'package:PiliPlus/models_new/member/season_web/data.dart';
 import 'package:PiliPlus/pages/member_video_web/base/view.dart';
 import 'package:PiliPlus/pages/member_video_web/season_series/controller.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,7 +46,11 @@ class _MemberSSWebState
   @override
   void initState() {
     super.initState();
-    controller = Get.put(MemberSSWebCtr(), tag: name);
+    final args = Get.arguments;
+    controller = Get.put(
+      MemberSSWebCtr(),
+      tag: Utils.makeHeroTag('${args['mid']}-${args['id']}-$name'),
+    );
   }
 
   @override

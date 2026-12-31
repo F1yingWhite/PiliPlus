@@ -12,11 +12,11 @@ class LiveInfoByUserData {
 
   factory LiveInfoByUserData.fromJson(Map<String, dynamic> json) =>
       LiveInfoByUserData(
-        shieldInfo: json['shield_info'] == null
-            ? null
-            : ShieldInfo.fromJson(json['shield_info'] as Map<String, dynamic>),
-        medal: json['medal'] == null
-            ? null
-            : Medal.fromJson(json['medal'] as Map<String, dynamic>),
+        shieldInfo: json['shield_info'] is Map<String, dynamic>
+            ? ShieldInfo.fromJson(json['shield_info'] as Map<String, dynamic>)
+            : null,
+        medal: json['medal'] is Map<String, dynamic>
+            ? Medal.fromJson(json['medal'] as Map<String, dynamic>)
+            : null,
       );
 }

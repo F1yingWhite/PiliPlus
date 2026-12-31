@@ -10,6 +10,7 @@ import 'package:PiliPlus/models_new/pgc/pgc_info_model/section.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/stat.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/up_info.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/user_status.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:collection/collection.dart';
 
 class PgcInfoModel {
@@ -60,7 +61,9 @@ class PgcInfoModel {
 
     if (sections != null && sections!.isNotEmpty) {
       for (final (index, section) in sections!.indexed) {
-        for (final episode in section.episodes!) {
+        final eps = section.episodes;
+        if (eps == null) continue;
+        for (final episode in eps) {
           if (episode.epId == epId) {
             return (episode, index);
           }
@@ -101,49 +104,64 @@ class PgcInfoModel {
 
   factory PgcInfoModel.fromJson(Map<String, dynamic> json) => PgcInfoModel(
     actors: json['actors'] as String?,
-    areas: (json['areas'] as List<dynamic>?)
-        ?.map((e) => Area.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    areas: json['areas'] is List
+        ? (json['areas'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Area.fromJson)
+              .toList()
+        : null,
     cover: json['cover'] as String?,
-    episodes: (json['episodes'] as List<dynamic>?)
-        ?.map((e) => EpisodeItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    episodes: json['episodes'] is List
+        ? (json['episodes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(EpisodeItem.fromJson)
+              .toList()
+        : null,
     evaluate: json['evaluate'] as String?,
-    mediaId: json['media_id'] as int?,
-    newEp: json['new_ep'] == null
-        ? null
-        : NewEp.fromJson(json['new_ep'] as Map<String, dynamic>),
-    publish: json['publish'] == null
-        ? null
-        : Publish.fromJson(json['publish'] as Map<String, dynamic>),
-    rating: json['rating'] == null
-        ? null
-        : Rating.fromJson(json['rating'] as Map<String, dynamic>),
-    seasonId: json['season_id'] as int?,
+    mediaId: safeToInt(json['media_id']),
+    newEp: json['new_ep'] is Map<String, dynamic>
+        ? NewEp.fromJson(json['new_ep'] as Map<String, dynamic>)
+        : null,
+    publish: json['publish'] is Map<String, dynamic>
+        ? Publish.fromJson(json['publish'] as Map<String, dynamic>)
+        : null,
+    rating: json['rating'] is Map<String, dynamic>
+        ? Rating.fromJson(json['rating'] as Map<String, dynamic>)
+        : null,
+    seasonId: safeToInt(json['season_id']),
     seasonTitle: json['season_title'] as String?,
-    sections: (json['section'] as List<dynamic>?)
-        ?.map((e) => Section.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    stat: json['stat'] == null
-        ? null
-        : PgcStat.fromJson(json['stat'] as Map<String, dynamic>),
+    sections: json['section'] is List
+        ? (json['section'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Section.fromJson)
+              .toList()
+        : null,
+    stat: json['stat'] is Map<String, dynamic>
+        ? PgcStat.fromJson(json['stat'] as Map<String, dynamic>)
+        : null,
     subtitle: json['subtitle'] as String?,
     title: json['title'] as String?,
-    type: json['type'] as int?,
-    upInfo: json['up_info'] == null
-        ? null
-        : UpInfo.fromJson(json['up_info'] as Map<String, dynamic>),
-    userStatus: json['user_status'] == null
-        ? null
-        : UserStatus.fromJson(json['user_status'] as Map<String, dynamic>),
-    cooperators: (json['cooperators'] as List?)
-        ?.map((e) => Cooperator.fromJson(e))
-        .toList(),
-    brief: json['brief'] == null
-        ? null
-        : Brief.fromJson(json['brief'] as Map<String, dynamic>),
-    seasons: (json['seasons'] as List<dynamic>?)
-        ?.map((e) => Season.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    type: safeToInt(json['type']),
+    upInfo: json['up_info'] is Map<String, dynamic>
+        ? UpInfo.fromJson(json['up_info'] as Map<String, dynamic>)
+        : null,
+    userStatus: json['user_status'] is Map<String, dynamic>
+        ? UserStatus.fromJson(json['user_status'] as Map<String, dynamic>)
+        : null,
+    cooperators: json['cooperators'] is List
+        ? (json['cooperators'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Cooperator.fromJson)
+              .toList()
+        : null,
+    brief: json['brief'] is Map<String, dynamic>
+        ? Brief.fromJson(json['brief'] as Map<String, dynamic>)
+        : null,
+    seasons: json['seasons'] is List
+        ? (json['seasons'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Season.fromJson)
+              .toList()
+        : null,
   );
 }

@@ -36,8 +36,9 @@ class DynRepostPage extends StatelessWidget {
           response != null && response.isNotEmpty
               ? SliverList.builder(
                   itemCount: response.length,
+                  addAutomaticKeepAlives: false,
                   itemBuilder: (context, index) {
-                    if (index == response.length - 1) {
+                    if (index >= response.length - 4) {
                       controller.onLoadMore();
                     }
 
@@ -55,6 +56,7 @@ class DynRepostPage extends StatelessWidget {
     final child = CustomScrollView(
       primary: true,
       key: const PageStorageKey(DynType.repost),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       physics: isPortrait
           ? platformAlwaysClampingPhysics
           : const AlwaysScrollableScrollPhysics(),

@@ -42,25 +42,41 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   @override
   bool handleError(String? errMsg) {
-    return enableSaveLastData;
+    return enableSaveLastData &&
+        loadingState.value.dataOrNull?.isNotEmpty == true;
   }
 
   @override
   void handleListResponse(List dataList) {
-    if (enableSaveLastData && page == 0) {
-      if (loadingState.value case Success(:final response)) {
-        if (response != null && response.isNotEmpty) {
-          if (savedRcmdTip) {
-            lastRefreshAt = dataList.length;
-          }
-          if (response.length > 200) {
-            dataList.addAll(response.take(50));
+    if (page == 0) {
+      if (!enableSaveLastData || !savedRcmdTip) {
+        lastRefreshAt = null;
+      }
+      if (enableSaveLastData) {
+        if (loadingState.value case Success(:final response)) {
+          if (response != null && response.isNotEmpty) {
+            if (savedRcmdTip) {
+              lastRefreshAt = dataList.length;
+            }
+            if (response.length > 200) {
+              dataList.addAll(response.take(50));
+            } else {
+              dataList.addAll(response);
+            }
           } else {
-            dataList.addAll(response);
+            lastRefreshAt = null;
           }
+        } else {
+          lastRefreshAt = null;
         }
       }
     }
+  }
+
+  @override
+  Future<void> onReload() {
+    lastRefreshAt = null;
+    return super.onReload();
   }
 
   @override

@@ -7,14 +7,19 @@ class RuleFilterAdapter extends TypeAdapter<RuleFilter> {
 
   @override
   RuleFilter read(BinaryReader reader) {
-    return RuleFilter(
-      reader.readStringList(),
-      reader
-          .readStringList()
-          .map((i) => RegExp(i, caseSensitive: false))
-          .toList(),
-      reader.readStringList().toSet(),
-    );
+    final dmFilterString = reader
+        .readStringList()
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final dmRegExp = <RegExp>[];
+    for (final pattern in reader.readStringList()) {
+      if (pattern.isEmpty) continue;
+      try {
+        dmRegExp.add(RegExp(pattern, caseSensitive: false));
+      } catch (_) {}
+    }
+    final dmUid = reader.readStringList().where((e) => e.isNotEmpty).toSet();
+    return RuleFilter(dmFilterString, dmRegExp, dmUid);
   }
 
   @override

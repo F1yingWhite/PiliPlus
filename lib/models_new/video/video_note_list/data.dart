@@ -8,11 +8,14 @@ class VideoNoteData {
   VideoNoteData({this.list, this.page});
 
   factory VideoNoteData.fromJson(Map<String, dynamic> json) => VideoNoteData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => VideoNoteItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    page: json['page'] == null
-        ? null
-        : Page.fromJson(json['page'] as Map<String, dynamic>),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(VideoNoteItemModel.fromJson)
+              .toList()
+        : null,
+    page: json['page'] is Map<String, dynamic>
+        ? Page.fromJson(json['page'] as Map<String, dynamic>)
+        : null,
   );
 }

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/live/live_feed_index/feedback.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
 
 class CardLiveItem {
@@ -32,22 +33,34 @@ class CardLiveItem {
     this.feedback,
   });
 
-  factory CardLiveItem.fromJson(Map<String, dynamic> json) => CardLiveItem(
-    roomid: json['roomid'] ?? json['id'],
-    uid: json['uid'] as int?,
-    uname: json['uname'] as String?,
-    face: json['face'] as String?,
-    cover: json['cover'] as String?,
-    systemCover: nonNullOrEmptyString(json['system_cover']),
-    title: json['title'] as String?,
-    areaName: json['area_name'] as String?,
-    areaV2Id: json['area_v2_id'] as int?,
-    areaV2ParentId: json['area_v2_parent_id'] as int?,
-    watchedShow: json['watched_show'] == null
-        ? null
-        : WatchedShow.fromJson(json['watched_show'] as Map<String, dynamic>),
-    feedback: (json['feedback'] as List?)
-        ?.map((x) => Feedback.fromJson(x))
-        .toList(),
-  );
+  factory CardLiveItem.fromJson(Map<String, dynamic> json) {
+    final systemCover = json['system_cover'];
+    final watchedShow = json['watched_show'];
+    final feedback = json['feedback'];
+    return CardLiveItem(
+      roomid: safeToInt(json['roomid']) ?? safeToInt(json['id']),
+      uid: safeToInt(json['uid']),
+      uname: json['uname'] is String ? json['uname'] as String : null,
+      face: json['face'] is String ? json['face'] as String : null,
+      cover: json['cover'] is String ? json['cover'] as String : null,
+      systemCover: systemCover is String
+          ? nonNullOrEmptyString(systemCover)
+          : null,
+      title: json['title'] is String ? json['title'] as String : null,
+      areaName: json['area_name'] is String
+          ? json['area_name'] as String
+          : null,
+      areaV2Id: safeToInt(json['area_v2_id']),
+      areaV2ParentId: safeToInt(json['area_v2_parent_id']),
+      watchedShow: watchedShow is Map<String, dynamic>
+          ? WatchedShow.fromJson(watchedShow)
+          : null,
+      feedback: feedback is List
+          ? feedback
+                .whereType<Map<String, dynamic>>()
+                .map(Feedback.fromJson)
+                .toList()
+          : null,
+    );
+  }
 }

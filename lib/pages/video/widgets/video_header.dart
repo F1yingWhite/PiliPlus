@@ -83,7 +83,7 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
     required this._ratio,
     required this._isVertical,
     required this._isFullScreen,
-    required this.padding,
+    required this._padding,
     required this._callback,
     required this._controller,
   });
@@ -91,7 +91,14 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
   final VideoHeaderCallback _callback;
   final ScrollController _controller;
 
-  EdgeInsets padding;
+  EdgeInsets _padding;
+  EdgeInsets get padding => _padding;
+  set padding(EdgeInsets value) {
+    if (_padding == value) return;
+    _padding = value;
+    _isDirty = true;
+    markNeedsLayout();
+  }
 
   bool _isDirty = false;
 
@@ -110,8 +117,10 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
   set isFullScreen(bool value) {
     if (_isFullScreen == value) return;
     if (value) {
-      _lastOffset = constraints.scrollOffset;
-    } else {
+      if (geometry != null) {
+        _lastOffset = constraints.scrollOffset;
+      }
+    } else if (_controller.positions.length == 1) {
       _controller.positions.single.correctPixels(_lastOffset);
     }
     _isFullScreen = value;

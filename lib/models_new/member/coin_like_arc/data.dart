@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/member/coin_like_arc/item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class CoinLikeArcData {
   int? count;
@@ -8,9 +9,12 @@ class CoinLikeArcData {
 
   factory CoinLikeArcData.fromJson(Map<String, dynamic> json) =>
       CoinLikeArcData(
-        count: json['count'] as int?,
-        item: (json['item'] as List<dynamic>?)
-            ?.map((e) => CoinLikeArcItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        count: safeToInt(json['count']),
+        item: json['item'] is List
+            ? (json['item'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(CoinLikeArcItem.fromJson)
+                  .toList()
+            : null,
       );
 }

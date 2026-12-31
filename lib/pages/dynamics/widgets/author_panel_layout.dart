@@ -37,8 +37,7 @@ const _kDynUnameDx = kDynAvatarSize + _kDynAvatarSpacing;
 const kDynDecorateHeight = 32.0;
 const _kDynDecorateWidth = 84.0;
 const _kDynDecorateC = BoxConstraints(maxHeight: kDynDecorateHeight);
-const kDynActionSize = 32.0;
-const _kDynActionDy = (kDynAvatarSize - kDynActionSize) / 2;
+const kDynActionSize = 40.0;
 
 class AuthorLayout
     extends SlottedMultiChildRenderObjectWidget<_AuthorLayoutType, RenderBox> {
@@ -115,45 +114,38 @@ class _RenderAuthorLayout extends RenderBox
     var remainWidth = maxWidth;
 
     final avatar = this.avatar..layout(_kDynAvatarC);
-    setOffset(avatar, .zero);
 
     final action = this.action;
     Size actionSize = .zero;
     if (action != null) {
       actionSize = const Size.square(kDynActionSize);
       action.layout(BoxConstraints.tight(actionSize));
-      setOffset(action, Offset(maxWidth - kDynActionSize, _kDynActionDy));
       remainWidth -= kDynActionSize;
     }
 
     final decorate = this.decorate;
     Size decorateSize = .zero;
+    double decorateDx = 0.0;
+    final fanNum = this.fanNum;
+    Size fanNumSize = .zero;
+    double fanNumDx = 0.0;
     if (decorate != null) {
       decorateSize =
           (decorate..layout(_kDynDecorateC, parentUsesSize: true)).size;
-      final decorateDx = remainWidth - decorateSize.width;
-      setOffset(
-        decorate,
-        Offset(decorateDx, (kDynAvatarSize - decorateSize.height) / 2),
-      );
+      decorateDx = remainWidth - decorateSize.width;
 
-      final fanNum = this.fanNum;
       if (fanNum != null) {
-        final fanNumSize = (fanNum..layout(looseC, parentUsesSize: true)).size;
-        setOffset(
-          fanNum,
-          Offset(
-            remainWidth - kDynDecorateHeight - fanNumSize.width,
-            (kDynAvatarSize - fanNumSize.height) / 2,
-          ),
-        );
+        fanNumSize = (fanNum..layout(looseC, parentUsesSize: true)).size;
+        fanNumDx = remainWidth - kDynDecorateHeight - fanNumSize.width;
       }
 
       remainWidth -= math.min(_kDynDecorateWidth, decorateSize.width);
     }
 
     final uname = this.uname;
-    final unameC = BoxConstraints(maxWidth: remainWidth - _kDynUnameDx);
+    final unameC = BoxConstraints(
+      maxWidth: math.max(0.0, remainWidth - _kDynUnameDx),
+    );
 
     final subtitle = this.subtitle;
     Size subtitleSize = .zero;
@@ -163,7 +155,34 @@ class _RenderAuthorLayout extends RenderBox
 
     final unameSize = (uname..layout(unameC, parentUsesSize: true)).size;
     final unameTotalHeight = unameSize.height + subtitleSize.height;
-    final unameDy = (kDynAvatarSize - unameTotalHeight) / 2;
+    final totalHeight = math.max(kDynAvatarSize, unameTotalHeight);
+
+    setOffset(avatar, Offset(0.0, (totalHeight - kDynAvatarSize) / 2));
+
+    if (action != null) {
+      setOffset(
+        action,
+        Offset(
+          maxWidth - kDynActionSize,
+          (totalHeight - actionSize.height) / 2,
+        ),
+      );
+    }
+
+    if (decorate != null) {
+      setOffset(
+        decorate,
+        Offset(decorateDx, (totalHeight - decorateSize.height) / 2),
+      );
+      if (fanNum != null) {
+        setOffset(
+          fanNum,
+          Offset(fanNumDx, (totalHeight - fanNumSize.height) / 2),
+        );
+      }
+    }
+
+    final unameDy = (totalHeight - unameTotalHeight) / 2;
     setOffset(uname, Offset(_kDynUnameDx, unameDy));
 
     if (subtitle != null) {
@@ -172,7 +191,7 @@ class _RenderAuthorLayout extends RenderBox
     _userInfoWidth =
         _kDynUnameDx + math.max(unameSize.width, subtitleSize.width);
 
-    size = constraints.constrainDimensions(maxWidth, kDynAvatarSize);
+    size = constraints.constrainDimensions(maxWidth, totalHeight);
   }
 
   @override

@@ -3,6 +3,8 @@ import 'package:PiliPlus/models_new/follow/list.dart';
 import 'package:PiliPlus/pages/common/search/common_search_page.dart';
 import 'package:PiliPlus/pages/follow/widgets/follow_item.dart';
 import 'package:PiliPlus/pages/follow_search/controller.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,8 +32,13 @@ class _FollowSearchPageState
   @override
   void initState() {
     super.initState();
+    final args = Get.arguments;
+    final mid =
+        widget.mid ??
+        (args is Map ? safeToInt(args['mid']) : null) ??
+        Accounts.main.mid;
     controller = Get.put(
-      FollowSearchController(widget.mid ?? Get.arguments['mid']),
+      FollowSearchController(mid),
       tag: Utils.generateRandomString(8),
     );
   }
@@ -39,9 +46,10 @@ class _FollowSearchPageState
   @override
   Widget buildList(List<FollowItemModel> list) {
     return SliverList.builder(
+      addAutomaticKeepAlives: false,
       itemCount: list.length,
       itemBuilder: ((context, index) {
-        if (index == list.length - 1) {
+        if (index >= list.length - 4) {
           controller.onLoadMore();
         }
         return FollowItem(

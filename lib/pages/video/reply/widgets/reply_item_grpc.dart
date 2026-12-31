@@ -9,10 +9,9 @@ import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
-import 'package:PiliPlus/common/widgets/text_ellipsis/text_ellipsis.dart';
-import 'package:PiliPlus/common/widgets/text_more/text_more.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show
@@ -77,23 +76,23 @@ const _replyTextButtonStyle = ButtonStyle(
 );
 
 final _colorsLight = [
-  Colors.redAccent,
-  Colors.orangeAccent,
-  Colors.yellowAccent.shade400,
-  Colors.greenAccent,
-  Colors.cyanAccent,
-  Colors.blueAccent,
-  Colors.purpleAccent,
+  Colors.red.shade600,
+  Colors.orange.shade700,
+  Colors.amber.shade700,
+  Colors.green.shade600,
+  Colors.cyan.shade700,
+  Colors.blue.shade600,
+  Colors.purple.shade600,
 ];
 
 final _colorsDark = [
-  Colors.red.shade900,
-  Colors.orange.shade900,
-  Colors.yellow.shade800,
-  Colors.green.shade900,
-  Colors.cyan.shade900,
-  Colors.blue.shade900,
-  Colors.deepPurple.shade900,
+  Colors.red.shade400,
+  Colors.orange.shade400,
+  Colors.amber.shade400,
+  Colors.green.shade400,
+  Colors.cyan.shade400,
+  Colors.blue.shade400,
+  Colors.deepPurple.shade300,
 ];
 
 Widget _replyTextButton({
@@ -212,7 +211,7 @@ class ReplyItemGrpc extends StatelessWidget {
   final void Function(ReplyInfo replyItem, int? rpid)? replyReply;
   final bool needsDivider;
   final ValueChanged<ReplyInfo>? onReply;
-  final void Function(ReplyInfo replyItem, int? subIndex)? onDelete;
+  final void Function(ReplyInfo replyItem, ReplyInfo? subReply)? onDelete;
   final Int64? upMid;
   final ValueChanged<ReplyInfo>? dialogueCallback;
   final ValueGetter<Iterable<ReplyInfo>>? getReplyChain;
@@ -229,17 +228,24 @@ class ReplyItemGrpc extends StatelessWidget {
 
   static final _voteRegExp = RegExp(r"^\{vote:\d+?\}$");
   static final _timeRegExp = RegExp(r'^(?:\d+[:：])?\d+[:：]\d+$');
+  static final _avBvRegExp = RegExp(r'^(av|bv)', caseSensitive: false);
+  static final _cvRegExp = RegExp(
+    r'^cv(\d+)$|/read/cv(\d+)|note-app/view\?cvid=(\d+)',
+    caseSensitive: false,
+  );
   static bool enableWordRe = Pref.enableWordRe;
   static int? replyLengthLimit = Pref.replyLengthLimit;
+  static final Set<Int64> _translatingRpids = <Int64>{};
 
-  void _showMore(BuildContext context) => showModalBottomSheet(
-    context: context,
+  void _showMore(BuildContext hostContext) => showModalBottomSheet(
+    context: hostContext,
     useSafeArea: true,
     isScrollControlled: true,
     constraints: const BoxConstraints(),
-    builder: (context) => ModalBottomSheetLayout.width(
+    builder: (sheetContext) => ModalBottomSheetLayout.width(
       child: _morePanel(
-        context: context,
+        sheetContext: sheetContext,
+        hostContext: hostContext,
         item: replyItem,
         onDelete: onDelete == null ? null : () => onDelete!(replyItem, null),
         isSubReply: false,
@@ -302,7 +308,7 @@ class ReplyItemGrpc extends StatelessWidget {
         overflow = .visible;
       }
 
-      message = TextMore.rich(
+      message = ManagedRichText.more(
         maxLines: maxLines,
         overflow: overflow,
         primary: colorScheme.primary,
@@ -396,6 +402,19 @@ class ReplyItemGrpc extends StatelessWidget {
     );
   }
 
+  static const double _kOhosMaxImageDpr = 2.25;
+
+  static Widget _capOhosDpr(BuildContext context, Widget child) {
+    if (PlatformUtils.isOhos &&
+        MediaQuery.devicePixelRatioOf(context) > _kOhosMaxImageDpr) {
+      return MediaQuery(
+        data: const MediaQueryData(devicePixelRatio: _kOhosMaxImageDpr),
+        child: child,
+      );
+    }
+    return child;
+  }
+
   void _toUserPage() => Get.toNamed('/member?mid=${replyItem.mid}');
   Widget _buildHeader(BuildContext context, ColorScheme colorScheme) {
     final memberV2 = replyItem.memberV2;
@@ -407,11 +426,14 @@ class ReplyItemGrpc extends StatelessWidget {
 
     Widget? garbWidget, fanNum;
     if (GlobalData().showMedal && garb.hasCardImage()) {
-      garbWidget = CachedNetworkImage(
-        height: kReplyGarbHeight,
-        isCacheWidth: false,
-        gaplessPlayback: true,
-        imageUrl: ImageUtils.safeThumbnailUrl(garb.cardImage),
+      garbWidget = _capOhosDpr(
+        context,
+        CachedNetworkImage(
+          height: kReplyGarbHeight,
+          isCacheWidth: false,
+          gaplessPlayback: true,
+          imageUrl: ImageUtils.safeThumbnailUrl(garb.cardImage),
+        ),
       );
       if (garb.hasCardNumber()) {
         fanNum = Text(
@@ -534,7 +556,6 @@ class ReplyItemGrpc extends StatelessWidget {
     ReplyControl replyControl,
     TextStyle textStyle,
   ) {
-    late bool isProcessing = false;
     final color = replyControl.showTranslation
         ? colorScheme.primary
         : colorScheme.outline.withValues(alpha: 0.8);
@@ -547,33 +568,36 @@ class ReplyItemGrpc extends StatelessWidget {
           replyControl.showTranslation = false;
           (context as Element).markNeedsBuild();
         } else {
-          if (isProcessing) return;
           if (replyItem.hasTranslatedContent()) {
             replyControl.showTranslation = true;
             (context as Element).markNeedsBuild();
             return;
           }
-          isProcessing = true;
-          final res = await ReplyGrpc.translateReply(
-            type: replyItem.type,
-            oid: replyItem.oid,
-            rpid: replyItem.id,
-          );
-          if (res case Success(:final response)) {
-            final item = response.translatedReplies[replyItem.id];
-            if (item != null && item.hasTranslatedContent()) {
-              replyControl.showTranslation = true;
-              replyItem.translatedContent = item.translatedContent;
-              if (context.mounted) {
-                (context as Element).markNeedsBuild();
+          final rpid = replyItem.id;
+          if (!_translatingRpids.add(rpid)) return;
+          try {
+            final res = await ReplyGrpc.translateReply(
+              type: replyItem.type,
+              oid: replyItem.oid,
+              rpid: rpid,
+            );
+            if (res case Success(:final response)) {
+              final item = response.translatedReplies[rpid];
+              if (item != null && item.hasTranslatedContent()) {
+                replyControl.showTranslation = true;
+                replyItem.translatedContent = item.translatedContent;
+                if (context.mounted) {
+                  (context as Element).markNeedsBuild();
+                }
+              } else {
+                SmartDialog.showToast('翻译结果为空');
               }
-            } else {
-              SmartDialog.showToast('翻译结果为空');
+            } else if (res case Error(:final errMsg)) {
+              SmartDialog.showToast('翻译失败: $errMsg');
             }
-          } else if (res case Error(:final errMsg)) {
-            SmartDialog.showToast('翻译失败: $errMsg');
+          } finally {
+            _translatingRpids.remove(rpid);
           }
-          isProcessing = false;
         }
       },
     );
@@ -617,37 +641,49 @@ class ReplyItemGrpc extends StatelessWidget {
     return Row(
       spacing: 2,
       children: [
-        if (onReply != null)
-          _replyTextButton(
-            label: '回复',
-            textStyle: textStyle,
-            icon: Icon(
-              Icons.reply,
-              size: 18,
-              color: colorScheme.outline.withValues(alpha: 0.8),
-            ),
-            onPressed: () {
-              feedBack();
-              onReply!(replyItem);
-            },
+        Expanded(
+          child: Row(
+            spacing: 2,
+            children: [
+              if (onReply != null)
+                _replyTextButton(
+                  label: '回复',
+                  textStyle: textStyle,
+                  icon: Icon(
+                    Icons.reply,
+                    size: 18,
+                    color: colorScheme.outline.withValues(alpha: 0.8),
+                  ),
+                  onPressed: () {
+                    feedBack();
+                    onReply!(replyItem);
+                  },
+                ),
+              if (replyControl.translationSwitch ==
+                  .TRANSLATION_SWITCH_SHOW_TRANSLATION)
+                _buildTranslateBtn(
+                  context,
+                  colorScheme,
+                  replyControl,
+                  textStyle,
+                )
+              else if (replyControl.cardLabels.isNotEmpty)
+                Flexible(
+                  child: Text(
+                    dialogBtn != null
+                        ? replyControl.cardLabels.first.textContent
+                        : replyControl.cardLabels
+                              .map((e) => e.textContent)
+                              .join('  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textStyle.copyWith(color: colorScheme.secondary),
+                  ),
+                ),
+              ?dialogBtn,
+            ],
           ),
-        if (replyControl.translationSwitch ==
-            .TRANSLATION_SWITCH_SHOW_TRANSLATION)
-          _buildTranslateBtn(
-            context,
-            colorScheme,
-            replyControl,
-            textStyle,
-          )
-        else if (replyControl.cardLabels.isNotEmpty)
-          Text(
-            dialogBtn != null
-                ? replyControl.cardLabels.first.textContent
-                : replyControl.cardLabels.map((e) => e.textContent).join('  '),
-            style: textStyle.copyWith(color: colorScheme.secondary),
-          ),
-        ?dialogBtn,
-        const Spacer(),
+        ),
         ZanButtonGrpc(replyItem: replyItem),
       ],
     );
@@ -660,11 +696,25 @@ class ReplyItemGrpc extends StatelessWidget {
   ) {
     final extraRow = replies.length < replyItem.count.toInt();
     final length = replies.length + (extraRow ? 1 : 0);
+    final isPureBlack = colorScheme.surface == Colors.black;
 
     return Material(
       animationDuration: Duration.zero,
-      color: colorScheme.onInverseSurface,
-      borderRadius: const BorderRadius.all(Radius.circular(6)),
+      color: isPureBlack
+          ? colorScheme.surfaceContainerHigh
+          : colorScheme.onInverseSurface,
+      shape: isPureBlack
+          ? RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(6)),
+              side: BorderSide(
+                width: 0.5,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+              ),
+            )
+          : null,
+      borderRadius: isPureBlack
+          ? null
+          : const BorderRadius.all(Radius.circular(6)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -692,16 +742,20 @@ class ReplyItemGrpc extends StatelessWidget {
   }) {
     final (padding, borderRadius) = _subReplyDecoration(index, length);
 
+    final hostContext = context;
     void showMore() => showModalBottomSheet(
-      context: context,
+      context: hostContext,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(),
-      builder: (context) => ModalBottomSheetLayout.width(
+      builder: (sheetContext) => ModalBottomSheetLayout.width(
         child: _morePanel(
-          context: context,
+          sheetContext: sheetContext,
+          hostContext: hostContext,
           item: childReply,
-          onDelete: onDelete == null ? null : () => onDelete!(replyItem, index),
+          onDelete: onDelete == null
+              ? null
+              : () => onDelete!(replyItem, childReply),
           isSubReply: true,
         ),
       ),
@@ -715,7 +769,7 @@ class ReplyItemGrpc extends StatelessWidget {
       onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
       child: Padding(
         padding: padding,
-        child: TextEllipsis.rich(
+        child: ManagedRichText.ellipsis(
           style: TextStyle(
             height: 1.6,
             fontSize: 14,
@@ -801,6 +855,30 @@ class ReplyItemGrpc extends StatelessWidget {
     );
   }
 
+  static final RegExp _baseMessagePattern = RegExp(
+    '${r'(?:\d+[:：])?\d+[:：]\d+'}|${r'\{vote:\d+?\}'}|${Constants.urlRegex.pattern}',
+  );
+  static final Map<String, RegExp> _specialPatternCache = <String, RegExp>{};
+
+  static RegExp _resolveMessagePattern(List<String> specialTokens) {
+    if (specialTokens.isEmpty) {
+      return _baseMessagePattern;
+    }
+    final patternStr =
+        '${specialTokens.map(RegExp.escape).join('|')}|${_baseMessagePattern.pattern}';
+    final cached = _specialPatternCache.remove(patternStr);
+    if (cached != null) {
+      _specialPatternCache[patternStr] = cached;
+      return cached;
+    }
+    final compiled = RegExp(patternStr);
+    if (_specialPatternCache.length >= 64) {
+      _specialPatternCache.remove(_specialPatternCache.keys.first);
+    }
+    _specialPatternCache[patternStr] = compiled;
+    return compiled;
+  }
+
   InlineSpan _buildMessage(
     BuildContext context,
     ColorScheme colorScheme,
@@ -818,13 +896,7 @@ class ReplyItemGrpc extends StatelessWidget {
       ...content.atNameToMid.keys.map((e) => '@$e'),
       ...urlKeys,
     ];
-    String patternStr = [
-      ...specialTokens.map(RegExp.escape),
-      r'(?:\d+[:：])?\d+[:：]\d+',
-      r'\{vote:\d+?\}',
-      Constants.urlRegex.pattern,
-    ].join('|');
-    final RegExp pattern = RegExp(patternStr);
+    final RegExp pattern = _resolveMessagePattern(specialTokens);
 
     late List<String> matchedUrls = [];
 
@@ -846,11 +918,14 @@ class ReplyItemGrpc extends StatelessWidget {
       final children = [
         if (!isCv && url.hasPrefixIcon())
           WidgetSpan(
-            child: CachedNetworkImage(
-              height: 19,
-              isCacheWidth: false,
-              color: colorScheme.primary,
-              imageUrl: ImageUtils.thumbnailUrl(url.prefixIcon),
+            child: _capOhosDpr(
+              context,
+              CachedNetworkImage(
+                height: 19,
+                isCacheWidth: false,
+                color: colorScheme.primary,
+                imageUrl: ImageUtils.thumbnailUrl(url.prefixIcon),
+              ),
             ),
           ),
         TextSpan(
@@ -859,16 +934,10 @@ class ReplyItemGrpc extends StatelessWidget {
           recognizer: NoDeadlineTapGestureRecognizer()
             ..onTap = () {
               if (url.appUrlSchema.isEmpty) {
-                if (RegExp(
-                  r'^(av|bv)',
-                  caseSensitive: false,
-                ).hasMatch(matchStr)) {
+                if (_avBvRegExp.hasMatch(matchStr)) {
                   UrlUtils.matchUrlPush(matchStr, '');
                 } else {
-                  RegExpMatch? match = RegExp(
-                    r'^cv(\d+)$|/read/cv(\d+)|note-app/view\?cvid=(\d+)',
-                    caseSensitive: false,
-                  ).firstMatch(matchStr);
+                  final RegExpMatch? match = _cvRegExp.firstMatch(matchStr);
                   String? cvid =
                       match?.group(1) ?? match?.group(2) ?? match?.group(3);
                   if (cvid != null) {
@@ -895,6 +964,22 @@ class ReplyItemGrpc extends StatelessWidget {
       } else {
         spanChildren.addAll(children);
       }
+    }
+
+    String? videoTag;
+    int? videoTimeLength;
+    try {
+      final args = Get.arguments;
+      final candidateTag =
+          getTag?.call() ?? (args is Map ? args['heroTag']?.toString() : null);
+      if (candidateTag != null &&
+          Get.isRegistered<VideoDetailController>(tag: candidateTag)) {
+        videoTag = candidateTag;
+        videoTimeLength =
+            Get.find<VideoDetailController>(tag: candidateTag).data.timeLength;
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('failed to validate: $e');
     }
 
     // 分割文本并处理每个部分
@@ -954,18 +1039,9 @@ class ReplyItemGrpc extends StatelessWidget {
           );
         } else if (_timeRegExp.hasMatch(matchStr)) {
           matchStr = matchStr.replaceAll('：', ':');
-          bool isValid = false;
-          try {
-            final tag = getTag?.call() ?? Get.arguments?['heroTag'];
-            if (tag != null) {
-              final ctr = Get.find<VideoDetailController>(tag: tag);
-              isValid =
-                  DurationUtils.parseDuration(matchStr) * 1000 <=
-                  ctr.data.timeLength!;
-            }
-          } catch (e) {
-            if (kDebugMode) debugPrint('failed to validate: $e');
-          }
+          final isValid =
+              videoTimeLength != null &&
+              DurationUtils.parseDuration(matchStr) * 1000 <= videoTimeLength;
           spanChildren.add(
             TextSpan(
               text: isValid ? ' $matchStr ' : matchStr,
@@ -974,14 +1050,19 @@ class ReplyItemGrpc extends StatelessWidget {
                   ? (NoDeadlineTapGestureRecognizer()
                       ..onTap = () {
                         try {
-                          SmartDialog.showToast('跳转至：$matchStr');
-                          Get.find<VideoDetailController>(
-                            tag: Get.arguments['heroTag'],
-                          ).plPlayerController.seekTo(
-                            Duration(
-                              seconds: DurationUtils.parseDuration(matchStr),
-                            ),
-                          );
+                          if (videoTag != null &&
+                              Get.isRegistered<VideoDetailController>(
+                                tag: videoTag,
+                              )) {
+                            SmartDialog.showToast('跳转至：$matchStr');
+                            Get.find<VideoDetailController>(
+                              tag: videoTag,
+                            ).plPlayerController.seekTo(
+                              Duration(
+                                seconds: DurationUtils.parseDuration(matchStr),
+                              ),
+                            );
+                          }
                         } catch (e) {
                           SmartDialog.showToast('跳转失败: $e');
                         }
@@ -1072,7 +1153,8 @@ class ReplyItemGrpc extends StatelessWidget {
   }
 
   Widget _morePanel({
-    required BuildContext context,
+    required BuildContext sheetContext,
+    required BuildContext hostContext,
     required ReplyInfo item,
     required VoidCallback? onDelete,
     required bool isSubReply,
@@ -1080,13 +1162,13 @@ class ReplyItemGrpc extends StatelessWidget {
     final basic = item.memberV2.basic;
     late final message = item.content.message;
     final ownerMid = Int64(Accounts.main.mid);
-    final theme = Theme.of(context);
+    final theme = Theme.of(sheetContext);
     final colorScheme = theme.colorScheme;
     final errorColor = colorScheme.error;
     final style = theme.textTheme.titleSmall!;
 
     return _morePanelLayout(
-      context: context,
+      context: sheetContext,
       items: [
         if (kDebugMode && GStorage.reply != null) ...[
           ListTile(
@@ -1141,10 +1223,11 @@ class ReplyItemGrpc extends StatelessWidget {
           ListTile(
             onTap: () async {
               Get.back();
+              if (!hostContext.mounted) return;
               bool? isDelete = await showDialog<bool>(
-                context: context,
-                builder: (context) {
-                  final colorScheme = ColorScheme.of(context);
+                context: hostContext,
+                builder: (dialogContext) {
+                  final colorScheme = ColorScheme.of(dialogContext);
                   return AlertDialog(
                     title: const Text('删除评论'),
                     content: Text.rich(
@@ -1182,12 +1265,16 @@ class ReplyItemGrpc extends StatelessWidget {
                 return;
               }
               SmartDialog.showLoading(msg: '删除中...');
-              final res = await VideoHttp.replyDel(
-                type: item.type.toInt(),
-                oid: item.oid.toInt(),
-                rpid: item.id.toInt(),
-              );
-              SmartDialog.dismiss();
+              final LoadingState res;
+              try {
+                res = await VideoHttp.replyDel(
+                  type: item.type.toInt(),
+                  oid: item.oid.toInt(),
+                  rpid: item.id.toInt(),
+                );
+              } finally {
+                SmartDialog.dismiss(status: SmartStatus.loading);
+              }
               if (res.isSuccess) {
                 SmartDialog.showToast('删除成功');
                 onDelete?.call();
@@ -1219,12 +1306,13 @@ class ReplyItemGrpc extends StatelessWidget {
           ListTile(
             onTap: () {
               Get.back();
+              if (!hostContext.mounted) return;
 
               final oid = item.oid;
               final rpid = item.id;
 
               autoWrapReportDialog(
-                context,
+                hostContext,
                 onRemove: onDelete,
                 mid: () => item.mid.toInt(),
                 ReportOptions.commentReport,
@@ -1276,7 +1364,8 @@ class ReplyItemGrpc extends StatelessWidget {
         ListTile(
           onTap: () {
             Get.back();
-            showReplyCopyDialog(context, message, item.content.emotes);
+            if (!hostContext.mounted) return;
+            showReplyCopyDialog(hostContext, message, item.content.emotes);
           },
           minLeadingWidth: 0,
           leading: const Icon(Icons.copy_outlined, size: 19),

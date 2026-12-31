@@ -35,7 +35,7 @@ class Subtitle implements Comparable<Subtitle> {
 
   Subtitle.fromJson(Map<String, dynamic> json) {
     id = json["id"];
-    lan = json["lan"];
+    lan = json["lan"] is String ? json["lan"] as String : '';
     type = json["type"];
     isAi = type == 1;
     lanDoc = '${json["lan_doc"]}${isAi ? '（AI）' : ''}';
@@ -74,7 +74,10 @@ class LocalSubtitle extends Subtitle {
   }
 
   LocalSubtitle._fromLocal(Map<String, dynamic> json, String entryDirPath)
-    : super(id: json["id"], lan: json["lan"]) {
+    : super(
+        id: json["id"],
+        lan: json["lan"] is String ? json["lan"] as String : '',
+      ) {
     type = json["type"];
     isAi = type == 1;
     lanDoc = json["lan_doc"];
@@ -85,12 +88,13 @@ class LocalSubtitle extends Subtitle {
     dynamic subtitles,
     String entryDirPath,
   ) {
-    if (subtitles == null) return null;
+    if (subtitles is! List) return null;
     try {
-      return (subtitles as List?)
-          ?.map((e) => LocalSubtitle._fromLocal(e, entryDirPath))
+      return subtitles
+          .whereType<Map<String, dynamic>>()
+          .map((e) => LocalSubtitle._fromLocal(e, entryDirPath))
           .toList()
-        ?..sort();
+        ..sort();
     } catch (_) {}
     return null;
   }

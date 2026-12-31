@@ -13,10 +13,10 @@ abstract final class MatchHttp {
         'platform': 2,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(MatchInfoData.fromJson(res.data['data']).contest);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(MatchInfoData.fromJson(resData).contest);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

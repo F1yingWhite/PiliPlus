@@ -43,6 +43,7 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/rx_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -125,6 +126,10 @@ class LiveRoomController extends GetxController
     if (videoUrl == null) {
       return null;
     }
+    final owner = PlPlayerController.playOwner?.tag;
+    if (isClosed || (owner != null && owner != heroTag)) {
+      return null;
+    }
     return plPlayerController.setDataSource(
       NetworkSource(videoSource: videoUrl!, audioSource: null),
       isLive: true,
@@ -134,17 +139,23 @@ class LiveRoomController extends GetxController
     );
   }
 
+  int _liveUrlReqGen = 0;
+
   Future<void> queryLiveUrl({bool autoFullScreenFlag = false}) async {
-    currentQn.value ??= .fromCode(
-      await ConnectivityUtils.isWiFi
-          ? Pref.liveQuality
-          : Pref.liveQualityCellular,
-    );
+    final reqGen = ++_liveUrlReqGen;
+    if (currentQn.value == null) {
+      final isWiFi = await ConnectivityUtils.isWiFi;
+      if (isClosed || reqGen != _liveUrlReqGen) return;
+      currentQn.value = .fromCode(
+        isWiFi ? Pref.liveQuality : Pref.liveQualityCellular,
+      );
+    }
     final res = await LiveHttp.liveRoomInfo(
       roomId: roomId,
       qn: currentQn.value!.code,
       onlyAudio: plPlayerController.onlyPlayAudio.value,
     );
+    if (isClosed || reqGen != _liveUrlReqGen) return;
     if (res case Success(:final response)) {
       if (response.liveStatus != 1) {
         _showDialog('当前直播间未开播');
@@ -166,27 +177,31 @@ class LiveRoomController extends GetxController
 
       // live time
       liveTime.value = response.liveTime;
-      _startLiveTimeTimer();
 
       isVertical.value = response.isPortrait ?? false;
       stream = playurl.stream;
       _initStreamIndex();
+      final owner = PlPlayerController.playOwner?.tag;
+      if (isClosed || (owner != null && owner != heroTag)) return;
+      _startLiveTimeTimer();
       await Future.wait([
         ?initLiveUrl(
           streamIndex: streamIndex,
           formatIndex: formatIndex,
           codecIndex: codecIndex,
           liveUrlIndex: liveUrlIndex,
+          autoFullScreenFlag: autoFullScreenFlag,
         ),
         if (!isLoaded.value && isMainLogin) _fetchBlockRules(),
       ]);
+      if (isClosed || reqGen != _liveUrlReqGen) return;
       isLoaded.value = true;
     } else {
       _showDialog(res.toString());
     }
   }
 
-  late List<Stream> stream;
+  List<Stream> stream = const [];
   int streamIndex = 0;
   int formatIndex = 0;
   int codecIndex = 0;
@@ -224,31 +239,50 @@ class LiveRoomController extends GetxController
     int formatIndex = 0,
     int codecIndex = 0,
     int liveUrlIndex = 0,
+    bool autoFullScreenFlag = false,
   }) {
     this.streamIndex = streamIndex;
     this.formatIndex = formatIndex;
     this.codecIndex = codecIndex;
     this.liveUrlIndex = liveUrlIndex;
 
-    final CodecItem item = stream
-        .getOrFirst(streamIndex)
-        .format
-        .getOrFirst(formatIndex)
-        .codec
-        .getOrFirst(codecIndex);
+    if (stream.isEmpty) {
+      videoUrl = null;
+      return null;
+    }
+    final formats = stream.getOrFirst(streamIndex).format;
+    if (formats.isEmpty) {
+      videoUrl = null;
+      return null;
+    }
+    final codecs = formats.getOrFirst(formatIndex).codec;
+    if (codecs.isEmpty) {
+      videoUrl = null;
+      return null;
+    }
+    final CodecItem item = codecs.getOrFirst(codecIndex);
+    if (item.urlInfo.isEmpty) {
+      videoUrl = null;
+      return null;
+    }
     acceptQnList = item.acceptQn;
     // 以服务端返回的码率为准
     currentQn.value = item.currentQn;
     videoUrl = VideoUtils.getLiveCdnUrl(item, index: liveUrlIndex);
-    return playerInit()?.whenComplete(_startSizeSub);
+    return playerInit(
+      autoFullScreenFlag: autoFullScreenFlag,
+    )?.whenComplete(_startSizeSub);
   }
 
   Future<void> queryLiveInfoH5() async {
     final res = await LiveHttp.liveRoomInfoH5(roomId: roomId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       roomInfoH5.value = response;
       title.value = response.roomInfo?.title ?? '';
       watchedShow.value = response.watchedShow?.textLarge;
+      final owner = PlPlayerController.playOwner?.tag;
+      if (isClosed || (owner != null && owner != heroTag)) return;
       videoPlayerServiceHandler?.onVideoDetailChange(response, roomId, heroTag);
     } else {
       res.toast();
@@ -256,8 +290,10 @@ class LiveRoomController extends GetxController
   }
 
   void _showDialog(String title) {
+    final ctx = Get.context;
+    if (isClosed || ctx == null || !ctx.mounted) return;
     showDialog(
-      context: Get.context!,
+      context: ctx,
       builder: (_) => AlertDialog(
         title: Text(title),
         actions: [
@@ -357,8 +393,10 @@ class LiveRoomController extends GetxController
       toastNotLogin();
       return;
     }
+    final ctx = Get.context;
+    if (isClosed || ctx == null || !ctx.mounted) return;
     autoWrapReportDialog(
-      Get.context!,
+      ctx,
       ReportOptions.liveDanmakuReport,
       withContent: ReportOptions.liveDanmakuReportCheck,
       contentRequired: ReportOptions.liveDanmakuReportCheck,

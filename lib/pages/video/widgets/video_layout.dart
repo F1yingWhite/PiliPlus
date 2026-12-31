@@ -161,15 +161,24 @@ class _RenderVideoLayout extends RenderBox
           playerHeight = maxHeight;
           bodyWidth = 0.0;
         } else {
-          playerHeight = maxHeight - appBarSize.height - padding.bottom;
-          playerWidth = playerHeight / Style.aspectRatio16x9;
+          playerHeight = math.max(
+            0.0,
+            maxHeight - appBarSize.height - padding.bottom,
+          );
+          playerWidth = math.min(
+            maxWidth,
+            playerHeight / Style.aspectRatio16x9,
+          );
           bodyWidth = math.max(
             0.0,
             (maxWidth - playerWidth - padding.horizontal) / 2,
           );
         }
         final player = this.player;
-        final playerSize = Size(playerWidth, playerHeight);
+        final playerSize = Size(
+          math.max(0.0, playerWidth),
+          math.max(0.0, playerHeight),
+        );
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(
           player,
@@ -182,17 +191,17 @@ class _RenderVideoLayout extends RenderBox
         if (!isFullScreen) {
           final intro = this.intro;
           final dy = appBarSize.height;
-          final bodyHeight = maxHeight - dy;
+          final bodyHeight = math.max(0.0, maxHeight - dy);
           if (intro != null) {
-            final introSize = Size(bodyWidth - padding.left, bodyHeight);
+            final introSize = Size(bodyWidth, bodyHeight);
             intro.layout(BoxConstraints.tight(introSize));
             setOffset(intro, Offset(padding.left, dy));
           }
 
           final body = this.body;
-          final bodySize = Size(bodyWidth - padding.right, bodyHeight);
+          final bodySize = Size(bodyWidth, bodyHeight);
           body.layout(BoxConstraints.tight(bodySize));
-          setOffset(body, Offset(maxWidth - bodyWidth - padding.right, dy));
+          setOffset(body, Offset(maxWidth - padding.right - bodyWidth, dy));
         }
 
       case .HLH:
@@ -202,20 +211,25 @@ class _RenderVideoLayout extends RenderBox
           playerHeight = maxHeight;
           rightWidth = 0.0;
         } else {
-          playerWidth =
-              clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth;
-          rightWidth = maxWidth - playerWidth;
+          playerWidth = maxWidth > 0
+              ? clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth
+              : 0.0;
+          rightWidth = math.max(0.0, maxWidth - playerWidth);
           if (maxWidth >= 720) {
             rightWidth = clampDouble(rightWidth, 360, 425);
-            playerWidth = maxWidth - rightWidth;
+            playerWidth = math.max(0.0, maxWidth - rightWidth);
           }
-          playerHeight = (playerWidth - padding.left) / Style.aspectRatio16x9;
+          playerHeight =
+              math.max(0.0, playerWidth - padding.left) / Style.aspectRatio16x9;
         }
 
         final player = this.player;
+        final playerContentWidth = isFullScreen
+            ? math.max(0.0, playerWidth)
+            : math.max(0.0, playerWidth - padding.left);
         final playerSize = Size(
-          isFullScreen ? playerWidth : playerWidth - padding.left,
-          playerHeight,
+          playerContentWidth,
+          math.max(0.0, playerHeight),
         );
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(
@@ -228,8 +242,8 @@ class _RenderVideoLayout extends RenderBox
           if (intro != null) {
             final dy = appBarSize.height + playerHeight;
             final introSize = Size(
-              playerWidth - padding.left,
-              math.max(maxHeight - dy, 0.0),
+              playerContentWidth,
+              math.max(0.0, maxHeight - dy),
             );
             intro.layout(BoxConstraints.tight(introSize));
             setOffset(intro, Offset(padding.left, dy));
@@ -237,8 +251,8 @@ class _RenderVideoLayout extends RenderBox
 
           final body = this.body;
           final bodySize = Size(
-            rightWidth - padding.right,
-            maxHeight - appBarSize.height,
+            math.max(0.0, rightWidth - padding.right),
+            math.max(0.0, maxHeight - appBarSize.height),
           );
           body.layout(BoxConstraints.tight(bodySize));
           setOffset(body, Offset(playerWidth, appBarSize.height));
@@ -252,7 +266,11 @@ class _RenderVideoLayout extends RenderBox
           bottomHeight = 0.0;
         } else {
           playerWidth = maxWidth;
-          playerHeight = maxHeight / 2.5;
+          playerHeight = clampDouble(
+            maxWidth / Style.aspectRatio16x9,
+            maxHeight * 0.35,
+            maxHeight * 0.55,
+          );
           bottomHeight = math.max(
             0.0,
             maxHeight - playerHeight - appBarSize.height,
@@ -260,18 +278,21 @@ class _RenderVideoLayout extends RenderBox
         }
 
         final player = this.player;
-        final playerSize = Size(playerWidth, playerHeight);
+        final playerSize = Size(
+          math.max(0.0, playerWidth),
+          math.max(0.0, playerHeight),
+        );
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(player, Offset(0.0, appBarSize.height));
 
         if (!isFullScreen) {
-          final bodyWith = maxWidth - padding.horizontal;
+          final bodyWidth = math.max(0.0, maxWidth - padding.horizontal);
           final dy = appBarSize.height + playerHeight;
-          final bodySize = Size(bodyWith, bottomHeight);
+          final bodySize = Size(bodyWidth, bottomHeight);
           final body = this.body..layout(BoxConstraints.tight(bodySize));
           setOffset(
             body,
-            Offset(maxWidth - bodyWith - padding.right, dy),
+            Offset(padding.left, dy),
           );
         }
 
@@ -282,18 +303,21 @@ class _RenderVideoLayout extends RenderBox
           playerHeight = maxHeight;
           rightWidth = 0.0;
         } else {
-          playerHeight = maxHeight - padding.bottom;
+          playerHeight = math.max(
+            0.0,
+            maxHeight - appBarSize.height - padding.bottom,
+          );
           playerWidth =
               padding.left +
               (_layoutType == .SH
                   ? playerHeight * Style.aspectRatio16x9
                   : playerHeight / Style.aspectRatio16x9);
-          rightWidth = maxWidth - playerWidth;
+          rightWidth = math.max(0.0, maxWidth - playerWidth);
         }
         final player = this.player;
         final playerSize = Size(
-          isFullScreen ? playerWidth : playerWidth - padding.left,
-          playerHeight,
+          math.max(0.0, isFullScreen ? playerWidth : playerWidth - padding.left),
+          math.max(0.0, playerHeight),
         );
         player.layout(BoxConstraints.tight(playerSize));
         setOffset(
@@ -304,8 +328,8 @@ class _RenderVideoLayout extends RenderBox
         if (!isFullScreen) {
           final body = this.body;
           final bodySize = Size(
-            rightWidth - padding.right,
-            maxHeight - appBarSize.height,
+            math.max(0.0, rightWidth - padding.right),
+            math.max(0.0, maxHeight - appBarSize.height),
           );
           body.layout(BoxConstraints.tight(bodySize));
           setOffset(body, Offset(playerWidth, appBarSize.height));

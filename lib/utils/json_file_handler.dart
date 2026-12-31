@@ -12,12 +12,9 @@ class JsonFileHandler extends ReportHandler {
   final bool printLogs;
   final bool handleWhenRejected;
 
-  static Future<RandomAccessFile> _future = LoggerUtils.getLogsPath()
-      .then((file) => file.open(mode: FileMode.writeOnlyAppend))
-      .then((raf) => raf.writeFrom(const []))
-      .then(_flush);
+  static Future<RandomAccessFile>? _future;
 
-  JsonFileHandler._({
+  JsonFileHandler.lazy({
     this.enableDeviceParameters = true,
     this.enableApplicationParameters = true,
     this.enableStackTrace = true,
@@ -34,20 +31,19 @@ class JsonFileHandler extends ReportHandler {
     bool printLogs = false,
     bool handleWhenRejected = false,
   }) async {
-    try {
-      await _future;
-      return JsonFileHandler._(
-        enableDeviceParameters: enableDeviceParameters,
-        enableApplicationParameters: enableApplicationParameters,
-        enableStackTrace: enableStackTrace,
-        enableCustomParameters: enableCustomParameters,
-        printLogs: printLogs,
-        handleWhenRejected: handleWhenRejected,
-      );
-    } catch (e, s) {
-      logger.e('Init log file', error: e, stackTrace: s);
-      return null;
-    }
+    return JsonFileHandler.lazy(
+      enableDeviceParameters: enableDeviceParameters,
+      enableApplicationParameters: enableApplicationParameters,
+      enableStackTrace: enableStackTrace,
+      enableCustomParameters: enableCustomParameters,
+      printLogs: printLogs,
+      handleWhenRejected: handleWhenRejected,
+    );
+  }
+
+  static Future<RandomAccessFile> _ensureOpen() {
+    return _future ??= LoggerUtils.getLogsPath()
+        .then((file) => file.open(mode: FileMode.writeOnlyAppend));
   }
 
   static Future<RandomAccessFile> _flush(RandomAccessFile raf) => raf.flush();
@@ -55,7 +51,18 @@ class JsonFileHandler extends ReportHandler {
   static Future<RandomAccessFile> add(
     Future<RandomAccessFile> Function(RandomAccessFile) onValue,
   ) {
-    return _future = _future.then(onValue).then(_flush);
+    final future = _ensureOpen().then(onValue).then(_flush);
+    _future = future;
+    future.then<void>(
+      (_) {},
+      onError: (Object e, StackTrace s) {
+        if (identical(_future, future)) {
+          _future = null;
+        }
+        logger.e('Log file IO error', error: e, stackTrace: s);
+      },
+    );
+    return future;
   }
 
   @override

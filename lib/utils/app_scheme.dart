@@ -49,6 +49,7 @@ abstract final class PiliScheme {
     listener?.cancel();
     listener = appLinks.uriLinkStream.listen(
       PlatformUtils.isDesktop ? _desktopRoutePush : routePush,
+      onError: (_) {},
     );
   }
 
@@ -61,15 +62,22 @@ abstract final class PiliScheme {
 
   static int? _videoProgress(Map<String, String> queryParameters) {
     if (queryParameters['start_progress'] case final p?) {
-      return int.tryParse(p);
-    } else if (queryParameters['dm_progress'] case final p?) {
-      if (int.tryParse(p) case final progress?) {
+      if (int.tryParse(p) case final progress? when progress >= 0) {
+        return progress;
+      }
+    }
+    if (queryParameters['dm_progress'] case final p?) {
+      if (int.tryParse(p) case final progress? when progress >= 0) {
         // 弹幕定位：与官方客户端一致，提前 3 秒
         return progress > 3000 ? progress - 3000 : 0;
       }
-    } else if (queryParameters['t'] case final t0?) {
-      if (double.tryParse(t0) case final t1?) {
-        return (t1 * 1000).toInt();
+    }
+    if (queryParameters['t'] case final t0?) {
+      if (double.tryParse(t0) case final t1? when t1.isFinite && t1 >= 0) {
+        final ms = t1 * 1000;
+        if (ms.isFinite) {
+          return ms.toInt();
+        }
       }
     }
     return null;
@@ -84,13 +92,21 @@ abstract final class PiliScheme {
     int? oid,
   }) {
     try {
+      url = url.trim();
+      if (url.isEmpty) {
+        return Future.syncValue(false);
+      }
       if (url.startsWith('//')) {
         url = 'https:$url';
       } else if (!_prefixRegex.hasMatch(url)) {
         url = 'https://$url';
       }
+      final uri = Uri.tryParse(url);
+      if (uri == null) {
+        return Future.syncValue(false);
+      }
       return routePush(
-        Uri.parse(url),
+        uri,
         selfHandle: selfHandle,
         off: off,
         parameters: parameters,
@@ -121,7 +137,7 @@ abstract final class PiliScheme {
       case 'bilibili':
         switch (host) {
           case 'root':
-            Get.key.currentState!.popUntil(
+            Get.key.currentState?.popUntil(
               (Route<dynamic> route) => route.isFirst,
             );
             return true;
@@ -130,10 +146,13 @@ abstract final class PiliScheme {
             String? id = uriDigitRegExp.firstMatch(path)?.group(1);
             if (id != null) {
               bool isEp = path.contains('/ep/');
+              final epId = isEp ? int.tryParse(id) : null;
+              if (isEp && epId == null) return false;
               PageUtils.viewPgc(
                 seasonId: isEp ? null : id,
-                epId: isEp ? .parse(id) : null,
+                epId: epId,
                 progress: _videoProgress(uri.queryParameters),
+                off: off,
               );
               return true;
             }
@@ -156,15 +175,17 @@ abstract final class PiliScheme {
             // bilibili://video/{aid}/?comment_root_id=***&comment_secondary_id=***
             final queryParameters = uri.queryParameters;
             final (rootRpId, secondRpId) = parseCommentId(queryParameters);
-            final aid = uriDigitRegExp.firstMatch(path)?.group(1);
+            final aidStr = uriDigitRegExp.firstMatch(path)?.group(1);
+            final aid = aidStr != null ? int.tryParse(aidStr) : null;
             final bvid = IdUtils.bvRegex.firstMatch(path)?.group(0);
             if (aid != null || bvid != null) {
-              final cid = queryParameters['cid'];
+              final cidStr = queryParameters['cid'];
+              final cid = cidStr != null ? int.tryParse(cidStr) : null;
               if (cid != null) {
                 PageUtils.toVideoPage(
-                  aid: aid != null ? int.parse(aid) : null,
+                  aid: aid,
                   bvid: bvid,
-                  cid: int.parse(cid),
+                  cid: cid,
                   progress: _videoProgress(queryParameters),
                   off: off,
                   rootRpId: rootRpId,
@@ -173,7 +194,7 @@ abstract final class PiliScheme {
                 );
               } else {
                 videoPush(
-                  aid != null ? int.parse(aid) : null,
+                  aid,
                   bvid,
                   off: off,
                   progress: _videoProgress(queryParameters),
@@ -186,9 +207,10 @@ abstract final class PiliScheme {
             return false;
           case 'live':
             // bilibili://live/12345678?extra_jump_from=1&from=1&is_room_feed=1&h5awaken=random
-            String? roomId = uriDigitRegExp.firstMatch(path)?.group(1);
+            String? roomIdStr = uriDigitRegExp.firstMatch(path)?.group(1);
+            final roomId = roomIdStr != null ? int.tryParse(roomIdStr) : null;
             if (roomId != null) {
-              PageUtils.toLiveRoom(int.parse(roomId), off: off);
+              PageUtils.toLiveRoom(roomId, off: off);
               return true;
             }
             return false;
@@ -197,7 +219,7 @@ abstract final class PiliScheme {
             if (path.startsWith('/season')) {
               String? seasonId = uriDigitRegExp.firstMatch(path)?.group(1);
               if (seasonId != null) {
-                PageUtils.viewPgc(seasonId: seasonId, epId: null);
+                PageUtils.viewPgc(seasonId: seasonId, epId: null, off: off);
                 return true;
               }
             }
@@ -235,10 +257,14 @@ abstract final class PiliScheme {
               // bilibili://comment/msg_fold/1/22222/33333/11111/?enterUri=bilibili://video/22222 //(aid)
               // bilibili://comment/msg_fold/11/22222/33333/11111/?enterUri=bilibili://following/detail/44444 (dynId)
               final pathSegs = uri.pathSegments;
+              if (pathSegs.length < 4) return false;
               final queryParams = uri.queryParameters;
-              final type = int.parse(pathSegs[1]); // business_id
+              final type = int.tryParse(pathSegs[1]); // business_id
               final oid = pathSegs[2]; // subject_id
-              final rootRpId = int.parse(pathSegs[3]); // root_id // target_id
+              final rootRpId = int.tryParse(
+                pathSegs[3],
+              ); // root_id // target_id
+              if (type == null || rootRpId == null) return false;
               final anchor = queryParams['anchor']; // comment_secondary_id
               final secondRpId = anchor != null ? int.tryParse(anchor) : null;
               if (BiliUtils.isDynOrArticle(type)) {
@@ -258,9 +284,11 @@ abstract final class PiliScheme {
                   secondRpId: secondRpId,
                 );
               } else {
+                final oidInt = int.tryParse(oid);
+                if (oidInt == null) return false;
                 if (type == 1) {
                   videoPush(
-                    int.parse(oid),
+                    oidInt,
                     null,
                     rootRpId: rootRpId,
                     secondRpId: secondRpId,
@@ -269,12 +297,12 @@ abstract final class PiliScheme {
                   // TODO:
                   final enterUri = queryParams['enterUri'];
                   VideoReplyReplyPanel.toReply(
-                    oid: int.parse(oid),
+                    oid: oidInt,
                     rootId: rootRpId,
                     rpId: secondRpId,
                     type: type,
                     uri: enterUri != null
-                        ? Uri.parse(enterUri)
+                        ? Uri.tryParse(enterUri)
                         : const [11, 16, 17].contains(type)
                         ? Uri(
                             scheme: 'bilibili',
@@ -365,7 +393,7 @@ abstract final class PiliScheme {
             // bilibili://cheese/season/123456
             String? seasonId = uriDigitRegExp.firstMatch(path)?.group(1);
             if (seasonId != null) {
-              PageUtils.viewPugv(seasonId: seasonId);
+              PageUtils.viewPugv(seasonId: seasonId, off: off);
               return true;
             }
             return false;
@@ -439,11 +467,12 @@ abstract final class PiliScheme {
           parameters: parameters,
         );
       default:
-        final aid = IdUtils.avRegexExact.matchAsPrefix(path)?.group(1);
+        final aidStr = IdUtils.avRegexExact.matchAsPrefix(path)?.group(1);
+        final aid = aidStr != null ? int.tryParse(aidStr) : null;
         final bvid = IdUtils.bvRegexExact.matchAsPrefix(path)?.group(0);
         if (aid != null || bvid != null) {
           videoPush(
-            aid != null ? int.parse(aid) : null,
+            aid,
             bvid,
             off: off,
           );
@@ -466,6 +495,12 @@ abstract final class PiliScheme {
   static const bilibili_space = 'space.$bilibili';
   static const bilibili_search = 'search.$bilibili';
   static const bilibili_music = 'music.$bilibili';
+  static const bilibili_bangumi = 'bangumi.$bilibili';
+
+  static bool _matchesHost(String host, String domain) {
+    final normalizedHost = host.toLowerCase();
+    return normalizedHost == domain || normalizedHost.endsWith('.$domain');
+  }
 
   static Future<bool> _fullPathPush(
     Uri uri, {
@@ -484,9 +519,10 @@ abstract final class PiliScheme {
       }
     }
 
-    late final redirect = host.contains(b23_tv) || host.contains(bili2233_cn);
+    late final redirect =
+        _matchesHost(host, b23_tv) || _matchesHost(host, bili2233_cn);
 
-    if (!host.contains(bilibili) && !redirect) {
+    if (!_matchesHost(host, bilibili) && !redirect) {
       launchURL();
       return false;
     }
@@ -495,12 +531,23 @@ abstract final class PiliScheme {
     if (redirect) {
       String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
       if (redirectUrl != null) {
-        uri = Uri.parse(redirectUrl);
-        host = uri.host;
+        final parsed = Uri.tryParse(redirectUrl);
+        if (parsed != null) {
+          if (parsed.scheme == 'bilibili') {
+            return routePush(
+              parsed,
+              selfHandle: selfHandle,
+              off: off,
+              parameters: parameters,
+            );
+          }
+          uri = parsed;
+          host = uri.host;
+        }
       }
     }
 
-    if (!host.contains(bilibili)) {
+    if (!_matchesHost(host, bilibili)) {
       launchURL();
       return false;
     }
@@ -508,7 +555,7 @@ abstract final class PiliScheme {
     final path = uri.path;
     late final queryParameters = uri.queryParameters;
 
-    if (host.contains(bilibili_t)) {
+    if (_matchesHost(host, bilibili_t)) {
       if (_onPushDynDetail(uri, off)) {
         return true;
       } else if (path.startsWith('/vote')) {
@@ -516,24 +563,26 @@ abstract final class PiliScheme {
         if (queryParameters['vote_id'] case final voteIdStr?) {
           final voteId = int.tryParse(voteIdStr);
           if (voteId != null) {
-            if (Get.context != null) {
-              showVoteDialog(Get.context!, voteId);
+            if (Get.context case final ctx? when ctx.mounted) {
+              showVoteDialog(ctx, voteId);
+              return true;
             }
-            return true;
+            return false;
           }
         }
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_live)) {
-      String? roomId = uriDigitRegExp.firstMatch(path)?.group(1);
+    } else if (_matchesHost(host, bilibili_live)) {
+      String? roomIdStr = uriDigitRegExp.firstMatch(path)?.group(1);
+      final roomId = roomIdStr != null ? int.tryParse(roomIdStr) : null;
       if (roomId != null) {
-        PageUtils.toLiveRoom(int.parse(roomId), off: off);
+        PageUtils.toLiveRoom(roomId, off: off);
         return true;
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_space)) {
+    } else if (_matchesHost(host, bilibili_space)) {
       void toType({
         required String mid,
         required String? type,
@@ -566,11 +615,12 @@ abstract final class PiliScheme {
       // space.bilibili.com/{{uid}}/lists/{{season_id}}
       // space.bilibili.com/{{uid}}/lists?sid={{season_id}}
       // space.bilibili.com/{{uid}}/channel/collectiondetail?sid={{season_id}}
-      final sid =
+      final sidStr =
           queryParameters['sid'] ??
           RegExp(r'lists/(\d+)').firstMatch(path)?.group(1);
+      final sid = sidStr != null ? int.tryParse(sidStr) : null;
       if (sid != null) {
-        SubDetailPage.toSubDetailPage(int.parse(sid));
+        SubDetailPage.toSubDetailPage(sid);
         return true;
       }
 
@@ -583,7 +633,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_search)) {
+    } else if (_matchesHost(host, bilibili_search)) {
       String? keyword = uri.queryParameters['keyword'];
       if (keyword != null) {
         PageUtils.toDupNamed(
@@ -595,7 +645,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_music)) {
+    } else if (_matchesHost(host, bilibili_music)) {
       // music.bilibili.com/pc/music-detail?music_id=MA***
       // music.bilibili.com/h5-music-detail?music_id=MA***
       if (path.contains('music-detail')) {
@@ -607,6 +657,27 @@ abstract final class PiliScheme {
           );
           return true;
         }
+      }
+      launchURL();
+      return false;
+    } else if (_matchesHost(host, bilibili_bangumi)) {
+      // https://bangumi.bilibili.com/anime/12345
+      final seasonId = RegExp(r'^/anime/(\d+)').firstMatch(path)?.group(1);
+      if (seasonId != null) {
+        PageUtils.viewPgc(
+          seasonId: seasonId,
+          epId: null,
+          progress: _videoProgress(queryParameters),
+          off: off,
+        );
+        return true;
+      }
+      if (PageUtils.viewPgcFromUri(
+        path,
+        progress: _videoProgress(queryParameters),
+        off: off,
+      )) {
+        return true;
       }
       launchURL();
       return false;
@@ -659,6 +730,7 @@ abstract final class PiliScheme {
                 bvid: bvid,
                 cid: cid,
                 dimension: res!.dimension,
+                off: off,
                 // title: res.title,
                 extraArguments: {
                   'sourceType': SourceType.playlist,
@@ -682,6 +754,7 @@ abstract final class PiliScheme {
         bool hasMatch = PageUtils.viewPgcFromUri(
           path,
           progress: _videoProgress(uri.queryParameters),
+          off: off,
         );
         if (hasMatch) {
           return true;
@@ -798,15 +871,16 @@ abstract final class PiliScheme {
               rootRpId: rootRpId,
               secondRpId: secondRpId,
             );
-          } else {
+            return true;
+          } else if (int.tryParse(oid) case final oidInt?) {
             videoPush(
-              int.parse(oid),
+              oidInt,
               null,
               rootRpId: rootRpId,
               secondRpId: secondRpId,
             );
+            return true;
           }
-          return true;
         }
         launchURL();
         return false;
@@ -827,7 +901,7 @@ abstract final class PiliScheme {
         return false;
       case 'cheese':
         // https://www.bilibili.com/cheese/play/ss123456
-        bool hasMatch = PageUtils.viewPgcFromUri(path, isPgc: false);
+        bool hasMatch = PageUtils.viewPgcFromUri(path, isPgc: false, off: off);
         if (hasMatch) {
           return true;
         }
@@ -835,14 +909,15 @@ abstract final class PiliScheme {
         return false;
       case 'audio':
         // https://www.bilibili.com/audio/au123456
-        String? oid = RegExp(
+        String? oidStr = RegExp(
           r'/au(\d+)',
           caseSensitive: false,
         ).firstMatch(path)?.group(1);
+        final oid = oidStr != null ? int.tryParse(oidStr) : null;
         if (oid != null) {
           AudioPage.toAudioPage(
             itemType: 3,
-            oid: int.parse(oid),
+            oid: oid,
             from: PlaylistSource.AUDIO_CARD,
           );
           return true;
@@ -865,13 +940,16 @@ abstract final class PiliScheme {
         final voteId = parseIntOrNull(queryParameters['vote_id']);
         final dynamicId = queryParameters['dynamic_id'];
         if (voteId != null) {
-          showVoteDialog(
-            Get.context!,
-            voteId,
-            dynamicId: parseIntOrNull(dynamicId),
-          );
-          return true;
+          if (Get.context case final ctx? when ctx.mounted) {
+            showVoteDialog(
+              ctx,
+              voteId,
+              dynamicId: parseIntOrNull(dynamicId),
+            );
+            return true;
+          }
         }
+        launchURL();
         return false;
       default:
         final res = IdUtils.matchAvorBv(input: area?.split('?').first);
@@ -932,37 +1010,52 @@ abstract final class PiliScheme {
     int? rootRpId,
     int? secondRpId,
   }) async {
+    final validAid = aid != null && aid >= 0 && aid < IdUtils.MAX_AID
+        ? aid
+        : null;
+    final validBvid = bvid != null && IdUtils.bvRegexExact.hasMatch(bvid)
+        ? bvid
+        : null;
+    final resolvedAid =
+        validAid ?? (validBvid != null ? IdUtils.tryBv2av(validBvid) : null);
+    final resolvedBvid =
+        validBvid ?? (validAid != null ? IdUtils.tryAv2bv(validAid) : null);
+    if (resolvedAid == null || resolvedBvid == null) {
+      SmartDialog.showToast('无效的视频ID');
+      return;
+    }
+
+    if (showDialog) {
+      SmartDialog.showLoading<dynamic>(msg: '获取中...');
+    }
     try {
-      aid ??= IdUtils.bv2av(bvid!);
-      bvid ??= IdUtils.av2bv(aid);
-      if (showDialog) {
-        SmartDialog.showLoading<dynamic>(msg: '获取中...');
-      }
       final res = await SearchHttp.ab2cWithDimension(
-        bvid: bvid,
-        aid: aid,
+        bvid: resolvedBvid,
+        aid: resolvedAid,
         part: parseIntOrNull(part),
       );
       final cid = res?.cid;
-      if (showDialog) {
-        SmartDialog.dismiss();
-      }
-      if (cid != null) {
+      if (res != null && cid != null) {
         PageUtils.toVideoPage(
-          aid: aid,
-          bvid: bvid,
+          aid: resolvedAid,
+          bvid: resolvedBvid,
           cid: cid,
           progress: progress,
           off: off,
-          dimension: res!.dimension,
+          dimension: res.dimension,
           // title: res.title,
           rootRpId: rootRpId,
           secondRpId: secondRpId,
         );
+      } else {
+        SmartDialog.showToast('获取视频信息失败');
       }
     } catch (e) {
-      SmartDialog.dismiss();
       SmartDialog.showToast('video获取失败: $e');
+    } finally {
+      if (showDialog) {
+        SmartDialog.dismiss(status: SmartStatus.loading);
+      }
     }
   }
 }

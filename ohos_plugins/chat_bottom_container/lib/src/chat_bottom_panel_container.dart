@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -27,12 +30,10 @@ typedef ChatBottomCustomPanelContainer<T> = Widget Function(
 /// inside [ChatBottomPanelContainer].
 class ChatBottomPanelContainerController<T> {
   ChatBottomPanelContainerController({
-    T? data,
+    this._data,
     double uiScale = 1.0,
-    ChatBottomPanelType currentPanelType = ChatBottomPanelType.none,
-  }) : _data = data,
-       _uiScale = uiScale > 0 ? uiScale : 1.0,
-       _currentPanelType = currentPanelType;
+    this._currentPanelType = ChatBottomPanelType.none,
+  }) : _uiScale = uiScale > 0 ? uiScale : 1.0;
 
   ChatBottomPanelType _currentPanelType;
   T? _data;
@@ -87,6 +88,7 @@ class ChatBottomPanelContainerController<T> {
     final state = _state;
     if (state != null) {
       state._onControllerUpdatePanelType(
+        prevType: prevType,
         type: type,
         data: _data,
         changed: prevType != type || prevData != _data,
@@ -134,10 +136,20 @@ class ChatBottomPanelContainer<T> extends StatefulWidget {
 
 class _ChatBottomPanelContainerState<T>
     extends State<ChatBottomPanelContainer<T>> {
+  static const Duration _kHoldTimeout = Duration(milliseconds: 450);
+
   bool _keyboardWasVisible = false;
-  bool _pendingKeyboardOpen = false;
-  bool _dismissSyncScheduled = false;
+  double _heldKeyboardHeight = 0.0;
+  Timer? _holdTimer;
+  ChatBottomPanelType? _pendingSyncType;
+  int _panelEpoch = 0;
+  bool _suppressNextFocusSync = false;
   double _lastScaledInset = 0.0;
+
+  void _bumpPanelEpoch() {
+    _panelEpoch++;
+    _pendingSyncType = null;
+  }
 
   @override
   void initState() {
@@ -150,10 +162,14 @@ class _ChatBottomPanelContainerState<T>
   void didUpdateWidget(covariant ChatBottomPanelContainer<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
+      _bumpPanelEpoch();
+      _suppressNextFocusSync = false;
+      _clearHeldKeyboardHeight();
       oldWidget.controller._detach(this);
       widget.controller._attach(this);
     }
     if (!identical(oldWidget.inputFocusNode, widget.inputFocusNode)) {
+      _suppressNextFocusSync = false;
       oldWidget.inputFocusNode.removeListener(_onFocusChanged);
       widget.inputFocusNode.addListener(_onFocusChanged);
     }
@@ -161,9 +177,33 @@ class _ChatBottomPanelContainerState<T>
 
   @override
   void dispose() {
+    _clearHeldKeyboardHeight();
     widget.inputFocusNode.removeListener(_onFocusChanged);
     widget.controller._detach(this);
     super.dispose();
+  }
+
+  void _holdKeyboardHeight() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    final cachedHeight = widget.controller.keyboardHeight;
+    if (cachedHeight <= 0) {
+      _heldKeyboardHeight = 0.0;
+      return;
+    }
+    _heldKeyboardHeight = cachedHeight;
+    _holdTimer = Timer(_kHoldTimeout, () {
+      _holdTimer = null;
+      if (!mounted || _heldKeyboardHeight <= 0) return;
+      _heldKeyboardHeight = 0.0;
+      setState(() {});
+    });
+  }
+
+  void _clearHeldKeyboardHeight() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _heldKeyboardHeight = 0.0;
   }
 
   void _showKeyboard() {
@@ -176,9 +216,14 @@ class _ChatBottomPanelContainerState<T>
   }
 
   void _hideKeyboard() {
+    final shouldHide =
+        widget.inputFocusNode.hasFocus ||
+        _keyboardWasVisible ||
+        _lastScaledInset > 0;
     if (widget.inputFocusNode.hasFocus) {
       widget.inputFocusNode.unfocus();
     }
+    if (!shouldHide) return;
     try {
       SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     } catch (_) {}
@@ -186,10 +231,23 @@ class _ChatBottomPanelContainerState<T>
 
   void _onFocusChanged() {
     if (!mounted) return;
+    if (_suppressNextFocusSync) {
+      _suppressNextFocusSync = false;
+      if (widget.inputFocusNode.hasFocus) {
+        return;
+      }
+    }
     if (widget.inputFocusNode.hasFocus &&
         widget.controller.currentPanelType != ChatBottomPanelType.keyboard) {
-      _pendingKeyboardOpen = true;
+      _bumpPanelEpoch();
+      final prevType = widget.controller.currentPanelType;
+      if (prevType == ChatBottomPanelType.other) {
+        _holdKeyboardHeight();
+      } else {
+        _clearHeldKeyboardHeight();
+      }
       widget.controller._currentPanelType = ChatBottomPanelType.keyboard;
+      widget.controller._data = null;
       widget.controller._keepKeyboardHeight = false;
       widget.onPanelTypeChange?.call(ChatBottomPanelType.keyboard, null);
       setState(() {});
@@ -197,30 +255,40 @@ class _ChatBottomPanelContainerState<T>
   }
 
   void _onControllerUpdatePanelType({
+    required ChatBottomPanelType prevType,
     required ChatBottomPanelType type,
     required T? data,
     required bool changed,
     required ChatBottomHandleFocus forceHandleFocus,
   }) {
     if (!mounted) return;
+    _bumpPanelEpoch();
+    _suppressNextFocusSync = false;
 
-    switch (forceHandleFocus) {
-      case ChatBottomHandleFocus.requestFocus:
-        _pendingKeyboardOpen = true;
-        _showKeyboard();
-      case ChatBottomHandleFocus.unfocus:
-        _pendingKeyboardOpen = false;
-        _hideKeyboard();
-      case ChatBottomHandleFocus.none:
-        switch (type) {
-          case ChatBottomPanelType.keyboard:
-            _pendingKeyboardOpen = true;
-            _showKeyboard();
-          case ChatBottomPanelType.other:
-          case ChatBottomPanelType.none:
-            _pendingKeyboardOpen = false;
-            _hideKeyboard();
+    final willShowKeyboard = switch (forceHandleFocus) {
+      ChatBottomHandleFocus.requestFocus => true,
+      ChatBottomHandleFocus.unfocus => false,
+      ChatBottomHandleFocus.none => type == ChatBottomPanelType.keyboard,
+    };
+
+    if (willShowKeyboard) {
+      if (type == ChatBottomPanelType.keyboard) {
+        if (prevType == ChatBottomPanelType.other) {
+          _holdKeyboardHeight();
+        } else if (prevType == ChatBottomPanelType.none) {
+          _clearHeldKeyboardHeight();
         }
+      } else {
+        _clearHeldKeyboardHeight();
+        if (forceHandleFocus == ChatBottomHandleFocus.requestFocus &&
+            !widget.inputFocusNode.hasFocus) {
+          _suppressNextFocusSync = true;
+        }
+      }
+      _showKeyboard();
+    } else {
+      _clearHeldKeyboardHeight();
+      _hideKeyboard();
     }
 
     if (changed) {
@@ -230,17 +298,42 @@ class _ChatBottomPanelContainerState<T>
   }
 
   void _schedulePanelSync(ChatBottomPanelType nextType) {
-    if (_dismissSyncScheduled) return;
-    _dismissSyncScheduled = true;
+    final alreadyScheduledForEpoch = _pendingSyncType != null;
+    _pendingSyncType = nextType;
+    if (alreadyScheduledForEpoch) return;
+    final capturedEpoch = _panelEpoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _dismissSyncScheduled = false;
-      if (!mounted) return;
-      if (widget.controller.currentPanelType == nextType) return;
-      widget.controller._currentPanelType = nextType;
+      if (!mounted || _panelEpoch != capturedEpoch) return;
+      final targetType = _pendingSyncType;
+      _pendingSyncType = null;
+      if (targetType == null) return;
+      if (widget.controller.currentPanelType == targetType) return;
+      if (targetType != ChatBottomPanelType.keyboard) {
+        _clearHeldKeyboardHeight();
+      }
+      widget.controller._currentPanelType = targetType;
+      if (targetType == ChatBottomPanelType.keyboard ||
+          targetType == ChatBottomPanelType.none) {
+        widget.controller._data = null;
+      }
       widget.controller._keepKeyboardHeight = false;
-      widget.onPanelTypeChange?.call(nextType, null);
+      widget.onPanelTypeChange?.call(targetType, null);
       setState(() {});
     });
+  }
+
+  Widget _buildKeyboardBox(double rawHeight) {
+    double height = rawHeight;
+    if (widget.changeKeyboardPanelHeight != null) {
+      height = widget.changeKeyboardPanelHeight!(height);
+    }
+    if (height <= 0) {
+      return const SizedBox.shrink();
+    }
+    return ColoredBox(
+      color: widget.panelBgColor,
+      child: SizedBox(width: double.infinity, height: height),
+    );
   }
 
   @override
@@ -249,11 +342,14 @@ class _ChatBottomPanelContainerState<T>
     final scaledInset = rawInset > 0 ? rawInset : 0.0;
 
     if (scaledInset > 0) {
-      if (scaledInset >= _lastScaledInset) {
+      if (_heldKeyboardHeight > 0 &&
+          scaledInset >= _heldKeyboardHeight - 1.0) {
+        _clearHeldKeyboardHeight();
+      }
+      if (_heldKeyboardHeight <= 0 && scaledInset >= _lastScaledInset) {
         widget.controller.updateKeyboardHeight(scaledInset);
       }
       _keyboardWasVisible = true;
-      _pendingKeyboardOpen = false;
       if (widget.inputFocusNode.hasFocus &&
           scaledInset > _lastScaledInset &&
           widget.controller.currentPanelType != ChatBottomPanelType.keyboard) {
@@ -262,7 +358,7 @@ class _ChatBottomPanelContainerState<T>
     } else if (_keyboardWasVisible) {
       _keyboardWasVisible = false;
       if (widget.controller.currentPanelType == ChatBottomPanelType.keyboard &&
-          !_pendingKeyboardOpen) {
+          _heldKeyboardHeight <= 0) {
         _schedulePanelSync(ChatBottomPanelType.none);
       }
     }
@@ -276,6 +372,9 @@ class _ChatBottomPanelContainerState<T>
 
     switch (panelType) {
       case ChatBottomPanelType.none:
+        if (scaledInset > 0 && widget.inputFocusNode.hasFocus) {
+          return _buildKeyboardBox(scaledInset);
+        }
         final bottom =
             widget.safeAreaBottom ?? MediaQuery.viewPaddingOf(context).bottom;
         if (bottom <= 0) {
@@ -286,19 +385,10 @@ class _ChatBottomPanelContainerState<T>
           child: SizedBox(width: double.infinity, height: bottom),
         );
       case ChatBottomPanelType.keyboard:
-        double height = scaledInset > 0
-            ? scaledInset
-            : (_pendingKeyboardOpen ? widget.controller.keyboardHeight : 0.0);
-        if (widget.changeKeyboardPanelHeight != null) {
-          height = widget.changeKeyboardPanelHeight!(height);
-        }
-        if (height <= 0) {
-          return const SizedBox.shrink();
-        }
-        return ColoredBox(
-          color: widget.panelBgColor,
-          child: SizedBox(width: double.infinity, height: height),
-        );
+        final height = _heldKeyboardHeight > 0
+            ? math.max(scaledInset, _heldKeyboardHeight)
+            : scaledInset;
+        return _buildKeyboardBox(height);
       case ChatBottomPanelType.other:
         final child =
             widget.otherPanelWidget?.call(widget.controller.data) ??

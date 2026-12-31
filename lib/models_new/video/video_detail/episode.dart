@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/common/episode_panel_type.dart';
 import 'package:PiliPlus/models/common/pgc_episode_type.dart';
 import 'package:PiliPlus/models_new/video/video_detail/arc.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 typedef ShowEpisodes = void Function({
   required EpisodeType? type,
@@ -63,23 +64,26 @@ class EpisodeItem extends BaseEpisodeItem {
   });
 
   factory EpisodeItem.fromJson(Map<String, dynamic> json) => EpisodeItem(
-    seasonId: json['season_id'] as int?,
-    sectionId: json['section_id'] as int?,
-    id: json['id'] as int?,
-    aid: json['aid'] as int?,
-    cid: json['cid'] as int?,
-    title: json['title'] as String?,
-    attribute: json['attribute'] as int?,
-    arc: json['arc'] == null
-        ? null
-        : Arc.fromJson(json['arc'] as Map<String, dynamic>),
-    page: json['page'] == null
-        ? null
-        : Part.fromJson(json['page'] as Map<String, dynamic>),
-    bvid: json['bvid'] as String?,
-    pages: (json['pages'] as List<dynamic>?)
-        ?.map((e) => Part.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    badge: json['badge'],
+    seasonId: safeToInt(json['season_id']),
+    sectionId: safeToInt(json['section_id']),
+    id: safeToInt(json['id']),
+    aid: safeToInt(json['aid']),
+    cid: safeToInt(json['cid']),
+    title: json['title'] is String ? json['title'] as String : null,
+    attribute: safeToInt(json['attribute']),
+    arc: json['arc'] is Map<String, dynamic>
+        ? Arc.fromJson(json['arc'] as Map<String, dynamic>)
+        : null,
+    page: json['page'] is Map<String, dynamic>
+        ? Part.fromJson(json['page'] as Map<String, dynamic>)
+        : null,
+    bvid: json['bvid'] is String ? json['bvid'] as String : null,
+    pages: json['pages'] is List
+        ? (json['pages'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Part.fromJson)
+              .toList()
+        : null,
+    badge: json['badge'] is String ? json['badge'] as String : null,
   );
 }

@@ -11,11 +11,11 @@ class LiveSearchData {
   });
 
   factory LiveSearchData.fromJson(Map<String, dynamic> json) => LiveSearchData(
-    room: json['room'] == null
-        ? null
-        : Room.fromJson(json['room'] as Map<String, dynamic>),
-    user: json['user'] == null
-        ? null
-        : User.fromJson(json['user'] as Map<String, dynamic>),
+    room: json['room'] is Map<String, dynamic>
+        ? Room.fromJson(json['room'] as Map<String, dynamic>)
+        : null,
+    user: json['user'] is Map<String, dynamic>
+        ? User.fromJson(json['user'] as Map<String, dynamic>)
+        : null,
   );
 }

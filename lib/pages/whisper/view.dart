@@ -103,6 +103,7 @@ class _WhisperPageState extends State<WhisperPage> {
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             _buildTopItems(),
             ViewSliverSafeArea.bottom(
@@ -133,9 +134,10 @@ class _WhisperPageState extends State<WhisperPage> {
             color: Colors.grey.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemCount: response.length,
             itemBuilder: (context, index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _controller.onLoadMore();
               }
               final item = response[index];
@@ -179,6 +181,8 @@ class _WhisperPageState extends State<WhisperPage> {
                     Obx(
                       () {
                         final count = _controller.unreadCounts[index];
+                        final colorScheme = theme.colorScheme;
+                        final isPureBlack = colorScheme.surface == Colors.black;
                         return Badge(
                           isLabelVisible: count > 0,
                           label: Text(" $count "),
@@ -188,12 +192,21 @@ class _WhisperPageState extends State<WhisperPage> {
                             height: 44,
                             decoration: BoxDecoration(
                               shape: .circle,
-                              color: theme.colorScheme.onInverseSurface,
+                              color: isPureBlack
+                                  ? colorScheme.surfaceContainerHigh
+                                  : colorScheme.onInverseSurface,
+                              border: isPureBlack
+                                  ? Border.all(
+                                      width: 0.5,
+                                      color: colorScheme.outlineVariant
+                                          .withValues(alpha: 0.22),
+                                    )
+                                  : null,
                             ),
                             child: Icon(
                               item.icon,
                               size: 20,
-                              color: theme.colorScheme.primary,
+                              color: colorScheme.primary,
                             ),
                           ),
                         );

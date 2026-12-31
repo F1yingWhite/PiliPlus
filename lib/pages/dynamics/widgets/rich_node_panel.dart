@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/emote_tooltip_builder.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -21,6 +22,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _linkFoldedText = '网页链接';
+final _loadingDynPicRids = <String>{};
 
 // 富文本
 TextSpan? richNode(
@@ -31,9 +33,9 @@ TextSpan? richNode(
   required bool isSave,
   required DynamicItemModel item,
 }) {
+  final List<InlineSpan> spanChildren = [];
   try {
     late final style = TextStyle(color: theme.colorScheme.primary);
-    final List<InlineSpan> spanChildren = [];
 
     final moduleDynamic = item.modules.moduleDynamic;
     final opus = moduleDynamic?.major?.opus;
@@ -116,20 +118,21 @@ TextSpan? richNode(
             break;
           // 话题
           case 'RICH_TEXT_NODE_TYPE_TOPIC':
+            final origText = i.origText;
+            final keyword = origText != null && origText.length >= 2
+                ? origText.substring(1, origText.length - 1)
+                : origText ?? '';
             spanChildren.add(
               TextSpan(
-                text: i.origText,
+                text: origText,
                 style: style,
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () => Get.toNamed(
-                    '/searchResult',
-                    parameters: {
-                      'keyword': i.origText!.substring(
-                        1,
-                        i.origText!.length - 1,
-                      ),
-                    },
-                  ),
+                recognizer: keyword.isEmpty
+                    ? null
+                    : (NoDeadlineTapGestureRecognizer()
+                        ..onTap = () => Get.toNamed(
+                          '/searchResult',
+                          parameters: {'keyword': keyword},
+                        )),
               ),
             );
             break;
@@ -163,6 +166,7 @@ TextSpan? richNode(
             break;
           // 投票
           case 'RICH_TEXT_NODE_TYPE_VOTE':
+            final voteId = int.tryParse(i.rid ?? '');
             spanChildren
               ..add(
                 WidgetSpan(
@@ -178,12 +182,14 @@ TextSpan? richNode(
                 TextSpan(
                   text: '投票：${i.text}',
                   style: style,
-                  recognizer: NoDeadlineTapGestureRecognizer()
-                    ..onTap = () => showVoteDialog(
-                      context,
-                      int.parse(i.rid!),
-                      dynamicId: parseIntOrNull(item.basic?.commentIdStr),
-                    ),
+                  recognizer: voteId == null
+                      ? null
+                      : (NoDeadlineTapGestureRecognizer()
+                          ..onTap = () => showVoteDialog(
+                            context,
+                            voteId,
+                            dynamicId: parseIntOrNull(item.basic?.commentIdStr),
+                          )),
                 ),
               );
             break;
@@ -279,37 +285,44 @@ TextSpan? richNode(
             break;
           case 'RICH_TEXT_NODE_TYPE_VIEW_PICTURE':
             if (i.pics?.isNotEmpty == true) {
-              spanChildren
-                ..add(const TextSpan(text: '\n'))
-                ..add(
-                  WidgetSpan(
-                    child: ImageGridView(
-                      fullScreen: true,
-                      picArr: i.pics!
-                          .map(
-                            (item) => ImageModel(
-                              url: item.src ?? '',
-                              width: item.width,
-                              height: item.height,
-                            ),
-                          )
-                          .toList(),
+              final picArr = i.pics!
+                  .where((item) => item.src != null && item.src!.isNotEmpty)
+                  .map(
+                    (item) => ImageModel(
+                      url: item.src!,
+                      width: item.width,
+                      height: item.height,
                     ),
-                  ),
-                );
+                  )
+                  .toList();
+              if (picArr.isNotEmpty) {
+                spanChildren
+                  ..add(const TextSpan(text: '\n'))
+                  ..add(
+                    WidgetSpan(
+                      child: ImageGridView(
+                        fullScreen: true,
+                        picArr: picArr,
+                      ),
+                    ),
+                  );
+              }
             } else {
+              bool isLoadingPic = false;
               spanChildren.add(
                 TextSpan(
                   text: i.text,
                   style: style,
                   recognizer: NoDeadlineTapGestureRecognizer()
-                    ..onTap = () {
+                    ..onTap = () async {
                       void onView(List<OpusPicModel> list) {
-                        PageUtils.imageView(
-                          imgList: list
-                              .map((e) => SourceModel(url: e.src!))
-                              .toList(),
-                        );
+                        final imgList = list
+                            .where((e) => e.src != null && e.src!.isNotEmpty)
+                            .map((e) => SourceModel(url: e.src!))
+                            .toList();
+                        if (imgList.isNotEmpty) {
+                          PageUtils.imageView(imgList: imgList);
+                        }
                       }
 
                       if (i.pics?.isNotEmpty == true) {
@@ -321,7 +334,14 @@ TextSpan? richNode(
                         return;
                       }
 
-                      DynamicsHttp.dynPic(i.rid).then((res) {
+                      final rid = i.rid;
+                      if (isLoadingPic ||
+                          (rid != null && !_loadingDynPicRids.add(rid))) {
+                        return;
+                      }
+                      isLoadingPic = true;
+                      try {
+                        final res = await DynamicsHttp.dynPic(rid);
                         if (res case Success(:final response)) {
                           if (Platform.isAndroid) {
                             i.pics = response;
@@ -334,7 +354,12 @@ TextSpan? richNode(
                         } else {
                           res.toast();
                         }
-                      });
+                      } finally {
+                        isLoadingPic = false;
+                        if (rid != null) {
+                          _loadingDynPicRids.remove(rid);
+                        }
+                      }
                     },
                 ),
               );
@@ -394,6 +419,9 @@ TextSpan? richNode(
       );
     }
   } catch (err) {
+    if (spanChildren.isNotEmpty) {
+      disposeInlineSpanRecognizers(TextSpan(children: spanChildren));
+    }
     if (kDebugMode) debugPrint('❌rich_node_panel err: $err');
     return null;
   }

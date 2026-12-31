@@ -11,10 +11,10 @@ import {
   FlutterPluginBinding,
 } from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/FlutterPlugin';
 import { common } from '@kit.AbilityKit';
-import { uniformTypeDescriptor as utd } from '@kit.ArkData';
+import lazy { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
-import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { systemShare } from '@kit.ShareKit';
+import lazy { photoAccessHelper } from '@kit.MediaLibraryKit';
+import lazy { systemShare } from '@kit.ShareKit';
 
 const WRITE_RETRY_BYTES: number = 64 * 1024;
 const SHARE_CLEANUP_GRACE_MS: number = 10000;
@@ -39,10 +39,15 @@ class ShareTempFileLease {
     }, SHARE_MAX_TTL_MS);
   }
 
+  isRemoved(): boolean {
+    return this.removed;
+  }
+
   attach(controller: systemShare.ShareController): void {
+    if (this.removed) return;
     this.controller = controller;
-    controller.on('shareCompleted', this.onFinished);
-    controller.on('dismiss', this.onFinished);
+    try { controller.on('shareCompleted', this.onFinished); } catch (_) {}
+    try { controller.on('dismiss', this.onFinished); } catch (_) {}
   }
 
   private scheduleCleanup(): void {
@@ -68,7 +73,7 @@ class ShareTempFileLease {
       try { this.controller.off('dismiss', this.onFinished); } catch (_) {}
       this.controller = null;
     }
-    try { fs.unlinkSync(this.path); } catch (_) {}
+    fs.unlink(this.path).catch((): void => {});
     this.onDispose();
   }
 }
@@ -76,27 +81,33 @@ class ShareTempFileLease {
 export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, MethodCallHandler {
   private methodChannel: MethodChannel | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
+  private detached: boolean = false;
   private nextTempId: number = 0;
   private activeLeases: Set<ShareTempFileLease> = new Set<ShareTempFileLease>();
+  private pickedTempFiles: Array<string> = [];
+  private orphanSweepDone: boolean = false;
 
   getUniqueClassName(): string {
     return 'BiliMediaExportPlugin';
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.detached = false;
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/media_export');
     this.methodChannel.setMethodCallHandler(this);
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
+    this.detached = true;
+    this.orphanSweepDone = false;
     this.methodChannel?.setMethodCallHandler(null);
     this.methodChannel = null;
     this.clearLeases();
+    this.clearPickedTempFiles();
   }
 
   onAttachedToAbility(binding: AbilityPluginBinding): void {
     this.abilityContext = binding.getAbility().context;
-    this.sweepOrphanTempFiles(this.abilityContext);
   }
 
   onDetachedFromAbility(): void {
@@ -112,10 +123,33 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
   }
 
-  private sweepOrphanTempFiles(ctx: common.UIAbilityContext): void {
+  private clearPickedTempFiles(): void {
+    const files: Array<string> = this.pickedTempFiles;
+    this.pickedTempFiles = [];
+    for (let i: number = 0; i < files.length; i++) {
+      fs.unlink(files[i]).catch((): void => {});
+    }
+  }
+
+  private replySuccess(result: MethodResult, value: Object | null): void {
+    if (this.detached) return;
+    try {
+      result.success(value);
+    } catch (_) {}
+  }
+
+  private replyError(result: MethodResult, code: string, message: string): void {
+    if (this.detached) return;
+    try {
+      result.error(code, message, null);
+    } catch (_) {}
+  }
+
+  private async sweepOrphanTempFiles(ctx: common.UIAbilityContext): Promise<void> {
+    this.orphanSweepDone = true;
     try {
       const dir: string = ctx.cacheDir;
-      const entries: Array<string> = fs.listFileSync(dir);
+      const entries: Array<string> = await fs.listFile(dir);
       const cutoffSec: number = Math.floor((Date.now() - SHARE_MAX_TTL_MS) / 1000);
       for (let i: number = 0; i < entries.length; i++) {
         const name: string = entries[i];
@@ -128,9 +162,9 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         }
         const fullPath: string = dir + '/' + name;
         try {
-          const st: fs.Stat = fs.statSync(fullPath);
+          const st: fs.Stat = await fs.stat(fullPath);
           if (st.mtime < cutoffSec) {
-            fs.unlinkSync(fullPath);
+            await fs.unlink(fullPath);
           }
         } catch (_) {}
       }
@@ -140,12 +174,59 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
   onMethodCall(call: MethodCall, result: MethodResult): void {
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx === null) {
-      result.success(false);
+      if (call.method === 'pickFiles') {
+        result.success([]);
+      } else if (
+        call.method === 'pickDirectory' ||
+        call.method === 'saveBytesWithPicker' ||
+        call.method === 'saveFileToGallery'
+      ) {
+        result.success(null);
+      } else {
+        result.success(false);
+      }
+      return;
+    }
+
+    if (
+      !this.orphanSweepDone &&
+      (call.method === 'saveFileToGallery' ||
+        call.method === 'saveImageToGallery' ||
+        call.method === 'shareText' ||
+        call.method === 'shareImageBytes' ||
+        call.method === 'shareFile' ||
+        call.method === 'exportFileWithPicker' ||
+        call.method === 'saveBytesWithPicker')
+    ) {
+      this.sweepOrphanTempFiles(ctx).catch((): void => {});
+    }
+
+    if (call.method === 'saveFileToGallery') {
+      const sourcePath: string = typeof call.argument('sourcePath') === 'string'
+        ? call.argument('sourcePath') as string
+        : '';
+      const isVideo: boolean = call.argument('isVideo') === true;
+      const ext: string = this.sanitizeExtension(
+        typeof call.argument('ext') === 'string'
+          ? call.argument('ext') as string
+          : (isVideo ? 'mp4' : 'png'),
+      );
+      const title: string = typeof call.argument('title') === 'string' && (call.argument('title') as string).length > 0
+        ? call.argument('title') as string
+        : 'PiliPlus';
+      if (sourcePath.length === 0) {
+        result.success(null);
+        return;
+      }
+      this.saveFileToGallery(ctx, sourcePath, ext, title, isVideo)
+        .then((savedUri: string | null): void => this.replySuccess(result, savedUri))
+        .catch((err: Object): void => this.replyError(result, 'GALLERY_FAILED', String(err)));
       return;
     }
 
     if (call.method === 'saveImageToGallery') {
-      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const rawBytes: Object | null | undefined = call.argument('bytes');
+      const bytes: Uint8Array | null = rawBytes instanceof Uint8Array ? rawBytes : null;
       const ext: string = this.sanitizeExtension(
         typeof call.argument('ext') === 'string' ? call.argument('ext') as string : 'png',
       );
@@ -157,8 +238,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         return;
       }
       this.saveImage(ctx, bytes, ext, title)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('GALLERY_FAILED', String(err), null));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((err: Object): void => this.replyError(result, 'GALLERY_FAILED', String(err)));
       return;
     }
 
@@ -177,13 +258,14 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         return;
       }
       this.shareText(ctx, text, title, description)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((err: Object): void => this.replyError(result, 'SHARE_FAILED', String(err)));
       return;
     }
 
     if (call.method === 'shareImageBytes') {
-      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const rawBytes: Object | null | undefined = call.argument('bytes');
+      const bytes: Uint8Array | null = rawBytes instanceof Uint8Array ? rawBytes : null;
       const ext: string = this.sanitizeExtension(
         typeof call.argument('ext') === 'string' ? call.argument('ext') as string : 'png',
       );
@@ -198,8 +280,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         return;
       }
       this.shareImageBytes(ctx, bytes, ext, title, description)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((err: Object): void => this.replyError(result, 'SHARE_FAILED', String(err)));
       return;
     }
 
@@ -215,8 +297,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         return;
       }
       this.shareFile(ctx, filePath, title)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('SHARE_FAILED', String(err), null));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((err: Object): void => this.replyError(result, 'SHARE_FAILED', String(err)));
       return;
     }
 
@@ -230,14 +312,19 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       const suffix: string = typeof call.argument('suffix') === 'string'
         ? call.argument('suffix') as string
         : '.mp4';
+      if (sourcePath.length === 0) {
+        result.success(false);
+        return;
+      }
       this.exportFile(ctx, sourcePath, fileName, suffix)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('EXPORT_FAILED', String(err), null));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((err: Object): void => this.replyError(result, 'EXPORT_FAILED', String(err)));
       return;
     }
 
     if (call.method === 'saveBytesWithPicker') {
-      const bytes: Uint8Array | null = call.argument('bytes') as Uint8Array | null;
+      const rawBytes: Object | null | undefined = call.argument('bytes');
+      const bytes: Uint8Array | null = rawBytes instanceof Uint8Array ? rawBytes : null;
       const fileName: string = typeof call.argument('fileName') === 'string'
         ? call.argument('fileName') as string
         : 'export.bin';
@@ -245,12 +332,12 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         ? call.argument('suffix') as string
         : '.bin';
       if (bytes === null) {
-        result.success(false);
+        result.success(null);
         return;
       }
       this.saveBytes(ctx, bytes, fileName, suffix)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((err: Object): void => result.error('EXPORT_FAILED', String(err), null));
+        .then((savedUri: string | null): void => this.replySuccess(result, savedUri))
+        .catch((err: Object): void => this.replyError(result, 'EXPORT_FAILED', String(err)));
       return;
     }
 
@@ -269,15 +356,15 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         }
       }
       this.pickFiles(ctx, allowMultiple, withData, allowedExtensions)
-        .then((files: Array<Record<string, Object>>): void => result.success(files))
-        .catch((err: Object): void => result.error('PICK_FAILED', String(err), null));
+        .then((files: Array<Record<string, Object>>): void => this.replySuccess(result, files))
+        .catch((err: Object): void => this.replyError(result, 'PICK_FAILED', String(err)));
       return;
     }
 
     if (call.method === 'pickDirectory') {
       this.pickDirectory(ctx)
-        .then((dirUri: string | null): void => result.success(dirUri))
-        .catch((): void => result.success(null));
+        .then((dirUri: string | null): void => this.replySuccess(result, dirUri))
+        .catch((): void => this.replySuccess(result, null));
       return;
     }
 
@@ -297,6 +384,115 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     return 'png';
   }
 
+  private isUserCancelError(err: Object | null | undefined): boolean {
+    if (err === null || err === undefined) return false;
+    if (typeof err === 'object') {
+      const rec: Record<string, Object> = err as Record<string, Object>;
+      const code: Object | undefined = rec['code'];
+      if (code === 14000011 || code === '14000011') {
+        return true;
+      }
+      const message: Object | undefined = rec['message'];
+      if (typeof message === 'string') {
+        const lower: string = message.toLowerCase();
+        if (lower.includes('cancel') || lower.includes('user reject') || lower.includes('user denied')) {
+          return true;
+        }
+      }
+    }
+    const text: string = String(err).toLowerCase();
+    return text.includes('14000011') || text.includes('cancel');
+  }
+
+  private async requestGalleryCreationUri(
+    helper: photoAccessHelper.PhotoAccessHelper,
+    srcUri: string,
+    title: string,
+    ext: string,
+    photoType: photoAccessHelper.PhotoType,
+  ): Promise<string> {
+    if (typeof helper.showSingleAssetCreationDialogEx === 'function') {
+      const setting: photoAccessHelper.CreationSetting = {
+        title: title,
+        fileNameExtension: ext,
+        photoType: photoType,
+      };
+      return await helper.showSingleAssetCreationDialogEx(srcUri, setting, true);
+    }
+    const config: photoAccessHelper.PhotoCreationConfig = {
+      title: title,
+      fileNameExtension: ext,
+      photoType: photoType,
+    };
+    const uris: Array<string> = await helper.showAssetsCreationDialog([srcUri], [config]);
+    return uris.length > 0 ? uris[0] : '';
+  }
+
+  private async saveFileToGallery(
+    ctx: common.UIAbilityContext,
+    sourcePath: string,
+    ext: string,
+    title: string,
+    isVideo: boolean,
+  ): Promise<string | null> {
+    let resolvedExt: string = ext;
+    if (!isVideo) {
+      let probeFile: fs.File | null = null;
+      try {
+        probeFile = await fs.open(sourcePath, fs.OpenMode.READ_ONLY);
+        const headBuf: ArrayBuffer = new ArrayBuffer(64);
+        const n: number = await fs.read(probeFile.fd, headBuf, { offset: 0, length: 64 });
+        if (n > 0) {
+          resolvedExt = this.detectImageExtension(new Uint8Array(headBuf, 0, n), ext);
+        }
+      } catch (_) {
+      } finally {
+        if (probeFile !== null) {
+          try { await fs.close(probeFile); } catch (_) {}
+        }
+      }
+    }
+
+    let helper: photoAccessHelper.PhotoAccessHelper | null = null;
+    let destFile: fs.File | null = null;
+    try {
+      helper = photoAccessHelper.getPhotoAccessHelper(ctx);
+      let destUri: string = '';
+      try {
+        const srcUri: string = fileUri.getUriFromPath(sourcePath);
+        const photoType: photoAccessHelper.PhotoType = isVideo
+          ? photoAccessHelper.PhotoType.VIDEO
+          : photoAccessHelper.PhotoType.IMAGE;
+        destUri = await this.requestGalleryCreationUri(helper, srcUri, title, resolvedExt, photoType);
+      } catch (err) {
+        if (this.isUserCancelError(err)) return null;
+        if (err instanceof Error) {
+          throw err;
+        }
+        throw new Error(String(err));
+      }
+      if (typeof destUri !== 'string' || destUri.length === 0) return null;
+      destFile = await fs.open(
+        destUri,
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+      );
+      await fs.copyFile(sourcePath, destFile.fd);
+      return destUri;
+    } finally {
+      if (destFile !== null) {
+        try { await fs.close(destFile); } catch (_) {}
+      }
+      if (helper !== null) {
+        try { await helper.release(); } catch (_) {}
+      }
+    }
+  }
+
+  private async writeBytesToPath(path: string, bytes: Uint8Array): Promise<void> {
+    const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    await this.writeFileChunked(path, data);
+  }
+
   private async saveImage(
     ctx: common.UIAbilityContext,
     bytes: Uint8Array,
@@ -307,23 +503,38 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     const tempId: number = ++this.nextTempId;
     const tempPath: string = ctx.cacheDir + '/photo-export-' + String(Date.now()) + '-' + String(tempId) + '.' + resolvedExt;
     let helper: photoAccessHelper.PhotoAccessHelper | null = null;
+    let destFile: fs.File | null = null;
     try {
-      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      await this.writeFileChunked(tempPath, data);
+      await this.writeBytesToPath(tempPath, bytes);
       helper = photoAccessHelper.getPhotoAccessHelper(ctx);
-      const destUri: string = await helper.showSingleAssetCreationDialogEx(
-        fileUri.getUriFromPath(tempPath),
-        {
-          title: title,
-          fileNameExtension: resolvedExt,
-          photoType: photoAccessHelper.PhotoType.IMAGE,
-        },
-        true,
-      );
+      let destUri: string = '';
+      try {
+        const srcUri: string = fileUri.getUriFromPath(tempPath);
+        destUri = await this.requestGalleryCreationUri(
+          helper,
+          srcUri,
+          title,
+          resolvedExt,
+          photoAccessHelper.PhotoType.IMAGE,
+        );
+      } catch (err) {
+        if (this.isUserCancelError(err)) return false;
+        if (err instanceof Error) {
+          throw err;
+        }
+        throw new Error(String(err));
+      }
       if (typeof destUri !== 'string' || destUri.length === 0) return false;
-      await this.writeFileChunked(destUri, data);
+      destFile = await fs.open(
+        destUri,
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+      );
+      await fs.copyFile(tempPath, destFile.fd);
       return true;
     } finally {
+      if (destFile !== null) {
+        try { await fs.close(destFile); } catch (_) {}
+      }
       if (helper !== null) {
         try { await helper.release(); } catch (_) {}
       }
@@ -424,6 +635,9 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     try {
       const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       await this.writeFileChunked(tempPath, data);
+      if (lease.isRemoved() || this.abilityContext !== ctx) {
+        return false;
+      }
       const uri: string = fileUri.getUriFromPath(tempPath);
       const mimeType: string = this.resolveUtd('.' + detectedExt, utd.UniformDataType.IMAGE);
       const canThumbnail: boolean = detectedExt !== 'svg' && !(detectedExt === 'gif' && bytes.byteLength > 8 * 1024 * 1024);
@@ -445,6 +659,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     } finally {
       if (!handedToSystem) {
         lease.remove();
+        // Also unlink directly in case clearLeases() marked lease.removed before writeFileChunked created the file.
+        try { await fs.unlink(tempPath); } catch (_) {}
       }
     }
   }
@@ -478,14 +694,61 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
 
   private async pickDirectory(ctx: common.UIAbilityContext): Promise<string | null> {
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    this.sweepOrphanTempFiles(ctx).catch((): void => {});
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.selectMode = picker.DocumentSelectMode.FOLDER;
     options.maxSelectNumber = 1;
-    const uris: Array<string> = await documentPicker.select(options);
+    let uris: Array<string> = [];
+    try {
+      uris = await documentPicker.select(options);
+    } catch (err) {
+      if (this.isUserCancelError(err)) return null;
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     if (uris.length === 0 || uris[0].length === 0) {
       return null;
     }
+    try {
+      const resolvedPath: string = new fileUri.FileUri(uris[0]).path;
+      if (resolvedPath.length > 0) {
+        return resolvedPath;
+      }
+    } catch (_) {}
     return uris[0];
+  }
+
+  private sliceUtf16Safe(value: string, maxLen: number): string {
+    if (value.length <= maxLen) return value;
+    let end: number = maxLen;
+    if (end > 0) {
+      const lastCode: number = value.charCodeAt(end - 1);
+      if (lastCode >= 0xD800 && lastCode <= 0xDBFF) {
+        end--;
+      }
+    }
+    return value.substring(0, end);
+  }
+
+  private sanitizePickFileName(rawName: string): string {
+    const cleaned: string = rawName.replace(/[\/\\\0]/g, '_');
+    if (cleaned.length === 0 || cleaned === '.' || cleaned === '..') {
+      return 'file';
+    }
+    const maxLen: number = 64;
+    if (cleaned.length <= maxLen) {
+      return cleaned;
+    }
+    const lastDot: number = cleaned.lastIndexOf('.');
+    if (lastDot > 0 && lastDot < cleaned.length - 1 && cleaned.length - lastDot <= 16) {
+      const ext: string = cleaned.substring(lastDot);
+      const stem: string = this.sliceUtf16Safe(cleaned, maxLen - ext.length);
+      return (stem.length > 0 ? stem : 'file') + ext;
+    }
+    const truncated: string = this.sliceUtf16Safe(cleaned, maxLen);
+    return truncated.length > 0 ? truncated : 'file';
   }
 
   private async pickFiles(
@@ -495,67 +758,112 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     allowedExtensions: Array<string>,
   ): Promise<Array<Record<string, Object>>> {
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+    this.sweepOrphanTempFiles(ctx).catch((): void => {});
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.maxSelectNumber = allowMultiple ? 20 : 1;
     if (allowedExtensions.length > 0) {
       options.fileSuffixFilters = allowedExtensions;
     }
-    const uris: Array<string> = await documentPicker.select(options);
+    let uris: Array<string> = [];
+    try {
+      uris = await documentPicker.select(options);
+    } catch (err) {
+      if (this.isUserCancelError(err)) return [];
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     const out: Array<Record<string, Object>> = [];
-    for (let i: number = 0; i < uris.length; i++) {
-      const rawUri: string = uris[i];
-      if (rawUri.length === 0) continue;
-      let fileName: string = 'file';
-      try {
-        const uriObj: fileUri.FileUri = new fileUri.FileUri(rawUri);
-        if (uriObj.name.length > 0) fileName = uriObj.name;
-      } catch (_) {
-        const idx: number = rawUri.lastIndexOf('/');
-        if (idx >= 0 && idx + 1 < rawUri.length) {
-          try { fileName = decodeURIComponent(rawUri.substring(idx + 1)); } catch (_) {
-            fileName = rawUri.substring(idx + 1);
+    const createdPaths: Array<string> = [];
+    try {
+      for (let i: number = 0; i < uris.length; i++) {
+        const rawUri: string = uris[i];
+        if (rawUri.length === 0) continue;
+        let fileName: string = 'file';
+        try {
+          const uriObj: fileUri.FileUri = new fileUri.FileUri(rawUri);
+          if (uriObj.name.length > 0) fileName = uriObj.name;
+        } catch (_) {
+          const idx: number = rawUri.lastIndexOf('/');
+          if (idx >= 0 && idx + 1 < rawUri.length) {
+            try { fileName = decodeURIComponent(rawUri.substring(idx + 1)); } catch (_) {
+              fileName = rawUri.substring(idx + 1);
+            }
           }
         }
-      }
-      const safeName: string = fileName.replace(/[\/\\\0]/g, '_');
-      const tempId: number = ++this.nextTempId;
-      const destPath: string = ctx.cacheDir + '/pili-pick-' + String(Date.now()) + '-' + String(tempId) + '-' + safeName;
-      let srcFile: fs.File | null = null;
-      let dstFile: fs.File | null = null;
-      let fileSize: number = 0;
-      try {
-        srcFile = fs.openSync(rawUri, fs.OpenMode.READ_ONLY);
-        const st: fs.Stat = fs.statSync(srcFile.fd);
-        fileSize = st.size;
-        dstFile = fs.openSync(
-          destPath,
-          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
-        );
-        await fs.copyFile(srcFile.fd, dstFile.fd);
-      } finally {
-        if (srcFile !== null) { try { fs.closeSync(srcFile); } catch (_) {} }
-        if (dstFile !== null) { try { fs.closeSync(dstFile); } catch (_) {} }
-      }
-      const entry: Record<string, Object> = {
-        'name': fileName,
-        'path': destPath,
-        'size': fileSize,
-        'identifier': rawUri,
-      };
-      if (withData && fileSize > 0 && fileSize <= 64 * 1024 * 1024) {
-        let rf: fs.File | null = null;
+        const safeName: string = this.sanitizePickFileName(fileName);
+        const tempId: number = ++this.nextTempId;
+        const destPath: string = ctx.cacheDir + '/pili-pick-' + String(Date.now()) + '-' + String(tempId) + '-' + safeName;
+        let srcFile: fs.File | null = null;
+        let dstFile: fs.File | null = null;
+        let fileSize: number = 0;
+        let copied: boolean = false;
         try {
-          rf = fs.openSync(destPath, fs.OpenMode.READ_ONLY);
-          const buf: ArrayBuffer = new ArrayBuffer(fileSize);
-          const readLen: number = fs.readSync(rf.fd, buf);
-          entry['bytes'] = new Uint8Array(buf, 0, Math.max(0, readLen));
+          srcFile = await fs.open(rawUri, fs.OpenMode.READ_ONLY);
+          const st: fs.Stat = await fs.stat(srcFile.fd);
+          fileSize = st.size;
+          dstFile = await fs.open(
+            destPath,
+            fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+          );
+          await fs.copyFile(srcFile.fd, dstFile.fd);
+          copied = true;
+          createdPaths.push(destPath);
         } finally {
-          if (rf !== null) { try { fs.closeSync(rf); } catch (_) {} }
+          if (srcFile !== null) { try { await fs.close(srcFile); } catch (_) {} }
+          if (dstFile !== null) { try { await fs.close(dstFile); } catch (_) {} }
+          if (!copied) { try { await fs.unlink(destPath); } catch (_) {} }
         }
+        const entry: Record<string, Object> = {
+          'name': fileName,
+          'path': destPath,
+          'size': fileSize,
+          'identifier': rawUri,
+        };
+        if (withData && fileSize === 0) {
+          entry['bytes'] = new Uint8Array(0);
+        } else if (withData && fileSize > 0 && fileSize <= 64 * 1024 * 1024) {
+          let rf: fs.File | null = null;
+          try {
+            rf = await fs.open(destPath, fs.OpenMode.READ_ONLY);
+            const outBytes: Uint8Array = new Uint8Array(fileSize);
+            const chunkSize: number = Math.min(fileSize, 1024 * 1024);
+            const chunkBuf: ArrayBuffer = new ArrayBuffer(chunkSize);
+            let totalRead: number = 0;
+            while (totalRead < fileSize) {
+              const toRead: number = Math.min(chunkSize, fileSize - totalRead);
+              const n: number = await fs.read(rf.fd, chunkBuf, { offset: totalRead, length: toRead });
+              if (n <= 0) break;
+              outBytes.set(new Uint8Array(chunkBuf, 0, n), totalRead);
+              totalRead += n;
+            }
+            entry['bytes'] = totalRead === fileSize ? outBytes : outBytes.subarray(0, totalRead);
+          } finally {
+            if (rf !== null) { try { await fs.close(rf); } catch (_) {} }
+          }
+        }
+        out.push(entry);
       }
-      out.push(entry);
+      if (this.detached) {
+        for (let i: number = 0; i < createdPaths.length; i++) {
+          try { await fs.unlink(createdPaths[i]); } catch (_) {}
+        }
+        return [];
+      }
+      for (let i: number = 0; i < createdPaths.length; i++) {
+        this.pickedTempFiles.push(createdPaths[i]);
+      }
+      return out;
+    } catch (err) {
+      for (let i: number = 0; i < createdPaths.length; i++) {
+        try { await fs.unlink(createdPaths[i]); } catch (_) {}
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
     }
-    return out;
   }
 
   private async exportFile(
@@ -568,9 +876,18 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
     options.newFileNames = [fileName];
     options.fileSuffixChoices = [suffix];
-    const targets: Array<string> = await documentPicker.save(options);
+    let targets: Array<string> = [];
+    try {
+      targets = await documentPicker.save(options);
+    } catch (err) {
+      if (this.isUserCancelError(err)) return false;
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     if (targets.length === 0) return false;
-    const targetFile: fs.File = fs.openSync(
+    const targetFile: fs.File = await fs.open(
       targets[0],
       fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
     );
@@ -578,7 +895,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       await fs.copyFile(sourcePath, targetFile.fd);
       return true;
     } finally {
-      try { fs.closeSync(targetFile); } catch (_) {}
+      try { await fs.close(targetFile); } catch (_) {}
     }
   }
 
@@ -587,16 +904,25 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     bytes: Uint8Array,
     fileName: string,
     suffix: string,
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
     const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
     options.newFileNames = [fileName];
     options.fileSuffixChoices = [suffix];
-    const targets: Array<string> = await documentPicker.save(options);
-    if (targets.length === 0) return false;
+    let targets: Array<string> = [];
+    try {
+      targets = await documentPicker.save(options);
+    } catch (err) {
+      if (this.isUserCancelError(err)) return null;
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
+    if (targets.length === 0 || targets[0].length === 0) return null;
     const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     await this.writeFileChunked(targets[0], data);
-    return true;
+    return targets[0];
   }
 
   private async writeFileChunked(path: string, data: ArrayBuffer): Promise<void> {
@@ -617,7 +943,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         offset += written;
       }
     } finally {
-      try { fs.closeSync(file); } catch (_) {}
+      try { await fs.close(file); } catch (_) {}
     }
   }
 }

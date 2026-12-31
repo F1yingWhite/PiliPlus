@@ -687,6 +687,19 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
 
   @override
   void dispose() {
+    if (_scaleGestureRecognizer.onStart == _onScaleStart) {
+      _scaleGestureRecognizer.onStart = null;
+    }
+    if (_scaleGestureRecognizer.onUpdate == _onScaleUpdate) {
+      _scaleGestureRecognizer.onUpdate = null;
+    }
+    if (_scaleGestureRecognizer.onEnd == _onScaleEnd) {
+      _scaleGestureRecognizer.onEnd = null;
+    }
+    _animation?.removeListener(_handleInertiaAnimation);
+    _animation = null;
+    _scaleAnimation?.removeListener(_handleScaleAnimation);
+    _scaleAnimation = null;
     _controller.dispose();
     _scaleController.dispose();
     _transformer.removeListener(_handleTransformation);

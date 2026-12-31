@@ -61,25 +61,37 @@ class SearchPgcItem extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text.rich(
-                      TextSpan(
-                        children: item.title
-                            .map(
-                              (e) => TextSpan(
-                                text: e.text,
-                                style: TextStyle(
-                                  color: e.isEm
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurface,
+                    Flexible(
+                      child: Text.rich(
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        TextSpan(
+                          children: item.title
+                              .map(
+                                (e) => TextSpan(
+                                  text: e.text,
+                                  style: TextStyle(
+                                    color: e.isEm
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurface,
+                                  ),
                                 ),
-                              ),
-                            )
-                            .toList(),
+                              )
+                              .toList(),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Text('评分:${item.mediaScore?['score']}', style: style),
+                    const SizedBox(height: 6),
+                    if (item.mediaScore?['score'] case final score?)
+                      Text(
+                        '评分:$score',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style,
+                      ),
                     Text.rich(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: style,
                       TextSpan(
                         children: [
@@ -92,6 +104,8 @@ class SearchPgcItem extends StatelessWidget {
                       ),
                     ),
                     Text.rich(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: style,
                       TextSpan(
                         children: [

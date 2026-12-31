@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 class SubController extends CommonListController<SubData, SubItemModel> {
   late final account = Accounts.main;
+  final Set<int> _cancelingIds = {};
 
   @override
   void onInit() {
@@ -29,9 +30,15 @@ class SubController extends CommonListController<SubData, SubItemModel> {
 
   // 取消订阅
   void cancelSub(SubItemModel subFolderItem) {
+    final context = Get.context;
+    if (context == null || !context.mounted) return;
+    final id = subFolderItem.id;
+    final type = subFolderItem.type;
+    if (id == null || type == null) return;
+    if (_cancelingIds.contains(id)) return;
     showDialog(
-      context: Get.context!,
-      builder: (context) => AlertDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
         title: const Text('提示'),
         content: const Text('确定取消订阅吗？'),
         actions: [
@@ -39,24 +46,33 @@ class SubController extends CommonListController<SubData, SubItemModel> {
             onPressed: Get.back,
             child: Text(
               '取消',
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
+              style: TextStyle(
+                color: Theme.of(dialogContext).colorScheme.outline,
+              ),
             ),
           ),
           TextButton(
             onPressed: () async {
-              final res = await FavHttp.cancelSub(
-                id: subFolderItem.id!,
-                type: subFolderItem.type!,
-              );
-              if (res.isSuccess) {
-                loadingState
-                  ..value.data!.remove(subFolderItem)
-                  ..refresh();
-                SmartDialog.showToast('取消订阅成功');
-              } else {
-                res.toast();
-              }
               Get.back();
+              if (!_cancelingIds.add(id)) return;
+              try {
+                final res = await FavHttp.cancelSub(
+                  id: id,
+                  type: type,
+                );
+                if (isClosed) return;
+                if (res.isSuccess) {
+                  if (loadingState.value.dataOrNull?.remove(subFolderItem) ??
+                      false) {
+                    loadingState.refresh();
+                  }
+                  SmartDialog.showToast('取消订阅成功');
+                } else {
+                  res.toast();
+                }
+              } finally {
+                _cancelingIds.remove(id);
+              }
             },
             child: const Text('确定'),
           ),

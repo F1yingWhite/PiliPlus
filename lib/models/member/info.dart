@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class MemberInfoModel {
   MemberInfoModel({
@@ -31,22 +32,24 @@ class MemberInfoModel {
   int? isSeniorMember;
 
   MemberInfoModel.fromJson(Map<String, dynamic> json) {
-    mid = json['mid'];
+    mid = safeToInt(json['mid']);
     name = json['name'];
     sex = json['sex'];
     face = json['face'];
     sign = json['sign'];
-    level = json['level'];
+    level = safeToInt(json['level']);
     isFollowed = json['is_followed'];
     topPhoto = json['top_photo'];
-    official = json['official'] == null
-        ? null
-        : BaseOfficialVerify.fromJson(json['official']);
-    vip = Vip.fromJson(json['vip']);
-    liveRoom = json['live_room'] != null
+    official = json['official'] is Map<String, dynamic>
+        ? BaseOfficialVerify.fromJson(json['official'])
+        : null;
+    vip = json['vip'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip'])
+        : null;
+    liveRoom = json['live_room'] is Map<String, dynamic>
         ? LiveRoom.fromJson(json['live_room'])
         : null;
-    isSeniorMember = json['is_senior_member'];
+    isSeniorMember = safeToInt(json['is_senior_member']);
   }
 }
 
@@ -72,15 +75,15 @@ class LiveRoom {
   WatchedShow? watchedShow;
 
   LiveRoom.fromJson(Map<String, dynamic> json) {
-    roomStatus = json['roomStatus'];
-    liveStatus = json['liveStatus'];
+    roomStatus = safeToInt(json['roomStatus']);
+    liveStatus = safeToInt(json['liveStatus']);
     url = json['url'];
     title = json['title'];
     cover = json['cover'];
-    roomId = json['roomid'];
-    roundStatus = json['roundStatus'];
-    watchedShow = json['watched_show'] == null
-        ? null
-        : WatchedShow.fromJson(json['watched_show']);
+    roomId = safeToInt(json['roomid']);
+    roundStatus = safeToInt(json['roundStatus']);
+    watchedShow = json['watched_show'] is Map<String, dynamic>
+        ? WatchedShow.fromJson(json['watched_show'])
+        : null;
   }
 }

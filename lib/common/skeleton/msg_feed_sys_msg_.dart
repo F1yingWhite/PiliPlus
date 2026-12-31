@@ -6,7 +6,7 @@ class MsgFeedSysMsgSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onInverseSurface;
+    final color = Skeleton.blockColor(ColorScheme.of(context));
     return Skeleton(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models_new/video/video_ai_conclusion/model_result.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
@@ -33,6 +34,7 @@ class AiConclusionPanel extends CommonSlidePage {
         key: key,
         shrinkWrap: !tap,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: tap ? const ScrollCacheExtent.pixels(600) : null,
         slivers: [
           if (res.summary?.isNotEmpty == true) ...[
             SliverToBoxAdapter(
@@ -68,7 +70,7 @@ class AiConclusionPanel extends CommonSlidePage {
                     children: [
                       if (index != 0) const SizedBox(height: 10),
                       Text(
-                        item.title!,
+                        item.title ?? '',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: theme.bold,
@@ -77,47 +79,53 @@ class AiConclusionPanel extends CommonSlidePage {
                       ),
                       const SizedBox(height: 6),
                       ...?item.partOutline?.map(
-                        (item) => Wrap(
-                          children: [
-                            Text.rich(
-                              TextSpan(
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: theme.colorScheme.onSurface,
-                                  height: 1.5,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: DurationUtils.formatDuration(
-                                      item.timestamp,
-                                    ),
-                                    style: tap
-                                        ? TextStyle(
-                                            color: theme.colorScheme.primary,
-                                          )
-                                        : null,
-                                    recognizer: tap
-                                        ? (NoDeadlineTapGestureRecognizer()
-                                            ..onTap = () {
-                                              try {
-                                                Get.find<VideoDetailController>(
-                                                  tag: Get.arguments['heroTag'],
-                                                ).plPlayerController.seekTo(
-                                                  Duration(
-                                                    seconds: item.timestamp!,
-                                                  ),
-                                                );
-                                              } catch (_) {}
-                                            })
-                                        : null,
+                        (item) {
+                          final timestamp = item.timestamp;
+                          return Wrap(
+                            children: [
+                              ManagedRichText(
+                                TextSpan(
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: theme.colorScheme.onSurface,
+                                    height: 1.5,
                                   ),
-                                  const TextSpan(text: ' '),
-                                  TextSpan(text: item.content!),
-                                ],
+                                  children: [
+                                    TextSpan(
+                                      text: DurationUtils.formatDuration(
+                                        timestamp,
+                                      ),
+                                      style: tap && timestamp != null
+                                          ? TextStyle(
+                                              color: theme.colorScheme.primary,
+                                            )
+                                          : null,
+                                      recognizer: tap && timestamp != null
+                                          ? (NoDeadlineTapGestureRecognizer()
+                                              ..onTap = () {
+                                                try {
+                                                  Get.find<
+                                                    VideoDetailController
+                                                  >(
+                                                    tag: Get
+                                                        .arguments['heroTag'],
+                                                  ).plPlayerController.seekTo(
+                                                    Duration(
+                                                      seconds: timestamp,
+                                                    ),
+                                                  );
+                                                } catch (_) {}
+                                              })
+                                          : null,
+                                    ),
+                                    const TextSpan(text: ' '),
+                                    TextSpan(text: item.content ?? ''),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   );

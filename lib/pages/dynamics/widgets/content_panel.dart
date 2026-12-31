@@ -2,8 +2,8 @@
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
-import 'package:PiliPlus/common/widgets/text_more/text_more.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/rich_node_panel.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
@@ -44,13 +44,15 @@ Widget content(
       children: [
         if (moduleDynamic?.topic case final topic?)
           GestureDetector(
-            onTap: () => Get.toNamed(
-              '/dynTopic',
-              parameters: {
-                'id': topic.id!.toString(),
-                'name': topic.name!,
-              },
-            ),
+            onTap: topic.id == null
+                ? null
+                : () => Get.toNamed(
+                    '/dynTopic',
+                    parameters: {
+                      'id': topic.id!.toString(),
+                      'name': topic.name ?? '',
+                    },
+                  ),
             child: Text.rich(
               TextSpan(
                 children: [
@@ -65,7 +67,7 @@ Widget content(
                       ),
                     ),
                   ),
-                  TextSpan(text: topic.name),
+                  TextSpan(text: topic.name ?? ''),
                 ],
               ),
               style: TextStyle(
@@ -80,7 +82,7 @@ Widget content(
           ),
         if (richNodes != null)
           isDetail && floor == 1
-              ? SelectionText.rich(
+              ? ManagedRichText.selection(
                   richNodes,
                   style: isSave
                       ? const TextStyle(fontSize: 15)
@@ -93,7 +95,7 @@ Widget content(
                           item.modules.moduleDynamic,
                         ),
                 )
-              : TextMore.rich(
+              : ManagedRichText.more(
                   style: floor == 1
                       ? const TextStyle(fontSize: 15)
                       : const TextStyle(fontSize: 14),

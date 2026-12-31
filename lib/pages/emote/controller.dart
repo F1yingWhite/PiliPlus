@@ -6,7 +6,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class EmotePanelController extends CommonListController<List<Package>?, Package>
-    with GetSingleTickerProviderStateMixin {
+    with GetTickerProviderStateMixin {
   TabController? tabController;
 
   @override
@@ -17,6 +17,9 @@ class EmotePanelController extends CommonListController<List<Package>?, Package>
 
   @override
   bool customHandleResponse(bool isRefresh, Success<List<Package>?> response) {
+    if (isClosed) return true;
+    tabController?.dispose();
+    tabController = null;
     if (response.response?.isNotEmpty == true) {
       tabController = TabController(
         length: response.response!.length,
@@ -34,6 +37,7 @@ class EmotePanelController extends CommonListController<List<Package>?, Package>
   @override
   void onClose() {
     tabController?.dispose();
+    tabController = null;
     super.onClose();
   }
 }

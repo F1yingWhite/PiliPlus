@@ -8,6 +8,7 @@ import 'package:PiliPlus/models_new/space/space/official_verify.dart';
 import 'package:PiliPlus/models_new/space/space/pr_info.dart';
 import 'package:PiliPlus/models_new/space/space/relation.dart';
 import 'package:PiliPlus/models_new/space/space/space_tag.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceCard {
   String? mid;
@@ -64,58 +65,64 @@ class SpaceCard {
   });
 
   factory SpaceCard.fromJson(Map<String, dynamic> json) => SpaceCard(
-    mid: json['mid'] as String?,
-    name: json['name'] as String?,
-    face: json['face'] as String?,
-    regtime: json['regtime'] as int?,
-    birthday: json['birthday'] as String?,
-    article: json['article'] as int?,
-    fans: json['fans'] as int?,
-    friend: json['friend'] as int?,
-    attention: json['attention'] as int?,
-    sign: json['sign'] as String?,
-    levelInfo: json['level_info'] == null
-        ? null
-        : LevelInfo.fromJson(json['level_info'] as Map<String, dynamic>),
-    pendant: json['pendant'] == null
-        ? null
-        : Pendant.fromJson(json['pendant'] as Map<String, dynamic>),
-    officialVerify: json['official_verify'] == null
-        ? null
-        : OfficialVerify.fromJson(
+    mid: json['mid'] is String ? json['mid'] as String : null,
+    name: json['name'] is String ? json['name'] as String : null,
+    face: json['face'] is String ? json['face'] as String : null,
+    regtime: safeToInt(json['regtime']),
+    birthday: json['birthday'] is String ? json['birthday'] as String : null,
+    article: safeToInt(json['article']),
+    fans: safeToInt(json['fans']),
+    friend: safeToInt(json['friend']),
+    attention: safeToInt(json['attention']),
+    sign: json['sign'] is String ? json['sign'] as String : null,
+    levelInfo: json['level_info'] is Map<String, dynamic>
+        ? LevelInfo.fromJson(json['level_info'] as Map<String, dynamic>)
+        : null,
+    pendant: json['pendant'] is Map<String, dynamic>
+        ? Pendant.fromJson(json['pendant'] as Map<String, dynamic>)
+        : null,
+    officialVerify: json['official_verify'] is Map<String, dynamic>
+        ? OfficialVerify.fromJson(
             json['official_verify'] as Map<String, dynamic>,
-          ),
-    vip: json['vip'] == null
-        ? null
-        : Vip.fromJson(json['vip'] as Map<String, dynamic>),
-    silence: json['silence'] as int?,
-    endTime: json['end_time'] as int?,
-    silenceUrl: json['silence_url'] as String?,
-    likes: json['likes'] == null
-        ? null
-        : Likes.fromJson(json['likes'] as Map<String, dynamic>),
-    achieve: json['achieve'] == null
-        ? null
-        : Achieve.fromJson(json['achieve'] as Map<String, dynamic>),
-    relation: json['relation'] == null
-        ? null
-        : SpaceRelation.fromJson(json['relation'] as Map<String, dynamic>),
-    liveFansWearing: json['live_fans_wearing'] == null
-        ? null
-        : LiveFansWearing.fromJson(
+          )
+        : null,
+    vip: json['vip'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip'] as Map<String, dynamic>)
+        : null,
+    silence: safeToInt(json['silence']),
+    endTime: safeToInt(json['end_time']),
+    silenceUrl: json['silence_url'] is String
+        ? json['silence_url'] as String
+        : null,
+    likes: json['likes'] is Map<String, dynamic>
+        ? Likes.fromJson(json['likes'] as Map<String, dynamic>)
+        : null,
+    achieve: json['achieve'] is Map<String, dynamic>
+        ? Achieve.fromJson(json['achieve'] as Map<String, dynamic>)
+        : null,
+    relation: json['relation'] is Map<String, dynamic>
+        ? SpaceRelation.fromJson(json['relation'] as Map<String, dynamic>)
+        : null,
+    liveFansWearing: json['live_fans_wearing'] is Map<String, dynamic>
+        ? LiveFansWearing.fromJson(
             json['live_fans_wearing'] as Map<String, dynamic>,
-          ),
-    spaceTag: (json['space_tag'] as List<dynamic>?)
-        ?.where((e) => const ['location', 'real_name'].contains(e['type']))
-        .map((e) => SpaceTag.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    prInfo: json['pr_info'] == null
-        ? null
-        : SpacePrInfo.fromJson(json['pr_info'] as Map<String, dynamic>),
-    followingsFollowedUpper: json['followings_followed_upper'] == null
-        ? null
-        : FollowingsFollowedUpper.fromJson(
+          )
+        : null,
+    spaceTag: json['space_tag'] is List
+        ? (json['space_tag'] as List)
+              .whereType<Map<String, dynamic>>()
+              .where((e) => const ['location', 'real_name'].contains(e['type']))
+              .map(SpaceTag.fromJson)
+              .toList()
+        : null,
+    prInfo: json['pr_info'] is Map<String, dynamic>
+        ? SpacePrInfo.fromJson(json['pr_info'] as Map<String, dynamic>)
+        : null,
+    followingsFollowedUpper:
+        json['followings_followed_upper'] is Map<String, dynamic>
+        ? FollowingsFollowedUpper.fromJson(
             json['followings_followed_upper'] as Map<String, dynamic>,
-          ),
+          )
+        : null,
   );
 }

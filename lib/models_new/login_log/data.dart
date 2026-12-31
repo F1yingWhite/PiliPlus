@@ -6,8 +6,11 @@ class LoginLogData {
   LoginLogData({this.list});
 
   factory LoginLogData.fromJson(Map<String, dynamic> json) => LoginLogData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => LoginLogItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LoginLogItem.fromJson)
+              .toList()
+        : null,
   );
 }

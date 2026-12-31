@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/msg/msg_reply/content.dart';
 import 'package:PiliPlus/models_new/msg/msg_reply/user.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class MsgReplyItem {
   int? id;
@@ -19,15 +20,15 @@ class MsgReplyItem {
   });
 
   factory MsgReplyItem.fromJson(Map<String, dynamic> json) => MsgReplyItem(
-    id: json['id'] as int?,
-    user: json['user'] == null
-        ? null
-        : User.fromJson(json['user'] as Map<String, dynamic>),
-    item: json['item'] == null
-        ? null
-        : MsgReplyContent.fromJson(json['item'] as Map<String, dynamic>),
-    counts: json['counts'] as int?,
-    isMulti: json['is_multi'] as int?,
-    replyTime: json['reply_time'] as int?,
+    id: safeToInt(json['id']),
+    user: json['user'] is Map<String, dynamic>
+        ? User.fromJson(json['user'] as Map<String, dynamic>)
+        : null,
+    item: json['item'] is Map<String, dynamic>
+        ? MsgReplyContent.fromJson(json['item'] as Map<String, dynamic>)
+        : null,
+    counts: safeToInt(json['counts']),
+    isMulti: safeToInt(json['is_multi']),
+    replyTime: safeToInt(json['reply_time']),
   );
 }

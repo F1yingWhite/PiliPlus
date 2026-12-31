@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class RelationData {
   int? attribute;
@@ -14,9 +15,9 @@ class RelationData {
   });
 
   factory RelationData.fromJson(Map<String, dynamic> json) => RelationData(
-    attribute: json['attribute'] as int?,
-    mtime: json['mtime'] as int?,
-    tag: (json['tag'] as List<dynamic>?)?.fromCast(),
-    special: json['special'] as int?,
+    attribute: safeToInt(json['attribute']),
+    mtime: safeToInt(json['mtime']),
+    tag: json['tag'] is List ? (json['tag'] as List).fromCast<int>() : null,
+    special: safeToInt(json['special']),
   );
 }

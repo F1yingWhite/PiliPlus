@@ -32,6 +32,7 @@ class _GroupPanelState extends State<GroupPanel> {
   late final Set<int> tags = widget.tags == null
       ? {}
       : Set<int>.from(widget.tags!);
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -51,20 +52,27 @@ class _GroupPanelState extends State<GroupPanel> {
 
   Future<void> onSave() async {
     if (!loadingState.isSuccess) {
-      Get.back();
+      Navigator.of(context).pop();
       return;
     }
+    if (_isSaving) return;
+    _isSaving = true;
     feedBack();
-    // 保存
-    final res = await MemberHttp.addUsers(
-      widget.mid.toString(),
-      tags.isEmpty ? '0' : tags.join(','),
-    );
-    if (res.isSuccess) {
-      SmartDialog.showToast('保存成功');
-      Get.back(result: tags);
-    } else {
-      res.toast();
+    try {
+      // 保存
+      final res = await MemberHttp.addUsers(
+        widget.mid.toString(),
+        tags.isEmpty ? '0' : tags.join(','),
+      );
+      if (!mounted) return;
+      if (res.isSuccess) {
+        SmartDialog.showToast('保存成功');
+        Navigator.of(context).pop(tags);
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isSaving = false;
     }
   }
 
@@ -72,6 +80,7 @@ class _GroupPanelState extends State<GroupPanel> {
     return switch (loadingState) {
       Loading() => m3eLoading,
       Success(:final response) => ListView.builder(
+        addAutomaticKeepAlives: false,
         controller: widget.scrollController,
         itemCount: response.length,
         itemBuilder: (context, index) {

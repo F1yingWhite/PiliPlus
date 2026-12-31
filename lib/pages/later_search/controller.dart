@@ -19,8 +19,10 @@ class LaterSearchController
   @override
   void onInit() {
     final args = Get.arguments;
-    mid = args['mid'];
-    count = args['count'];
+    if (args is Map) {
+      mid = args['mid'];
+      count = args['count'];
+    }
     super.onInit();
   }
 

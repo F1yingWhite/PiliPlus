@@ -34,6 +34,9 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
   late ThemeData theme;
   ColorScheme get colorScheme => theme.colorScheme;
 
+  final Map<String, bool> _coverExists = {};
+  final Set<String> _pendingCoverChecks = {};
+
   @override
   void initState() {
     super.initState();
@@ -41,7 +44,49 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
       LocalIntroController.new,
       tag: Get.arguments['heroTag'],
     );
-    _listener = _controller.index.listen((_) => setState(() {}));
+    _listener = _controller.index.listen((_) {
+      if (mounted) setState(() {});
+    });
+    _prefetchCovers();
+  }
+
+  @override
+  void didUpdateWidget(LocalIntroPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _prefetchCovers();
+  }
+
+  static Future<bool> _fileExists(String filePath) {
+    // Async stat avoids blocking the UI thread; results are cached in _coverExists.
+    // ignore: avoid_slow_async_io
+    return File(filePath).exists();
+  }
+
+  Future<void> _prefetchCovers() async {
+    final pathsToCheck = <String>[];
+    for (final entry in _controller.list) {
+      final coverPath = path.join(entry.entryDirPath, PathUtils.coverName);
+      if (!_coverExists.containsKey(coverPath) &&
+          _pendingCoverChecks.add(coverPath)) {
+        pathsToCheck.add(coverPath);
+      }
+    }
+    if (pathsToCheck.isEmpty) return;
+    final results = await Future.wait(pathsToCheck.map(_fileExists));
+    for (var i = 0; i < pathsToCheck.length; i++) {
+      final p = pathsToCheck[i];
+      _pendingCoverChecks.remove(p);
+      _coverExists[p] = results[i];
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _checkCoverExists(String coverPath) async {
+    if (!_pendingCoverChecks.add(coverPath)) return;
+    final exists = await _fileExists(coverPath);
+    _pendingCoverChecks.remove(coverPath);
+    _coverExists[coverPath] = exists;
+    if (mounted) setState(() {});
   }
 
   @override
@@ -62,6 +107,7 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
     return SliverFixedExtentList.builder(
       itemExtent: 112,
       itemCount: _controller.list.length,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) {
         final item = _controller.list[index];
         return _buildItem(currIndex == index, index, item);
@@ -75,7 +121,11 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
     BiliDownloadEntryInfo entry,
   ) {
     final outline = colorScheme.outline;
-    final cover = File(path.join(entry.entryDirPath, PathUtils.coverName));
+    final coverPath = path.join(entry.entryDirPath, PathUtils.coverName);
+    final hasCover = _coverExists[coverPath];
+    if (hasCover == null) {
+      _checkCoverExists(coverPath);
+    }
     final cacheWidth = entry.pageData?.isCacheWidth ?? false;
     return Padding(
       padding: const .only(bottom: 2),
@@ -98,27 +148,30 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
                 Stack(
                   clipBehavior: .none,
                   children: [
-                    cover.existsSync()
-                        ? ClipRRect(
-                            borderRadius: Style.mdRadius,
-                            child: Image.file(
-                              cover,
-                              width: 160,
-                              height: 100,
-                              fit: .cover,
-                              cacheWidth: cacheWidth
-                                  ? 160.cacheSize(context)
-                                  : null,
-                              cacheHeight: cacheWidth
-                                  ? null
-                                  : 110.cacheSize(context),
-                            ),
-                          )
-                        : NetworkImgLayer(
-                            src: entry.cover,
-                            width: 160,
-                            height: 100,
-                          ),
+                    if (hasCover == true)
+                      ClipRRect(
+                        borderRadius: Style.mdRadius,
+                        child: Image.file(
+                          File(coverPath),
+                          width: 160,
+                          height: 100,
+                          fit: .cover,
+                          cacheWidth: cacheWidth
+                              ? 160.cacheSize(context)
+                              : null,
+                          cacheHeight: cacheWidth
+                              ? null
+                              : 110.cacheSize(context),
+                        ),
+                      )
+                    else if (hasCover == false)
+                      NetworkImgLayer(
+                        src: entry.cover,
+                        width: 160,
+                        height: 100,
+                      )
+                    else
+                      const SizedBox(width: 160, height: 100),
                     PBadge(
                       text: DurationUtils.formatDuration(
                         entry.totalTimeMilli ~/ 1000,

@@ -18,9 +18,10 @@ class SeasonSeriesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final meta = item.meta;
     void onLongPress() => imageSaveDialog(
-      title: item.meta!.name,
-      cover: item.meta!.cover,
+      title: meta?.name,
+      cover: meta?.cover,
     );
     return Material(
       type: MaterialType.transparency,
@@ -43,11 +44,11 @@ class SeasonSeriesCard extends StatelessWidget {
                   NetworkImgLayer(
                     width: 160,
                     height: 100,
-                    src: item.meta!.cover,
+                    src: meta?.cover,
                   ),
                   PBadge(
                     text:
-                        '${item.meta!.seasonId != null ? '合集' : '列表'}: ${item.meta!.total}',
+                        '${meta?.seasonId != null ? '合集' : '列表'}: ${meta?.total ?? 0}',
                     bottom: 6.0,
                     right: 6.0,
                   ),
@@ -63,12 +64,13 @@ class SeasonSeriesCard extends StatelessWidget {
 
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
+    final meta = item.meta;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            item.meta!.name!,
+            meta?.name ?? '',
             textAlign: TextAlign.start,
             style: TextStyle(
               fontSize: theme.textTheme.bodyMedium!.fontSize,
@@ -80,7 +82,7 @@ class SeasonSeriesCard extends StatelessWidget {
           ),
           const Spacer(),
           Text(
-            DateFormatUtils.dateFormat(item.meta!.ptime),
+            DateFormatUtils.dateFormat(meta?.ptime),
             maxLines: 1,
             style: TextStyle(
               fontSize: 12,

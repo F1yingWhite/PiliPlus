@@ -2,6 +2,8 @@ import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models_new/reply/level_info.dart';
 import 'package:PiliPlus/models_new/reply/nameplate.dart';
 import 'package:PiliPlus/models_new/reply/senior.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class ReplyMember {
   String? mid;
@@ -45,37 +47,41 @@ class ReplyMember {
   });
 
   factory ReplyMember.fromJson(Map<String, dynamic> json) => ReplyMember(
-    mid: json['mid'] as String?,
-    uname: json['uname'] as String?,
-    sex: json['sex'] as String?,
-    sign: json['sign'] as String?,
-    avatar: json['avatar'] as String?,
-    rank: json['rank'] as String?,
-    faceNftNew: json['face_nft_new'] as int?,
-    isSeniorMember: json['is_senior_member'] as int?,
-    senior: json['senior'] == null
-        ? null
-        : Senior.fromJson(json['senior'] as Map<String, dynamic>),
-    levelInfo: json['level_info'] == null
-        ? null
-        : LevelInfo.fromJson(json['level_info'] as Map<String, dynamic>),
-    pendant: json['pendant'] == null
-        ? null
-        : Pendant.fromJson(json['pendant'] as Map<String, dynamic>),
-    nameplate: json['nameplate'] == null
-        ? null
-        : Nameplate.fromJson(json['nameplate'] as Map<String, dynamic>),
-    officialVerify: json['official_verify'] == null
-        ? null
-        : BaseOfficialVerify.fromJson(
+    mid: json['mid'] is String ? json['mid'] as String : null,
+    uname: json['uname'] is String ? json['uname'] as String : null,
+    sex: json['sex'] is String ? json['sex'] as String : null,
+    sign: json['sign'] is String ? json['sign'] as String : null,
+    avatar: json['avatar'] is String ? json['avatar'] as String : null,
+    rank: json['rank'] is String ? json['rank'] as String : null,
+    faceNftNew: safeToInt(json['face_nft_new']),
+    isSeniorMember: safeToInt(json['is_senior_member']),
+    senior: json['senior'] is Map<String, dynamic>
+        ? Senior.fromJson(json['senior'] as Map<String, dynamic>)
+        : null,
+    levelInfo: json['level_info'] is Map<String, dynamic>
+        ? LevelInfo.fromJson(json['level_info'] as Map<String, dynamic>)
+        : null,
+    pendant: json['pendant'] is Map<String, dynamic>
+        ? Pendant.fromJson(json['pendant'] as Map<String, dynamic>)
+        : null,
+    nameplate: json['nameplate'] is Map<String, dynamic>
+        ? Nameplate.fromJson(json['nameplate'] as Map<String, dynamic>)
+        : null,
+    officialVerify: json['official_verify'] is Map<String, dynamic>
+        ? BaseOfficialVerify.fromJson(
             json['official_verify'] as Map<String, dynamic>,
-          ),
-    vip: json['vip'] == null
-        ? null
-        : Vip.fromJson(json['vip'] as Map<String, dynamic>),
+          )
+        : null,
+    vip: json['vip'] is Map<String, dynamic>
+        ? Vip.fromJson(json['vip'] as Map<String, dynamic>)
+        : null,
     fansDetail: json['fans_detail'] as dynamic,
-    isContractor: json['is_contractor'] as bool?,
-    contractDesc: json['contract_desc'] as String?,
+    isContractor: json['is_contractor'] is String
+        ? null
+        : safeToBool(json['is_contractor']),
+    contractDesc: json['contract_desc'] is String
+        ? json['contract_desc'] as String
+        : null,
     nftInteraction: json['nft_interaction'] as dynamic,
   );
 }

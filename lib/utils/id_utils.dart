@@ -16,17 +16,17 @@ abstract final class IdUtils {
       'FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf';
   static final invData = {for (final (i, c) in data.codeUnits.indexed) c: i};
 
-  static final bvRegex = RegExp(r'bv1[0-9a-zA-Z]{9}', caseSensitive: false);
-  static final bvRegexExact = RegExp(
-    r'^bv1[0-9a-zA-Z]{9}$',
-    caseSensitive: false,
-  );
+  static final bvRegex = RegExp(r'[bB][vV]1[1-9A-HJ-NP-Za-km-z]{9}');
+  static final bvRegexExact = RegExp(r'^[bB][vV]1[1-9A-HJ-NP-Za-km-z]{9}$');
   static final avRegex = RegExp(r'av(\d+)', caseSensitive: false);
   static final avRegexExact = RegExp(r'^av(\d+)$', caseSensitive: false);
   static final digitOnlyRegExp = RegExp(r'^\d+$');
 
-  /// av转bv
-  static String av2bv(int aid) {
+  /// av转bv（非法 aid 返回 null）
+  static String? tryAv2bv(int aid) {
+    if (aid < 0 || aid >= MAX_AID) {
+      return null;
+    }
     final bytes = ['B', 'V', '1', '0', '0', '0', '0', '0', '0', '0', '0', '0'];
     int bvIndex = bytes.length - 1;
     int tmp = (MAX_AID | aid) ^ XOR_CODE;
@@ -42,14 +42,42 @@ abstract final class IdUtils {
     return bytes.join();
   }
 
-  /// bv转av
-  static int bv2av(String bvid) {
+  /// av转bv
+  static String av2bv(int aid) {
+    final bvid = tryAv2bv(aid);
+    if (bvid == null) {
+      throw ArgumentError.value(aid, 'aid', 'Must be in range [0, $MAX_AID)');
+    }
+    return bvid;
+  }
+
+  /// bv转av（非法 bvid 返回 null）
+  static int? tryBv2av(String bvid) {
+    if (!bvRegexExact.hasMatch(bvid)) {
+      return null;
+    }
     final bvidArr = bvid.codeUnits.sublist(3)
       ..swap(0, 6)
       ..swap(1, 4);
 
-    final tmp = bvidArr.fold(0, (pre, char) => pre * BASE + invData[char]!);
+    int tmp = 0;
+    for (final char in bvidArr) {
+      final val = invData[char];
+      if (val == null) {
+        return null;
+      }
+      tmp = tmp * BASE + val;
+    }
     return (tmp & MASK_CODE) ^ XOR_CODE;
+  }
+
+  /// bv转av
+  static int bv2av(String bvid) {
+    final aid = tryBv2av(bvid);
+    if (aid == null) {
+      throw ArgumentError.value(bvid, 'bvid', 'Invalid BV id');
+    }
+    return aid;
   }
 
   // 匹配
@@ -64,7 +92,9 @@ abstract final class IdUtils {
     if (bvid != null) {
       return (av: null, bv: bvid);
     } else if (aid != null) {
-      return (av: int.parse(aid), bv: null);
+      if (int.tryParse(aid) case final av? when av >= 0 && av < MAX_AID) {
+        return (av: av, bv: null);
+      }
     }
     return const (av: null, bv: null);
   }

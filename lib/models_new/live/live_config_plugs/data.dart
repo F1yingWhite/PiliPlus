@@ -7,7 +7,14 @@ class ConfigPlusData {
 
   ConfigPlusData.fromJson(Map<String, dynamic> json) {
     final config = json['configs'];
-    closeSpaceMedal = config[kCloseSpaceMedalKey]['status'] == 1;
-    onlyShowWearing = config[kOnlyShowWearingKey]['status'] == 1;
+    if (config is Map) {
+      final closeSpace = config[kCloseSpaceMedalKey];
+      final onlyWearing = config[kOnlyShowWearingKey];
+      closeSpaceMedal = closeSpace is Map && closeSpace['status'] == 1;
+      onlyShowWearing = onlyWearing is Map && onlyWearing['status'] == 1;
+    } else {
+      closeSpaceMedal = false;
+      onlyShowWearing = false;
+    }
   }
 }

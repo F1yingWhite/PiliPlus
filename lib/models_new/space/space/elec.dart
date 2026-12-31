@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_owner.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Elec {
   int? total;
@@ -10,10 +11,13 @@ class Elec {
   });
 
   factory Elec.fromJson(Map<String, dynamic> json) => Elec(
-    total: json['total'] as int?,
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => ElecItem.fromJson(e))
-        .toList(),
+    total: safeToInt(json['total']),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(ElecItem.fromJson)
+              .toList()
+        : null,
   );
 }
 
@@ -29,7 +33,7 @@ class ElecItem extends Owner {
   });
 
   factory ElecItem.fromJson(Map<String, dynamic> json) => ElecItem(
-    uname: json['uname'] as String?,
-    avatar: json['avatar'] as String?,
+    uname: json['uname'] is String ? json['uname'] as String : null,
+    avatar: json['avatar'] is String ? json['avatar'] as String : null,
   );
 }

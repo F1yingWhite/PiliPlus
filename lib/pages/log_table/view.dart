@@ -54,7 +54,9 @@ class _LogPageState<T> extends State<LogPage<T>> {
                       sliverDivider,
                       SliverToBoxAdapter(
                         child: ColoredBox(
-                          color: colorScheme.onInverseSurface,
+                          color: colorScheme.surface == Colors.black
+                              ? colorScheme.surfaceContainerHigh
+                              : colorScheme.onInverseSurface,
                           child: _item(
                             _controller.header,
                             dividerV,

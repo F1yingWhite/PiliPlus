@@ -235,8 +235,12 @@ class RenderOpusGrid extends RenderBox
     void calcGridHeight() {
       final row = ((hasFooter ? childCount - 1 : childCount) / crossAxisCount)
           .ceil();
+      if (row == 0) {
+        gridHeight = 0.0;
+        return;
+      }
       gridHeight =
-          row * childHeight + gridDelegate.crossAxisSpacing * (row - 1);
+          row * childHeight + gridDelegate.mainAxisSpacing * (row - 1);
     }
 
     int index = 0;
@@ -254,9 +258,9 @@ class RenderOpusGrid extends RenderBox
       } else {
         child.layout(childConstraints);
         childParentData.offset = Offset(
-          (childWidth + gridDelegate.mainAxisSpacing) *
+          (childWidth + gridDelegate.crossAxisSpacing) *
               (index % crossAxisCount),
-          (childHeight + gridDelegate.crossAxisSpacing) *
+          (childHeight + gridDelegate.mainAxisSpacing) *
               (index ~/ crossAxisCount),
         );
       }

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert' show utf8, jsonDecode;
 import 'dart:io' show Platform, File;
 
+import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
+import 'package:PiliPlus/bili_stream/player_unite_grpc.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
@@ -11,6 +13,7 @@ import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pbenum.dart'
     show PlaylistSource;
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -46,15 +49,18 @@ import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/medialist/view.dart';
 import 'package:PiliPlus/pages/video/note/view.dart';
 import 'package:PiliPlus/pages/video/post_panel/view.dart';
+import 'package:PiliPlus/pages/video/related/controller.dart';
 import 'package:PiliPlus/pages/video/send_danmaku/view.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
+import 'package:PiliPlus/utils/ohos/preload_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -75,9 +81,27 @@ import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
+// ignore: undefined_hidden_name
 import 'package:media_kit/media_kit.dart' hide Subtitle;
 
 typedef SubtitleData = ({bool isData, String id});
+
+String _decodeJsonSubtitleToVtt(String raw) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    return 'WEBVTT\n\n';
+  }
+  if (decoded is! Map) {
+    return 'WEBVTT\n\n';
+  }
+  final body = decoded['body'];
+  if (body is! List) {
+    return 'WEBVTT\n\n';
+  }
+  return SubtitleUtils.json2Vtt(body);
+}
 
 class VideoDetailController extends GetxController
     with GetTickerProviderStateMixin, BlockMixin {
@@ -116,6 +140,7 @@ class VideoDetailController extends GetxController
 
   // 请求返回的视频信息
   late PlayUrlModel data;
+  bool _hasData = false;
   final RxBool videoState = false.obs;
 
   /// 播放器配置 画质 音质 解码格式
@@ -139,7 +164,20 @@ class VideoDetailController extends GetxController
   String? videoUrl;
   String? audioUrl;
   Duration? defaultST;
-  Duration? playedTime;
+  Duration? _playedTime;
+  Duration? get playedTime => _playedTime;
+  set playedTime(Duration? value) {
+    _playedTime = value;
+    if (PlatformUtils.isOhos && value != null) {
+      final totalMs = plPlayerController.durationInMilliseconds;
+      if (totalMs > 0) {
+        maybePreloadNextEpisode(value, Duration(milliseconds: totalMs));
+      }
+    }
+  }
+
+  int? _ohosPreloadedForCid;
+
   String playedTimePos(bool hasParams) {
     final pos = playedTime?.inMilliseconds;
     if (pos != null && pos > 0) {
@@ -166,7 +204,7 @@ class VideoDetailController extends GetxController
   AnimationController get toolbarAnimCtr =>
       _toolbarAnimCtr ??= AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 100),
+        duration: const Duration(milliseconds: 180),
       );
 
   Box setting = GStorage.setting;
@@ -345,6 +383,7 @@ class VideoDetailController extends GetxController
       defaultST = Duration.zero;
     }
     data = PlayUrlModel(timeLength: entry.totalTimeMilli);
+    _hasData = true;
     _setVideoHeight();
   }
 
@@ -394,61 +433,77 @@ class VideoDetailController extends GetxController
     );
   }
 
+  bool _isLoadingMediaList = false;
+  int _mediaListGen = 0;
+
   Future<void> getMediaList({
     bool isReverse = false,
     bool isLoadPrevious = false,
   }) async {
     final count = args['count'];
-    if (!isReverse && count != null && mediaList.length >= count) {
+    if (!isReverse &&
+        (_isLoadingMediaList || (count != null && mediaList.length >= count))) {
       return;
     }
-    final res = await UserHttp.getMediaList(
-      type: args['mediaType'] ?? sourceType.mediaType,
-      bizId: args['mediaId'] ?? -1,
-      ps: 20,
-      direction: isLoadPrevious ? true : false,
-      oid: isReverse
-          ? null
-          : mediaList.isEmpty
-          ? args['isContinuePlaying'] == true
-                ? args['oid']
-                : null
-          : isLoadPrevious
-          ? mediaList.first.aid
-          : mediaList.last.aid,
-      otype: isReverse
-          ? null
-          : mediaList.isEmpty
-          ? null
-          : isLoadPrevious
-          ? mediaList.first.type
-          : mediaList.last.type,
-      desc: _mediaDesc,
-      sortField: args['sortField'] ?? 1,
-      withCurrent: mediaList.isEmpty && args['isContinuePlaying'] == true
-          ? true
-          : false,
-    );
-    if (res case Success(:final response)) {
-      if (response.mediaList.isNotEmpty) {
-        if (isReverse) {
-          mediaList.value = response.mediaList;
-          for (final item in mediaList) {
-            if (item.cid != null) {
-              try {
-                ugcIntroCtr.onChangeEpisode(item);
-              } catch (_) {}
-              break;
+    if (isReverse) {
+      _mediaListGen++;
+    }
+    final gen = _mediaListGen;
+    _isLoadingMediaList = true;
+    try {
+      final res = await UserHttp.getMediaList(
+        type: args['mediaType'] ?? sourceType.mediaType,
+        bizId: args['mediaId'] ?? -1,
+        ps: 20,
+        direction: isLoadPrevious ? true : false,
+        oid: isReverse
+            ? null
+            : mediaList.isEmpty
+            ? args['isContinuePlaying'] == true
+                  ? args['oid']
+                  : null
+            : isLoadPrevious
+            ? mediaList.first.aid
+            : mediaList.last.aid,
+        otype: isReverse
+            ? null
+            : mediaList.isEmpty
+            ? null
+            : isLoadPrevious
+            ? mediaList.first.type
+            : mediaList.last.type,
+        desc: _mediaDesc,
+        sortField: args['sortField'] ?? 1,
+        withCurrent: mediaList.isEmpty && args['isContinuePlaying'] == true
+            ? true
+            : false,
+      );
+      if (isClosed || gen != _mediaListGen) return;
+      if (res case Success(:final response)) {
+        if (response.mediaList.isNotEmpty) {
+          if (isReverse) {
+            mediaList.value = response.mediaList;
+            for (final item in mediaList) {
+              if (item.cid != null) {
+                try {
+                  ugcIntroCtr.onChangeEpisode(item);
+                } catch (_) {}
+                break;
+              }
             }
+          } else if (isLoadPrevious) {
+            mediaList.insertAll(0, response.mediaList);
+          } else {
+            mediaList.addAll(response.mediaList);
           }
-        } else if (isLoadPrevious) {
-          mediaList.insertAll(0, response.mediaList);
-        } else {
-          mediaList.addAll(response.mediaList);
         }
+      } else {
+        res.toast();
       }
-    } else {
-      res.toast();
+    } finally {
+      if (gen == _mediaListGen) {
+        _isLoadingMediaList = false;
+      }
     }
   }
 
@@ -479,16 +534,18 @@ class VideoDetailController extends GetxController
             ? (item, index) async {
                 if (sourceType == SourceType.watchLater) {
                   final res = await UserHttp.toViewDel(aids: item.aid!);
+                  if (isClosed) return;
                   if (res.isSuccess) {
-                    mediaList.removeAt(index);
+                    mediaList.remove(item);
                   }
                 } else {
                   final res = await FavHttp.favVideo(
                     resources: '${item.aid}:${item.type}',
                     delIds: '${args['mediaId']}',
                   );
+                  if (isClosed) return;
                   if (res.isSuccess) {
-                    mediaList.removeAt(index);
+                    mediaList.remove(item);
                     SmartDialog.showToast('取消收藏');
                   } else {
                     res.toast();
@@ -525,7 +582,7 @@ class VideoDetailController extends GetxController
   @override
   late final RxString videoLabel = ''.obs;
   @override
-  int? get timeLength => data.timeLength;
+  int? get timeLength => _hasData ? data.timeLength : null;
   @override
   BlockConfigMixin get blockConfig => plPlayerController;
   @override
@@ -609,6 +666,7 @@ class VideoDetailController extends GetxController
         _autoPlay.value && plPlayerController.playerStatus.isPlaying;
     if (isPlaying) {
       await plPlayerController.pause();
+      if (isClosed) return;
     }
     await Get.key.currentState!.push(
       PublishRoute(
@@ -633,6 +691,7 @@ class VideoDetailController extends GetxController
         },
       ),
     );
+    if (isClosed) return;
     if (isPlaying) {
       plPlayerController.play();
     }
@@ -727,9 +786,9 @@ class VideoDetailController extends GetxController
           ? FileSource.fromEntry(entry)
           : NetworkSource(videoSource: videoUrl!, audioSource: audioUrl),
       seekTo: seek,
-      duration: data.timeLength == null
+      duration: timeLength == null
           ? null
-          : Duration(milliseconds: data.timeLength!),
+          : Duration(milliseconds: timeLength!),
       isVertical: isVertical.value,
       aid: aid,
       bvid: bvid,
@@ -770,6 +829,8 @@ class VideoDetailController extends GetxController
   }
 
   bool isQuerying = false;
+  int _queryToken = 0;
+  int? _queryingCid;
 
   final languages = Rxn<List<LanguageItem>>();
   final currLang = Rxn<String>();
@@ -798,9 +859,12 @@ class VideoDetailController extends GetxController
   }
 
   Future<void> _supplementVideoQualities() async {
+    final reqCid = cid.value;
+    final reqToken = _queryToken;
     final quality = data.missingVideoQualityBelowHighest;
     if (quality == -1) return;
     final result = await _getVideoUrl(quality);
+    if (isClosed || reqToken != _queryToken || cid.value != reqCid) return;
     if (result case Success(:final response)) {
       data.dash!.video!.merge(response.dash?.video);
     }
@@ -817,24 +881,36 @@ class VideoDetailController extends GetxController
     if (isFileSource) {
       return initPlayerIfNeeded(autoFullScreenFlag);
     }
-    if (isQuerying) {
+    final reqCid = cid.value;
+    if (isQuerying && !fromReset && _queryingCid == reqCid) {
       return;
     }
+    final token = ++_queryToken;
+    _queryingCid = reqCid;
     isQuerying = true;
     try {
-      await _queryVideoUrl(fromReset, autoFullScreenFlag);
+      await _queryVideoUrl(fromReset, autoFullScreenFlag, token);
     } finally {
-      isQuerying = false;
+      if (token == _queryToken) {
+        isQuerying = false;
+        _queryingCid = null;
+      }
     }
   }
 
   @pragma('vm:prefer-inline')
-  Future<void> _queryVideoUrl(bool fromReset, bool autoFullScreenFlag) async {
+  Future<void> _queryVideoUrl(
+    bool fromReset,
+    bool autoFullScreenFlag,
+    int token,
+  ) async {
+    final reqCid = cid.value;
     if (plPlayerController.enableSponsorBlock && isBlock && !fromReset) {
-      querySponsorBlock(bvid: bvid, cid: cid.value);
+      querySponsorBlock(bvid: bvid, cid: reqCid);
     }
     if (PlatformUtils.isMobile || Platform.isLinux) {
       final isWiFi = await ConnectivityUtils.isWiFi;
+      if (isClosed || token != _queryToken || cid.value != reqCid) return;
       if (plPlayerController.cacheVideoQa == null) {
         plPlayerController
           ..cacheVideoQa = isWiFi
@@ -847,11 +923,21 @@ class VideoDetailController extends GetxController
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
     }
 
-    final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
+    final PlayUrlModel? prefetched = (PlatformUtils.isOhos && !fromReset)
+        ? OhosPreloadHelper.takePrefetchedPlayUrl(reqCid)
+        : null;
+    final LoadingState<PlayUrlModel> result = prefetched != null
+        ? Success(prefetched)
+        : await _getVideoUrl(VideoQuality.hdrVivid.code);
+    if (isClosed || token != _queryToken || cid.value != reqCid) return;
 
     if (result case Success(:final response)) {
       data = response;
-      if (data.dash != null) await _supplementVideoQualities();
+      _hasData = true;
+      if (prefetched == null && data.dash != null) {
+        await _supplementVideoQualities();
+        if (isClosed || token != _queryToken || cid.value != reqCid) return;
+      }
 
       languages.value = data.language?.items;
       currLang.value = data.curLanguage;
@@ -966,6 +1052,10 @@ class VideoDetailController extends GetxController
         audioUrl = '';
       }
       await initPlayerIfNeeded(autoFullScreenFlag);
+      if (isClosed || token != _queryToken || cid.value != reqCid) return;
+      if (prefetched != null) {
+        unawaited(_supplementVideoQualities());
+      }
     } else {
       _autoPlay.value = false;
       videoState.value = false;
@@ -1019,44 +1109,50 @@ class VideoDetailController extends GetxController
   final RxList<Subtitle> subtitles = RxList<Subtitle>();
   final Map<int, SubtitleData> vttSubtitles = {};
   late final vttSubtitlesIndex = (-1).obs;
+  int _subtitleReqGen = 0;
+
   Future<SubtitleData?> loadFileSubtitle({
     required String path,
     required String fileName,
+    int? cacheIndex,
   }) async {
+    final reqCid = cid.value;
     SubtitleData? data;
-    final length = subtitles.length;
     if (SubtitleUtils.isJson(fileName)) {
       final file = File(path);
       final stream = file.openRead().transform(utf8.decoder);
       final buffer = StringBuffer();
       await for (final chunk in stream) {
-        if (isClosed) return null;
+        if (isClosed || cid.value != reqCid) return null;
         buffer.write(chunk);
       }
-      if (isClosed) return null;
+      if (isClosed || cid.value != reqCid) return null;
       String sub = buffer.toString();
-      sub = await compute<List, String>(
-        SubtitleUtils.json2Vtt,
-        jsonDecode(sub)['body'],
-      );
-      if (isClosed) return null;
+      sub = await compute(_decodeJsonSubtitleToVtt, sub);
+      if (isClosed || cid.value != reqCid) return null;
       data = (isData: true, id: sub);
-      vttSubtitles[length] = data;
     } else {
+      if (isClosed || cid.value != reqCid) return null;
       data = (isData: false, id: path);
-      vttSubtitles[length] = data;
+    }
+    if (cacheIndex != null) {
+      vttSubtitles[cacheIndex] = data;
     }
     return data;
   }
 
   // 设定字幕轨道
   Future<void> setSubtitle(int index) async {
+    final reqCid = cid.value;
+    final reqGen = ++_subtitleReqGen;
     if (index <= 0) {
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
+      if (isClosed || cid.value != reqCid || reqGen != _subtitleReqGen) return;
       vttSubtitlesIndex.value = index;
       return;
     }
 
+    if (index - 1 >= subtitles.length) return;
     var subtitle = vttSubtitles[index - 1];
     if (subtitle == null) {
       final rawSub = subtitles[index - 1];
@@ -1064,24 +1160,44 @@ class VideoDetailController extends GetxController
         subtitle = await loadFileSubtitle(
           path: rawSub.path,
           fileName: PathUtils.subtitleExt,
+          cacheIndex: index - 1,
         );
+        if (isClosed || cid.value != reqCid || reqGen != _subtitleReqGen) {
+          return;
+        }
       } else {
-        final result = await VideoHttp.getSubtitles(
-          subtitles[index - 1].subtitleUrl!,
-        );
-        if (!isClosed && result != null) {
+        final url = rawSub.subtitleUrl;
+        if (url == null || url.isEmpty) return;
+        final result = await VideoHttp.getSubtitles(url);
+        if (isClosed || cid.value != reqCid) return;
+        if (result != null) {
           subtitle = (isData: true, id: result);
-          vttSubtitles[index - 1] = subtitle;
+          if (index - 1 < subtitles.length &&
+              identical(subtitles[index - 1], rawSub)) {
+            vttSubtitles[index - 1] = subtitle;
+          }
         } else {
           return;
         }
+        if (reqGen != _subtitleReqGen) return;
       }
     }
     if (subtitle == null) return;
-    await _setSub(index, subtitle);
+    await _setSub(index, subtitle, reqCid, reqGen);
   }
 
-  Future<void> _setSub(int index, SubtitleData subtitle) async {
+  Future<void> _setSub(
+    int index,
+    SubtitleData subtitle,
+    int reqCid,
+    int reqGen,
+  ) async {
+    if (isClosed ||
+        cid.value != reqCid ||
+        reqGen != _subtitleReqGen ||
+        index - 1 >= subtitles.length) {
+      return;
+    }
     final sub = subtitles[index - 1];
 
     String subUri = subtitle.id;
@@ -1091,6 +1207,7 @@ class VideoDetailController extends GetxController
     await plPlayerController.videoPlayerController?.setSubtitleTrack(
       SubtitleTrack(subUri, sub.lanDoc, sub.lan, uri: true),
     );
+    if (isClosed || cid.value != reqCid || reqGen != _subtitleReqGen) return;
     vttSubtitlesIndex.value = index;
   }
 
@@ -1100,16 +1217,20 @@ class VideoDetailController extends GetxController
   late final RxBool showSteinEdgeInfo = false.obs;
 
   Future<void> getSteinEdgeInfo([int? edgeId]) async {
+    final reqBvid = bvid;
+    final reqCid = cid.value;
     steinEdgeInfo = null;
     try {
       final res = await Request().get(
         '/x/stein/edgeinfo_v2',
         queryParameters: {
-          'bvid': bvid,
+          'bvid': reqBvid,
           'graph_version': graphVersion,
           'edge_id': ?edgeId,
         },
+        options: Options(extra: const {'silent': true}),
       );
+      if (isClosed || bvid != reqBvid || cid.value != reqCid) return;
       if (res.data['code'] == 0) {
         steinEdgeInfo = EdgeInfoData.fromJson(res.data['data']);
       } else {
@@ -1125,6 +1246,7 @@ class VideoDetailController extends GetxController
   late bool continuePlayingPart = Pref.continuePlayingPart;
 
   Future<void> _queryPlayInfo() async {
+    final reqCid = cid.value;
     vttSubtitles.clear();
     vttSubtitlesIndex.value = 0;
     if (plPlayerController.showViewPoints) {
@@ -1132,10 +1254,11 @@ class VideoDetailController extends GetxController
     }
     final res = await VideoHttp.playInfo(
       bvid: bvid,
-      cid: cid.value,
+      cid: reqCid,
       seasonId: seasonId,
       epId: epId,
     );
+    if (isClosed || cid.value != reqCid) return;
     if (res case Success(:final response)) {
       // interactive video
       if (isUgc && graphVersion == null) {
@@ -1178,20 +1301,20 @@ class VideoDetailController extends GetxController
       if (response.subtitle?.subtitles case final sub? when (sub.isNotEmpty)) {
         _setSubtitle(sub);
       } else if (!Accounts.main.isLogin) {
-        final res = await DmGrpc.dmView(aid, cid.value);
+        final res = await DmGrpc.dmView(aid, reqCid);
+        if (isClosed || cid.value != reqCid) return;
         if (res case Success(:final response)) {
           if (DmGrpc.dmViewToSubtitle(response) case final sub?
               when (sub.isNotEmpty)) {
             _setSubtitle(sub);
           }
-        } else {
-          res.toast();
         }
       }
     }
   }
 
   Future<void> _setSubtitle(List<Subtitle> sub) async {
+    final reqCid = cid.value;
     subtitles.value = sub;
     final idx = switch (Pref.subtitlePreferenceV2) {
       .off => 0,
@@ -1204,6 +1327,7 @@ class VideoDetailController extends GetxController
             ? 1
             : 0,
     };
+    if (isClosed || cid.value != reqCid) return;
     await setSubtitle(idx);
   }
 
@@ -1244,6 +1368,10 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    if (PlatformUtils.isOhos) {
+      OhosPreloadHelper.clearPrefetchedPlayUrl();
+      unawaited(OhosPreloadHelper.cancelPreload());
+    }
     cid.close();
     if (isFileSource) {
       cacheLocalProgress();
@@ -1267,6 +1395,8 @@ class VideoDetailController extends GetxController
 
     playedTime = null;
     defaultST = null;
+    _ohosPreloadedForCid = null;
+    _hasData = false;
     videoUrl = null;
     audioUrl = null;
 
@@ -1274,6 +1404,7 @@ class VideoDetailController extends GetxController
     savedDanmaku = null;
 
     // subtitle
+    _subtitleReqGen++;
     subtitles.clear();
     vttSubtitlesIndex.value = -1;
     vttSubtitles.clear();
@@ -1315,6 +1446,7 @@ class VideoDetailController extends GetxController
   late final RxBool showDmTrendChart = true.obs;
 
   Future<void> _getDmTrend() async {
+    final reqCid = cid.value;
     dmTrend.value = LoadingState<List<double>>.loading();
     try {
       final res = await Request().get(
@@ -1322,7 +1454,7 @@ class VideoDetailController extends GetxController
         queryParameters: {
           'aid': aid,
           'bvid': bvid,
-          'cid': cid.value,
+          'cid': reqCid,
           'r': 'loader',
         },
         options: Options(
@@ -1331,8 +1463,10 @@ class VideoDetailController extends GetxController
             'origin': 'https://www.bilibili.com',
             'referer': 'https://www.bilibili.com/video/$bvid',
           },
+          extra: const {'silent': true},
         ),
       );
+      if (isClosed || cid.value != reqCid) return;
       dynamic json;
       try {
         json = (res.data['modules'] as List).first['params']['data'];
@@ -1347,6 +1481,7 @@ class VideoDetailController extends GetxController
       }
       dmTrend.value = const Error(null);
     } catch (e) {
+      if (isClosed || cid.value != reqCid) return;
       dmTrend.value = const Error(null);
       if (kDebugMode) debugPrint('_getDmTrend: $e');
     }
@@ -1575,13 +1710,18 @@ class VideoDetailController extends GetxController
   @pragma('vm:notify-debugger-on-exception')
   Future<void> onCast() async {
     SmartDialog.showLoading();
-    final res = await VideoHttp.tvPlayUrl(
-      cid: cid.value,
-      objectId: epId ?? aid,
-      playurlType: epId != null ? 2 : 1,
-      qn: currentVideoQa.value?.code,
-    );
-    SmartDialog.dismiss();
+    final LoadingState<PlayUrlModel> res;
+    try {
+      res = await VideoHttp.tvPlayUrl(
+        cid: cid.value,
+        objectId: epId ?? aid,
+        playurlType: epId != null ? 2 : 1,
+        qn: currentVideoQa.value?.code,
+      );
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
+    }
+    if (isClosed) return;
     if (res case Success(:final response)) {
       final first = response.durl?.firstOrNull;
       if (first == null || first.playUrls.isEmpty) {
@@ -1615,5 +1755,335 @@ class VideoDetailController extends GetxController
     } else {
       res.toast();
     }
+  }
+
+  /// HarmonyOS next-episode preloader hook: triggers once per `cid` when
+  /// playback enters the final `(2s, 15s]` window on non-live VOD / offline
+  /// multi-episode playback so episode transitions adopt the warmed native
+  /// player in `<100ms`.
+  void maybePreloadNextEpisode(Duration position, Duration duration) {
+    if (!PlatformUtils.isOhos || isClosed) return;
+    if (plPlayerController.isLive) return;
+
+    final currentCid = cid.value;
+    if (_ohosPreloadedForCid == currentCid) return;
+    if (plPlayerController.cid != currentCid) return;
+    if (duration <= Duration.zero) return;
+
+    final remaining = duration - position;
+    if (remaining > const Duration(seconds: 15) ||
+        remaining <= const Duration(seconds: 2)) {
+      return;
+    }
+
+    final playRepeat = plPlayerController.playRepeat;
+    if (playRepeat == PlayRepeat.pause ||
+        playRepeat == PlayRepeat.singleCycle) {
+      return;
+    }
+
+    if (steinEdgeInfo
+            ?.edges
+            ?.questions
+            ?.firstOrNull
+            ?.choices
+            ?.isNotEmpty ==
+        true) {
+      return;
+    }
+
+    _ohosPreloadedForCid = currentCid;
+
+    if (isFileSource) {
+      _preloadNextLocalEpisode(currentCid, playRepeat);
+    } else {
+      unawaited(_preloadNextOnlineEpisode(currentCid, playRepeat));
+    }
+  }
+
+  String _resolveOhosHwdec() {
+    final configured = plPlayerController.hwdec;
+    if (configured == null || configured.trim().toLowerCase() == 'no') {
+      return 'no';
+    }
+    return 'auto-safe';
+  }
+
+  void _preloadNextLocalEpisode(int currentCid, PlayRepeat playRepeat) {
+    if (!Get.isRegistered<LocalIntroController>(tag: heroTag)) return;
+    try {
+      final localCtr = localIntroCtr;
+      final list = localCtr.list;
+      if (list.length <= 1) return;
+      final currIndex = localCtr.index.value;
+      if (currIndex < 0) return;
+
+      int nextIndex = currIndex + 1;
+      if (nextIndex >= list.length) {
+        if (playRepeat == PlayRepeat.listCycle) {
+          nextIndex = 0;
+        } else {
+          return;
+        }
+      }
+
+      final nextEntry = list[nextIndex];
+      if (nextEntry.cid == currentCid || nextEntry.typeTag == null) return;
+
+      final source = FileSource.fromEntry(nextEntry);
+      final onlyAudio =
+          plPlayerController.onlyPlayAudio.value &&
+          source.audioSource != null &&
+          source.audioSource!.isNotEmpty;
+      final targetVideoUrl = onlyAudio
+          ? source.audioSource!
+          : source.videoSource;
+      final targetAudioUrl = onlyAudio ? null : source.audioSource;
+
+      double startSeconds = 0.0;
+      if (watchProgress.get(nextEntry.cid.toString()) case final int progress?) {
+        if (progress > 0 && progress < nextEntry.totalTimeMilli - 400) {
+          startSeconds = progress / 1000.0;
+        }
+      }
+
+      unawaited(
+        OhosPreloadHelper.preloadMedia(
+          videoUrl: targetVideoUrl,
+          audioUrl: targetAudioUrl,
+          startSeconds: startSeconds,
+          cacheProfile: 'local',
+          exactStart: false,
+          hwdec: _resolveOhosHwdec(),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  ({int cid, String bvid, int? epId, int? seasonId})? _resolveNextOnlineEpisode(
+    PlayRepeat playRepeat, {
+    bool skipPart = false,
+  }) {
+    try {
+      if (isUgc) {
+        if (!Get.isRegistered<UgcIntroController>(tag: heroTag)) return null;
+        final ugcCtr = ugcIntroCtr;
+        final videoDetail = ugcCtr.videoDetail.value;
+        final episodes = <ugc.BaseEpisodeItem>[];
+        bool isPart = false;
+
+        if (!skipPart && videoDetail.hasParts) {
+          isPart = true;
+          episodes.addAll(videoDetail.pages!);
+        } else if (isPlayAll) {
+          episodes.addAll(mediaList);
+        } else if (videoDetail.ugcSeason?.sections case final sections?) {
+          for (final section in sections) {
+            if (section.episodes case final list?) {
+              episodes.addAll(list);
+            }
+          }
+        }
+
+        if (episodes.isEmpty) {
+          if (playRepeat == PlayRepeat.autoPlayRelated &&
+              plPlayerController.showRelatedVideo) {
+            return _resolveNextRelatedEpisode();
+          }
+          return null;
+        }
+
+        final targetCid = skipPart ? ugcCtr.seasonCid : cid.rawValue;
+        final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
+        if (currIndex == -1) return null;
+
+        int nextIndex = currIndex + 1;
+        if (nextIndex >= episodes.length) {
+          if (isPart && (isPlayAll || videoDetail.ugcSeason != null)) {
+            return _resolveNextOnlineEpisode(playRepeat, skipPart: true);
+          }
+          if (playRepeat == PlayRepeat.listCycle) {
+            nextIndex = 0;
+          } else if (playRepeat == PlayRepeat.autoPlayRelated &&
+              plPlayerController.showRelatedVideo) {
+            return _resolveNextRelatedEpisode();
+          } else {
+            return null;
+          }
+        }
+
+        int? nextCid = episodes[nextIndex].cid;
+        while (nextCid == null) {
+          nextIndex++;
+          if (nextIndex >= episodes.length) return null;
+          nextCid = episodes[nextIndex].cid;
+        }
+        if (nextCid == cid.value) return null;
+
+        final nextItem = episodes[nextIndex];
+        return (
+          cid: nextCid,
+          bvid: nextItem.bvid ?? bvid,
+          epId: null,
+          seasonId: null,
+        );
+      } else {
+        if (!Get.isRegistered<PgcIntroController>(tag: heroTag)) return null;
+        final pgcCtr = pgcIntroCtr;
+        final episodes = pgcCtr.episodes;
+        if (episodes.isEmpty) return null;
+
+        final currIndex = episodes.indexWhere((e) => e.cid == cid.value);
+        if (currIndex == -1) return null;
+
+        int nextIndex = currIndex + 1;
+        if (nextIndex >= episodes.length) {
+          if (playRepeat == PlayRepeat.listCycle) {
+            nextIndex = 0;
+          } else {
+            return null;
+          }
+        }
+
+        final nextEp = episodes[nextIndex];
+        final nextCid = nextEp.cid;
+        if (nextCid == null || nextCid == cid.value) return null;
+        return (
+          cid: nextCid,
+          bvid: nextEp.bvid ?? bvid,
+          epId: nextEp.epId ?? nextEp.id,
+          seasonId: seasonId,
+        );
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  ({int cid, String bvid, int? epId, int? seasonId})?
+  _resolveNextRelatedEpisode() {
+    if (!Get.isRegistered<RelatedController>(tag: heroTag)) return null;
+    final relatedCtr = Get.find<RelatedController>(tag: heroTag);
+    if (relatedCtr.loadingState.value case Success(:final response)) {
+      final first = response?.firstOrNull;
+      final nextCid = first?.cid;
+      final nextBvid = first?.bvid;
+      if (nextCid != null &&
+          nextBvid != null &&
+          nextBvid.isNotEmpty &&
+          nextCid != cid.value) {
+        return (cid: nextCid, bvid: nextBvid, epId: null, seasonId: null);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _preloadNextOnlineEpisode(
+    int currentCid,
+    PlayRepeat playRepeat,
+  ) async {
+    final nextEp = _resolveNextOnlineEpisode(playRepeat);
+    if (nextEp == null) return;
+
+    try {
+      final res = await VideoHttp.videoUrl(
+        cid: nextEp.cid,
+        bvid: nextEp.bvid,
+        qn: VideoQuality.hdrVivid.code,
+        epid: nextEp.epId,
+        seasonId: nextEp.seasonId,
+        tryLook: plPlayerController.tryLook,
+        videoType: _actualVideoType ?? videoType,
+        voiceBalance: plPlayerController.enableAudioNormalization,
+      );
+      if (isClosed || cid.value != currentCid) return;
+
+      if (res case Success(:final response)) {
+        OhosPreloadHelper.cachePrefetchedPlayUrl(nextEp.cid, response);
+
+        String? selectedVideoUrl;
+        String? selectedAudioUrl;
+
+        final dash = response.dash;
+        if (dash != null) {
+          final videos = dash.video;
+          if (videos == null || videos.isEmpty) return;
+          final cacheVideoQa =
+              plPlayerController.cacheVideoQa ?? Pref.defaultVideoQa;
+          final (_, _, _, VideoItem targetVideo) = VideoUtils.findTargetVideo(
+            videos,
+            cacheVideoQa,
+            response.acceptQuality,
+            response.supportFormats ?? const <FormatItem>[],
+            preferCodecs,
+          );
+          selectedVideoUrl = VideoUtils.getCdnUrl(targetVideo.playUrls);
+
+          final audioList = dash.audio;
+          if (audioList != null && audioList.isNotEmpty) {
+            final targetAudio = VideoUtils.findTargetAudio(
+              audioList,
+              plPlayerController.cacheAudioQa,
+            );
+            selectedAudioUrl = VideoUtils.getCdnUrl(
+              targetAudio.playUrls,
+              isAudio: true,
+            );
+          }
+        } else if (response.durl case final durl? when durl.length == 1) {
+          selectedVideoUrl = VideoUtils.getCdnUrl(durl.single.playUrls);
+        }
+
+        if (selectedVideoUrl == null || selectedVideoUrl.isEmpty) return;
+
+        final onlyAudio =
+            plPlayerController.onlyPlayAudio.value &&
+            selectedAudioUrl != null &&
+            selectedAudioUrl.isNotEmpty;
+        final effectiveVideoUrl = onlyAudio
+            ? selectedAudioUrl
+            : selectedVideoUrl;
+        final effectiveAudioUrl = onlyAudio
+            ? null
+            : (selectedAudioUrl != null && selectedAudioUrl.isNotEmpty
+                  ? selectedAudioUrl
+                  : null);
+
+        final videoBackups = BiliStreamEngine.backupUrlsFor(effectiveVideoUrl);
+        final audioBackups = effectiveAudioUrl != null
+            ? BiliStreamEngine.backupUrlsFor(effectiveAudioUrl)
+            : const <String>[];
+
+        final isGrpc =
+            BiliStreamEngine.isGrpcStreamUrl(effectiveVideoUrl) ||
+            (effectiveAudioUrl != null &&
+                BiliStreamEngine.isGrpcStreamUrl(effectiveAudioUrl));
+        final headers = isGrpc
+            ? const <String, String>{
+                'User-Agent': PlayerUniteGrpc.mediaUserAgent,
+              }
+            : const <String, String>{
+                'User-Agent': BrowserUa.pc,
+                'Referer': HttpString.baseUrl,
+              };
+
+        final startSeconds = response.lastPlayTime > 0
+            ? response.lastPlayTime / 1000.0
+            : 0.0;
+
+        if (isClosed || cid.value != currentCid) return;
+        await OhosPreloadHelper.preloadMedia(
+          videoUrl: effectiveVideoUrl,
+          audioUrl: effectiveAudioUrl,
+          videoBackups: videoBackups.isEmpty ? null : videoBackups,
+          audioBackups: audioBackups.isEmpty ? null : audioBackups,
+          headers: headers,
+          startSeconds: startSeconds,
+          cacheProfile: 'vod',
+          exactStart: false,
+          hwdec: _resolveOhosHwdec(),
+        );
+      }
+    } catch (_) {}
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
@@ -27,6 +29,7 @@ abstract class FollowTypePageState<T extends StatefulWidget> extends State<T> {
         onRefresh: controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           // controller: controller.scrollController,
           slivers: [
             ViewSliverSafeArea.all(
@@ -40,10 +43,23 @@ abstract class FollowTypePageState<T extends StatefulWidget> extends State<T> {
     );
   }
 
-  late final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    mainAxisExtent: 66,
-  );
+  late SliverGridDelegateWithMaxCrossAxisExtent gridDelegate;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: Grid.smallCardWidth * 2,
+      mainAxisExtent: math.max(
+        66.0,
+        20.0 +
+            textScaler.scale(14) * 1.45 +
+            textScaler.scale(13) * 1.45 +
+            6.0,
+      ),
+    );
+  }
 
   Widget _buildBody(
     ColorScheme theme,
@@ -60,9 +76,10 @@ abstract class FollowTypePageState<T extends StatefulWidget> extends State<T> {
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     controller.onLoadMore();
                   }
                   return buildItem(index, response[index]);

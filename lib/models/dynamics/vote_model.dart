@@ -1,4 +1,3 @@
-import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 
 class SimpleVoteInfo {
@@ -74,23 +73,35 @@ class VoteInfo extends SimpleVoteInfo {
 
   VoteInfo.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
     title = json['title'];
-    uid = json['vote_publisher'];
-    ctime = json['ctime'];
-    myVotes = (json['my_votes'] as List?)?.fromCast(); // doVote
-    options =
-        (json['options'] as List?)?.map((v) => Option.fromJson(v)).toList() ??
-        <Option>[];
-    optionsCnt = json['options_cnt'];
-    voterLevel = json['voter_level'];
+    votePublisher = safeToInt(json['vote_publisher']);
+    uid = votePublisher ?? uid;
+    ctime = safeToInt(json['ctime']);
+    myVotes = json['my_votes'] is List
+        ? (json['my_votes'] as List).map(safeToInt).nonNulls.toList()
+        : null; // doVote
+    options = json['options'] is List
+        ? (json['options'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Option.fromJson)
+              .toList()
+        : <Option>[];
+    optionsCnt = safeToInt(json['options_cnt']);
+    voterLevel = safeToInt(json['voter_level']);
     face = json['face'];
     name = json['name'];
-    type = json['type'];
-    votePublisher = json['vote_publisher'];
+    type = safeToInt(json['type']);
   }
 
   factory VoteInfo.fromSeparatedJson(Map<String, dynamic> json) {
-    return VoteInfo.fromJson(json['vote_info'])
-      ..myVotes = (json['my_votes'] as List?)?.fromCast(); // voteInfo
+    final rawInfo = json['vote_info'];
+    final info = rawInfo is Map<String, dynamic>
+        ? VoteInfo.fromJson(rawInfo)
+        : VoteInfo();
+    final rawMyVotes = json['my_votes'];
+    info.myVotes = rawMyVotes is List
+        ? rawMyVotes.map(safeToInt).nonNulls.toList()
+        : null; // voteInfo
+    return info;
   }
 
   Map<String, dynamic> toJson() => {
@@ -118,9 +129,9 @@ class Option {
   });
 
   Option.fromJson(Map<String, dynamic> json) {
-    optIdx = json['opt_idx'];
+    optIdx = safeToInt(json['opt_idx']);
     optDesc = json['opt_desc'];
-    cnt = json['cnt'] ?? 0;
+    cnt = safeToInt(json['cnt']) ?? 0;
     imgUrl = json['img_url'];
   }
 

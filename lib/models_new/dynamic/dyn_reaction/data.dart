@@ -1,4 +1,6 @@
 import 'package:PiliPlus/models_new/dynamic/dyn_reaction/item.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class DynReactionData {
   bool? hasMore;
@@ -10,11 +12,14 @@ class DynReactionData {
 
   factory DynReactionData.fromJson(Map<String, dynamic> json) =>
       DynReactionData(
-        hasMore: json['has_more'] as bool?,
-        items: (json['items'] as List<dynamic>?)
-            ?.map((e) => DynReactionItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        offset: json['offset'] as String?,
-        total: json['total'] as int? ?? 0,
+        hasMore: safeToBool(json['has_more']),
+        items: json['items'] is List
+            ? (json['items'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(DynReactionItem.fromJson)
+                  .toList()
+            : null,
+        offset: json['offset'] is String ? json['offset'] as String : null,
+        total: safeToInt(json['total']) ?? 0,
       );
 }

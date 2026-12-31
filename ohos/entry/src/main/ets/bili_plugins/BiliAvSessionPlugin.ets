@@ -16,8 +16,8 @@ import {
   StreamHandler,
 } from '@ohos/flutter_ohos/src/main/ets/plugin/common/EventChannel';
 import { common, WantAgent, wantAgent } from '@kit.AbilityKit';
-import { avSession } from '@kit.AVSessionKit';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import lazy { avSession } from '@kit.AVSessionKit';
+import lazy { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const LOG_DOMAIN: number = 0x0000;
@@ -48,17 +48,27 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   private abilityContext: common.UIAbilityContext | null = null;
   private session: avSession.AVSession | null = null;
   private creating: Promise<avSession.AVSession | null> | null = null;
+  private creatingGen: number = -1;
+  private creatingId: number = 0;
   private clickAgent: WantAgent | null = null;
   private backgroundActive: boolean = false;
   private desiredBackground: boolean = false;
+  private activeBackgroundCtx: common.UIAbilityContext | null = null;
   private backgroundTransition: Promise<void> | null = null;
   private sessionGen: number = 0;
+  private updateGen: number = 0;
+  private lastMetadataKey: string = '';
+  private desiredMetadataKey: string = '';
+  private desiredMetadata: avSession.AVMetadata | null = null;
+  private metadataTransition: Promise<void> | null = null;
+  private detached: boolean = false;
 
   getUniqueClassName(): string {
     return 'BiliAvSessionPlugin';
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.detached = false;
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/avsession');
     this.methodChannel.setMethodCallHandler(this);
     this.eventChannel = new EventChannel(binding.getBinaryMessenger(), 'com.piliplus.harmony/avsession/events');
@@ -68,6 +78,7 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
+    this.detached = true;
     this.methodChannel?.setMethodCallHandler(null);
     this.eventChannel?.setStreamHandler(null);
     this.methodChannel = null;
@@ -76,16 +87,46 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     this.releaseSession().catch((): void => {});
   }
 
+  private replySuccess(result: MethodResult, value: Object | null): void {
+    if (this.detached) return;
+    try {
+      result.success(value);
+    } catch (_) {}
+  }
+
+  private replyError(result: MethodResult, code: string, message: string): void {
+    if (this.detached) return;
+    try {
+      result.error(code, message, null);
+    } catch (_) {}
+  }
+
   onAttachedToAbility(binding: AbilityPluginBinding): void {
     this.abilityContext = binding.getAbility().context;
   }
 
   onDetachedFromAbility(): void {
-    const ctx: common.UIAbilityContext | null = this.abilityContext;
+    const ctx: common.UIAbilityContext | null = this.activeBackgroundCtx ?? this.abilityContext;
+    this.sessionGen++;
+    this.updateGen++;
+    this.lastMetadataKey = '';
+    this.desiredMetadataKey = '';
+    this.desiredMetadata = null;
     this.desiredBackground = false;
     if (ctx !== null && this.backgroundActive) {
       this.backgroundActive = false;
+      this.activeBackgroundCtx = null;
       backgroundTaskManager.stopBackgroundRunning(ctx).catch((): void => {});
+    }
+    const current: avSession.AVSession | null = this.session;
+    this.session = null;
+    if (current !== null) {
+      this.detachSessionListeners(current);
+      current.deactivate()
+        .catch((): void => {})
+        .finally((): void => {
+          current.destroy().catch((): void => {});
+        });
     }
     this.clickAgent = null;
     this.abilityContext = null;
@@ -101,25 +142,26 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
       const positionMs: number = Math.max(0, Math.round(this.readNumber(call.argument('positionMs'), 0)));
       const speed: number = Math.max(0.25, Math.min(4.0, this.readNumber(call.argument('speed'), 1.0)));
       const playing: boolean = call.argument('playing') === true;
+      const buffering: boolean = call.argument('buffering') === true;
       const keepBackground: boolean = call.argument('keepBackground') === true;
-      this.updateSession(assetId, title, artist, mediaImage, durationMs, positionMs, speed, playing, keepBackground)
-        .then((): void => result.success(true))
-        .catch((): void => result.success(false));
+      this.updateSession(assetId, title, artist, mediaImage, durationMs, positionMs, speed, playing, buffering, keepBackground)
+        .then((): void => this.replySuccess(result, true))
+        .catch((): void => this.replySuccess(result, false));
       return;
     }
 
     if (call.method === 'setBackgroundAudio') {
       const enabled: boolean = call.argument('enabled') === true;
       this.setBackgroundAudio(enabled)
-        .then((ok: boolean): void => result.success(ok))
-        .catch((): void => result.success(false));
+        .then((ok: boolean): void => this.replySuccess(result, ok))
+        .catch((): void => this.replySuccess(result, false));
       return;
     }
 
     if (call.method === 'release') {
       this.releaseSession()
-        .then((): void => result.success(null))
-        .catch((): void => result.success(null));
+        .then((): void => this.replySuccess(result, null))
+        .catch((): void => this.replySuccess(result, null));
       return;
     }
 
@@ -128,14 +170,18 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
 
   private async ensureSession(): Promise<avSession.AVSession | null> {
     if (this.session !== null) return this.session;
-    if (this.creating !== null) return this.creating;
+    if (this.creating !== null && this.creatingGen === this.sessionGen) {
+      return this.creating;
+    }
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx === null) return null;
 
     const gen: number = this.sessionGen;
-    this.creating = (async (): Promise<avSession.AVSession | null> => {
+    const attemptId: number = ++this.creatingId;
+    const run: Promise<avSession.AVSession | null> = (async (): Promise<avSession.AVSession | null> => {
+      let created: avSession.AVSession | null = null;
       try {
-        const created: avSession.AVSession = await avSession.createAVSession(ctx, 'PiliPlus', 'audio');
+        created = await avSession.createAVSession(ctx, 'PiliPlus', 'audio');
         if (gen !== this.sessionGen || this.abilityContext === null) {
           try { await created.destroy(); } catch (_) {}
           return null;
@@ -152,20 +198,54 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
         }
         await created.activate();
         if (gen !== this.sessionGen || this.abilityContext === null) {
+          this.detachSessionListeners(created);
           try { await created.deactivate(); } catch (_) {}
           try { await created.destroy(); } catch (_) {}
           return null;
         }
         this.session = created;
+        this.lastMetadataKey = '';
+        this.desiredMetadataKey = '';
+        this.desiredMetadata = null;
         return created;
       } catch (err) {
+        if (created !== null) {
+          this.detachSessionListeners(created);
+          try { await created.deactivate(); } catch (_) {}
+          try { await created.destroy(); } catch (_) {}
+        }
         hilog.warn(LOG_DOMAIN, LOG_TAG, 'createAVSession failed: %{public}s', String(err));
         return null;
       } finally {
-        this.creating = null;
+        if (this.creatingId === attemptId) {
+          this.creating = null;
+        }
       }
     })();
-    return this.creating;
+    this.creatingGen = gen;
+    this.creating = run;
+    return run;
+  }
+
+  private detachSessionListeners(target: avSession.AVSession): void {
+    try { target.off('play'); } catch (_) {}
+    try { target.off('pause'); } catch (_) {}
+    try { target.off('stop'); } catch (_) {}
+    try { target.off('playNext'); } catch (_) {}
+    try { target.off('playPrevious'); } catch (_) {}
+    try { target.off('seek'); } catch (_) {}
+  }
+
+  private normalizeMediaImage(raw: string): string {
+    const trimmed: string = raw.trim();
+    if (trimmed.length === 0) return '';
+    if (trimmed.startsWith('//')) {
+      return 'https:' + trimmed;
+    }
+    if (trimmed.toLowerCase().startsWith('http://')) {
+      return 'https://' + trimmed.substring(7);
+    }
+    return trimmed;
   }
 
   private async updateSession(
@@ -177,24 +257,35 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     positionMs: number,
     speed: number,
     playing: boolean,
+    buffering: boolean,
     keepBackground: boolean,
   ): Promise<void> {
+    const reqGen: number = ++this.updateGen;
+    const gen: number = this.sessionGen;
     const session: avSession.AVSession | null = await this.ensureSession();
-    if (session === null) return;
+    if (session === null || reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
 
+    const normalizedMediaImage: string = this.normalizeMediaImage(mediaImage);
+    // Only push AVMetadata when asset/title/artist/cover/duration actually changes
+    // so 1Hz position updates do not re-fetch cover art or spam AVSession IPC.
+    const metadataKey: string = `${assetId}\u0000${title}\u0000${artist}\u0000${normalizedMediaImage}\u0000${durationMs}`;
     const metadata: avSession.AVMetadata = {
       assetId: assetId,
       title: title,
       artist: artist,
-      mediaImage: mediaImage.length > 0 ? mediaImage : undefined,
+      mediaImage: normalizedMediaImage.length > 0 ? normalizedMediaImage : undefined,
       duration: durationMs > 0 ? durationMs : undefined,
     };
-    try {
-      await session.setAVMetadata(metadata);
-    } catch (_) {}
+    await this.syncMetadata(session, gen, metadataKey, metadata);
+
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
 
     const playbackState: avSession.AVPlaybackState = {
-      state: playing ? avSession.PlaybackState.PLAYBACK_STATE_PLAY : avSession.PlaybackState.PLAYBACK_STATE_PAUSE,
+      state: buffering
+        ? avSession.PlaybackState.PLAYBACK_STATE_BUFFERING
+        : (playing
+          ? avSession.PlaybackState.PLAYBACK_STATE_PLAY
+          : avSession.PlaybackState.PLAYBACK_STATE_PAUSE),
       speed: speed,
       position: {
         elapsedTime: positionMs,
@@ -205,33 +296,103 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
       await session.setAVPlaybackState(playbackState);
     } catch (_) {}
 
-    await this.setBackgroundAudio(keepBackground && playing);
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
+    await this.setBackgroundAudio(keepBackground && (playing || buffering));
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
+  }
+
+  private async syncMetadata(
+    session: avSession.AVSession,
+    gen: number,
+    metadataKey: string,
+    metadata: avSession.AVMetadata,
+  ): Promise<void> {
+    if (gen !== this.sessionGen || this.session !== session) return;
+    this.desiredMetadataKey = metadataKey;
+    this.desiredMetadata = metadata;
+    if (this.desiredMetadataKey === this.lastMetadataKey) {
+      return;
+    }
+    while (this.metadataTransition !== null) {
+      await this.metadataTransition;
+    }
+    if (gen !== this.sessionGen || this.session !== session) return;
+    if (this.desiredMetadata === null || this.desiredMetadataKey === this.lastMetadataKey) {
+      return;
+    }
+    const run: Promise<void> = (async (): Promise<void> => {
+      while (
+        gen === this.sessionGen &&
+        this.session === session &&
+        this.desiredMetadata !== null &&
+        this.desiredMetadataKey !== this.lastMetadataKey
+      ) {
+        const targetKey: string = this.desiredMetadataKey;
+        const targetMetadata: avSession.AVMetadata = this.desiredMetadata;
+        try {
+          await session.setAVMetadata(targetMetadata);
+          if (gen === this.sessionGen && this.session === session) {
+            this.lastMetadataKey = targetKey;
+          }
+        } catch (_) {
+          if (this.desiredMetadataKey === targetKey) {
+            break;
+          }
+        }
+      }
+    })();
+    this.metadataTransition = run;
+    try {
+      await run;
+    } finally {
+      if (this.metadataTransition === run) {
+        this.metadataTransition = null;
+      }
+    }
   }
 
   private async setBackgroundAudio(enabled: boolean): Promise<boolean> {
     this.desiredBackground = enabled;
-    if (this.backgroundTransition !== null) {
+    while (this.backgroundTransition !== null) {
       await this.backgroundTransition;
+    }
+    if (this.desiredBackground === this.backgroundActive) {
       return this.backgroundActive === enabled;
     }
     const run: Promise<void> = (async (): Promise<void> => {
       while (this.desiredBackground !== this.backgroundActive) {
         const target: boolean = this.desiredBackground;
-        const ctx: common.UIAbilityContext | null = this.abilityContext;
-        if (ctx === null) break;
         try {
           if (target) {
+            const ctx: common.UIAbilityContext | null = this.abilityContext;
+            if (ctx === null) break;
             const agent: WantAgent | null = await this.ensureClickAgent(ctx);
             if (agent === null) break;
+            if (this.abilityContext !== ctx || !this.desiredBackground) continue;
             await backgroundTaskManager.startBackgroundRunning(
               ctx,
               backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK,
               agent,
             );
+            if (this.abilityContext !== ctx || !this.desiredBackground) {
+              await backgroundTaskManager.stopBackgroundRunning(ctx).catch((): void => {});
+              continue;
+            }
             this.backgroundActive = true;
+            this.activeBackgroundCtx = ctx;
           } else {
-            await backgroundTaskManager.stopBackgroundRunning(ctx);
-            this.backgroundActive = false;
+            const stopCtx: common.UIAbilityContext | null = this.activeBackgroundCtx ?? this.abilityContext;
+            if (stopCtx === null) {
+              this.backgroundActive = false;
+              this.activeBackgroundCtx = null;
+              break;
+            }
+            try {
+              await backgroundTaskManager.stopBackgroundRunning(stopCtx);
+            } finally {
+              this.backgroundActive = false;
+              this.activeBackgroundCtx = null;
+            }
           }
         } catch (err) {
           hilog.warn(LOG_DOMAIN, LOG_TAG, 'backgroundTask toggle failed: %{public}s', String(err));
@@ -252,9 +413,16 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
 
   private async releaseSession(): Promise<void> {
     this.sessionGen++;
-    await this.setBackgroundAudio(false);
+    this.updateGen++;
+    this.lastMetadataKey = '';
+    this.desiredMetadataKey = '';
+    this.desiredMetadata = null;
     const current: avSession.AVSession | null = this.session;
     this.session = null;
+    if (current !== null) {
+      this.detachSessionListeners(current);
+    }
+    await this.setBackgroundAudio(false);
     if (current !== null) {
       try { await current.deactivate(); } catch (_) {}
       try { await current.destroy(); } catch (_) {}
@@ -275,8 +443,11 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
         requestCode: REQUEST_CODE,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG],
       };
-      this.clickAgent = await wantAgent.getWantAgent(info);
-      return this.clickAgent;
+      const agent: WantAgent = await wantAgent.getWantAgent(info);
+      if (this.abilityContext === ctx) {
+        this.clickAgent = agent;
+      }
+      return agent;
     } catch (_) {
       return null;
     }

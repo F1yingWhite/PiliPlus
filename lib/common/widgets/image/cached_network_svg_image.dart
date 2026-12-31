@@ -1,10 +1,10 @@
 // code from cached_network_svg_image;
 
+import 'dart:async' show unawaited;
 import 'dart:developer';
 
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,14 +53,17 @@ class CachedNetworkSVGImage extends StatefulWidget {
 }
 
 class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
-  bool _isLoading = false;
+  bool _isLoading = true;
   bool _isError = false;
+  bool _initialized = false;
+  int _loadGen = 0;
   String? _svgString;
-  late final String _cacheKey;
+  late String _cacheKey;
   double? height;
   late TextScaler textScaler;
 
   static final _sizeRegExp = RegExp(r'height="([\d\.]+)([c-x]{2})?"');
+  static final _svgTagRegExp = RegExp('<svg', caseSensitive: false);
 
   @override
   void initState() {
@@ -68,42 +71,78 @@ class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
     _cacheKey =
         widget._cacheKey ??
         CachedNetworkSVGImage._generateKeyFromUrl(widget._url);
-    _loadImage();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     textScaler = MediaQuery.textScalerOf(context);
+    if (!_initialized) {
+      _initialized = true;
+      _loadImage();
+    }
+  }
+
+  @override
+  void didUpdateWidget(CachedNetworkSVGImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget._url != oldWidget._url ||
+        widget._cacheKey != oldWidget._cacheKey) {
+      _cacheKey =
+          widget._cacheKey ??
+          CachedNetworkSVGImage._generateKeyFromUrl(widget._url);
+      _isLoading = true;
+      _isError = false;
+      _svgString = null;
+      height = null;
+      _loadImage();
+    }
   }
 
   Future<void> _loadImage() async {
+    final gen = ++_loadGen;
+    final url = widget._url;
+    final cacheKey = _cacheKey;
     try {
       final file = await CacheManager.manager.getSingleFile(
-        widget._url,
-        key: _cacheKey,
+        url,
+        key: cacheKey,
         headers: widget._headers ?? const {},
       );
-      final svg = await file.readAsString();
+      if (!mounted || gen != _loadGen) return;
+      final String svg;
+      try {
+        svg = await file.readAsString();
+      } catch (_) {
+        unawaited(CacheManager.manager.removeFile(cacheKey).catchError((_) {}));
+        rethrow;
+      }
+      if (!mounted || gen != _loadGen) return;
+      if (!_svgTagRegExp.hasMatch(svg)) {
+        unawaited(CacheManager.manager.removeFile(cacheKey).catchError((_) {}));
+        throw const FormatException('Invalid SVG content');
+      }
       _svgString = svg;
       if (widget._width == null && widget._height == null) {
         final match = _sizeRegExp.firstMatch(svg);
         if (match != null) {
-          double h = double.parse(match.group(1)!);
-          final suffix = match.group(2);
-          if (suffix != null) {
-            h *= switch (suffix) {
-              'em' => textScaler.scale(widget._theme.fontSize),
-              'ex' => textScaler.scale(widget._theme.xHeight),
-              'pt' => 1.25,
-              'pc' => 15.0,
-              'mm' => 3.543307,
-              'cm' => 35.43307,
-              'in' => 90.0,
-              _ => 1.0,
-            };
+          double? h = double.tryParse(match.group(1)!);
+          if (h != null && h.isFinite && h > 0) {
+            final suffix = match.group(2);
+            if (suffix != null) {
+              h *= switch (suffix) {
+                'em' => textScaler.scale(widget._theme.fontSize),
+                'ex' => textScaler.scale(widget._theme.xHeight),
+                'pt' => 1.25,
+                'pc' => 15.0,
+                'mm' => 3.543307,
+                'cm' => 35.43307,
+                'in' => 90.0,
+                _ => 1.0,
+              };
+            }
+            height = h;
           }
-          height = h;
         }
       }
 
@@ -112,6 +151,7 @@ class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
       _setState();
     } catch (e) {
       if (kDebugMode) log('CachedNetworkSVGImage: $e');
+      if (!mounted || gen != _loadGen) return;
 
       _isError = true;
       _isLoading = false;
@@ -123,12 +163,6 @@ class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
   void _setState() {
     if (mounted) {
       setState(() {});
-    } else {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {});
-        }
-      });
     }
   }
 
@@ -137,11 +171,16 @@ class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
     return SizedBox(
       width: widget._width,
       height: widget._height,
-      child: _buildImage(),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 160),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _buildImage(),
+      ),
     );
   }
 
-  Widget? _buildImage() {
+  Widget _buildImage() {
     if (_isLoading) return _buildPlaceholderWidget();
 
     if (_isError) return _buildErrorWidget();
@@ -149,18 +188,27 @@ class _CachedNetworkSVGImageState extends State<CachedNetworkSVGImage> {
     return _buildSVGImage();
   }
 
-  Widget _buildPlaceholderWidget() => Center(child: widget._placeholder);
+  Widget _buildPlaceholderWidget() => Center(
+    key: const ValueKey('loading'),
+    child: widget._placeholder,
+  );
 
-  Widget _buildErrorWidget() =>
-      Center(child: widget._errorBuilder?.call(context));
+  Widget _buildErrorWidget() => Center(
+    key: const ValueKey('error'),
+    child: widget._errorBuilder?.call(context),
+  );
 
-  Widget? _buildSVGImage() {
+  Widget _buildSVGImage() {
     if (_svgString == null) {
-      return Center(child: widget._placeholderBuilder?.call(context));
+      return Center(
+        key: const ValueKey('svg_placeholder'),
+        child: widget._placeholderBuilder?.call(context),
+      );
     }
 
     return SvgPicture.string(
       _svgString!,
+      key: ValueKey('svg_$_cacheKey'),
       fit: widget._fit,
       width: widget._width,
       height: widget._height ?? height,

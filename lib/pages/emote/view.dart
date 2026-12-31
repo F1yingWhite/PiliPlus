@@ -65,6 +65,10 @@ class _EmotePanelState extends State<EmotePanel>
                           final size = flag ? 40.0 : 60.0;
                           final isTextEmote = e.type == 4;
                           return GridView.builder(
+                            addAutomaticKeepAlives: false,
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(
+                              600,
+                            ),
                             physics: platformClampingPhysics,
                             padding: const EdgeInsets.only(
                               left: 12,
@@ -143,7 +147,9 @@ class _EmotePanelState extends State<EmotePanel>
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: iconButton(
+                          size: 40,
                           iconSize: 20,
+                          tooltip: '管理表情包',
                           iconColor: theme.colorScheme.onSurfaceVariant
                               .withValues(alpha: 0.8),
                           onPressed: () => Get.toNamed(

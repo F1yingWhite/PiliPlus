@@ -70,7 +70,7 @@ List<SettingsModel> get extraSettings => [
       leading: Icon(CustomIcons.shield_play_arrow),
     ),
     switchModel: SwitchModel.split(
-      defaultVal: false,
+      defaultVal: true,
       setKey: SettingBoxKey.enableSponsorBlock,
       onTap: (context) => Get.toNamed('/sponsorBlock'),
     ),
@@ -142,7 +142,7 @@ List<SettingsModel> get extraSettings => [
     title: '侧滑关闭二级页面',
     leading: const Icon(CustomIcons.touch_app_rotate_270),
     setKey: SettingBoxKey.slideDismissReplyPage,
-    defaultVal: Platform.isIOS,
+    defaultVal: Platform.isIOS || PlatformUtils.isOhos,
     onChanged: (value) => CommonSlideMixin.slideDismissReplyPage = value,
   ),
   const SwitchModel(
@@ -157,22 +157,20 @@ List<SettingsModel> get extraSettings => [
     subtitle: '不显示下载 Loading 弹窗',
     leading: const Icon(Icons.download_for_offline_outlined),
     setKey: SettingBoxKey.silentDownImg,
-    defaultVal: false,
+    defaultVal: true,
     onChanged: (value) => ImageUtils.silentDownImg = value,
   ),
   SwitchModel(
     title: '长按/右键显示图片菜单',
     leading: const Icon(Icons.menu),
     setKey: SettingBoxKey.enableImgMenu,
-    defaultVal: false,
+    defaultVal: true,
     onChanged: (value) => ImageGridView.enableImgMenu = value,
   ),
   SwitchModel(
     setKey: SettingBoxKey.feedBackEnable,
-    onChanged: (value) {
-      enableFeedback = value;
-      feedBack();
-    },
+    defaultVal: true,
+    onChanged: (value) => enableFeedback = value,
     leading: const Icon(Icons.vibration_outlined),
     title: '震动反馈',
     subtitle: '请确定手机设置中已开启震动反馈',
@@ -189,7 +187,7 @@ List<SettingsModel> get extraSettings => [
     subtitle: '是否展示「搜索发现」',
     leading: Icon(Icons.search_outlined),
     setKey: SettingBoxKey.enableSearchRcmd,
-    defaultVal: true,
+    defaultVal: false,
   ),
   SwitchModel(
     title: '搜索默认词',
@@ -221,7 +219,7 @@ List<SettingsModel> get extraSettings => [
     subtitle: '视频详情页开启AI总结',
     leading: Icon(Icons.engineering_outlined),
     setKey: SettingBoxKey.enableAi,
-    defaultVal: false,
+    defaultVal: true,
   ),
   const SwitchModel(
     title: '消息页禁用"收到的赞"功能',
@@ -273,7 +271,7 @@ List<SettingsModel> get extraSettings => [
     subtitle: '每次启动时检查是否需要更新',
     leading: const Icon(Icons.system_update_alt),
     setKey: SettingBoxKey.autoUpdate,
-    defaultVal: true,
+    defaultVal: false,
     onChanged: (val) {
       if (val) {
         Update.checkUpdate(false);
@@ -318,10 +316,10 @@ void _showDownPathDialog(BuildContext context, VoidCallback setState) {
         DialogOption(
           onPressed: () async {
             Get.back();
+            // ignore: avoid_slow_async_io
+            final hasDownloadDir = await Directory(downloadPath).exists();
             final uri = await FilePicker.pickDirectory(
-              initialDirectory: Directory(downloadPath).existsSync()
-                  ? downloadPath
-                  : null,
+              initialDirectory: hasDownloadDir ? downloadPath : null,
             );
             if (uri == null) return;
             final path = uri.toFilePath();
@@ -363,6 +361,10 @@ void _showTouchSlopDialog(BuildContext context, VoidCallback setState) {
           onPressed: () async {
             try {
               final val = double.parse(initialValue);
+              if (!val.isFinite || val <= 0 || val > 200) {
+                SmartDialog.showToast('请输入 0 到 200 之间的有效数值');
+                return;
+              }
               Get.back();
               touchSlopH = val;
               await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
@@ -549,15 +551,21 @@ void _showProxyDialog(BuildContext context) {
         ),
         TextButton(
           onPressed: () {
+            final host = systemProxyHost.trim();
+            final port = systemProxyPort.trim();
+            if (port.isNotEmpty) {
+              final portNum = int.tryParse(port);
+              if (portNum == null || portNum < 1 || portNum > 65535) {
+                SmartDialog.showToast('端口需在 1-65535 之间');
+                return;
+              }
+            }
             Get.back();
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyHost,
-              systemProxyHost,
-            );
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyPort,
-              systemProxyPort,
-            );
+            GStorage.setting.putAll({
+              SettingBoxKey.systemProxyHost: host,
+              SettingBoxKey.systemProxyPort: port,
+            });
+            SmartDialog.showToast('设置成功，重启生效');
           },
           child: const Text('确认'),
         ),
@@ -592,6 +600,10 @@ void _showCacheDialog(BuildContext context, VoidCallback setState) {
           onPressed: () async {
             try {
               final val = num.parse(valueStr);
+              if (!val.isFinite || val <= 0) {
+                SmartDialog.showToast('请输入有效的正数');
+                return;
+              }
               Get.back();
               await GStorage.setting.put(
                 SettingBoxKey.maxCacheSize,

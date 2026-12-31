@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/later/season.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Bangumi {
   int? epId;
@@ -10,9 +11,9 @@ class Bangumi {
   });
 
   factory Bangumi.fromJson(Map<String, dynamic> json) => Bangumi(
-    epId: json['ep_id'] as int?,
-    season: json['season'] == null
-        ? null
-        : Season.fromJson(json['season'] as Map<String, dynamic>),
+    epId: safeToInt(json['ep_id']),
+    season: json['season'] is Map<String, dynamic>
+        ? Season.fromJson(json['season'] as Map<String, dynamic>)
+        : null,
   );
 }

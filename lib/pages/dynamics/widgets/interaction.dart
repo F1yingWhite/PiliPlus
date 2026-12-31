@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -50,7 +51,7 @@ Widget _item(
   ThemeData theme,
   ModuleInteractionItem item,
 ) {
-  return Text.rich(
+  return ManagedRichText(
     style: const TextStyle(fontSize: 13, height: 1.3),
     strutStyle: const StrutStyle(fontSize: 13, height: 1.3, leading: 0),
     TextSpan(

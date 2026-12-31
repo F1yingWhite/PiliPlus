@@ -20,11 +20,12 @@ class FavNoteItemModel with MultiSelectData {
   dynamic noteId;
 
   FavNoteItemModel.fromJson(Map json) {
-    webUrl = json['web_url'];
-    title = json['title'];
-    summary = json['summary'];
-    message = json['message'];
-    pic = json['arc']?['pic'];
+    webUrl = json['web_url'] is String ? json['web_url'] as String : null;
+    title = json['title'] is String ? json['title'] as String : null;
+    summary = json['summary'] is String ? json['summary'] as String : null;
+    message = json['message'] is String ? json['message'] as String : null;
+    final arc = json['arc'];
+    pic = arc is Map && arc['pic'] is String ? arc['pic'] as String : null;
     cvid = json['cvid'];
     noteId = json['note_id'];
   }

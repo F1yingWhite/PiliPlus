@@ -36,9 +36,13 @@ class _SearchResultPageState extends State<SearchResultPage>
       tag: _tag,
     );
 
+    final rawInitIndex = Get.arguments?['initIndex'];
+    final initIndex = rawInitIndex is int
+        ? rawInitIndex.clamp(0, SearchType.actives.length - 1)
+        : 0;
     _tabController = TabController(
       vsync: this,
-      initialIndex: Get.arguments?['initIndex'] ?? 0,
+      initialIndex: initIndex,
       length: SearchType.actives.length,
     );
 

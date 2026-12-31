@@ -31,7 +31,9 @@ class _SliderDialogState extends State<SliderDialog> {
   @override
   void initState() {
     super.initState();
-    _tempValue = widget.value;
+    _tempValue = widget.value.isNaN
+        ? widget.min
+        : widget.value.clamp(widget.min, widget.max);
   }
 
   @override
@@ -50,7 +52,9 @@ class _SliderDialogState extends State<SliderDialog> {
               '${_tempValue.toStringAsFixed(widget.precise)}${widget.suffix}',
           onChanged: (double value) {
             setState(() {
-              _tempValue = value.toPrecision(widget.precise);
+              _tempValue = value
+                  .toPrecision(widget.precise)
+                  .clamp(widget.min, widget.max);
             });
           },
         ),

@@ -35,6 +35,10 @@ class _RenderMineItemLayout extends RenderBox
   void performLayout() {
     final constraints = this.constraints;
     final maxWidth = constraints.maxWidth;
+    if (childCount == 0) {
+      size = constraints.constrainDimensions(maxWidth, 0.0);
+      return;
+    }
     final expectedWidth = childCount * _kItemWidth;
 
     final double spacing;
@@ -48,10 +52,18 @@ class _RenderMineItemLayout extends RenderBox
     }
 
     int index = 0;
+    double maxChildHeight = itemWidth;
     var child = firstChild;
-    final childC = BoxConstraints.tightFor(width: itemWidth, height: itemWidth);
+    final childC = BoxConstraints(
+      minWidth: itemWidth,
+      maxWidth: itemWidth,
+      minHeight: itemWidth,
+    );
     while (child != null) {
-      child.layout(childC);
+      child.layout(childC, parentUsesSize: true);
+      if (child.size.height > maxChildHeight) {
+        maxChildHeight = child.size.height;
+      }
       final parentData = (child.parentData as MultiChildLayoutParentData)
         ..offset = Offset(
           (index + 1) * spacing + index * itemWidth,
@@ -61,7 +73,7 @@ class _RenderMineItemLayout extends RenderBox
       index++;
     }
 
-    size = constraints.constrainDimensions(maxWidth, itemWidth);
+    size = constraints.constrainDimensions(maxWidth, maxChildHeight);
   }
 
   @override

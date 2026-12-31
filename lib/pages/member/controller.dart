@@ -115,7 +115,9 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
         data.series?.item?.isNotEmpty == true) {
       hasSeasonOrSeries = true;
     }
-    tab2?.retainWhere((item) => MemberTabType.contains(item.param!));
+    tab2?.retainWhere(
+      (item) => item.param != null && MemberTabType.contains(item.param!),
+    );
     if (tab2?.isNotEmpty == true) {
       if (data.hasItem != true && tab2!.first.param == 'home') {
         // remove empty home tab
@@ -148,11 +150,12 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
               ),
             )
             .toList();
-        tabController?.dispose();
-        tabController = TabController(
-          vsync: this,
-          length: tabs.length,
-          initialIndex: max(0, initialIndex),
+        _replaceTabController(
+          TabController(
+            vsync: this,
+            length: tabs.length,
+            initialIndex: max(0, initialIndex),
+          ),
         );
       }
     }
@@ -176,14 +179,30 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
       SpaceTab2(title: '追番', param: 'bangumi'),
     ];
     tabs = tab2!.map((item) => Tab(text: item.title)).toList();
-    tabController?.dispose();
-    tabController = TabController(
-      vsync: this,
-      length: tabs.length,
+    _replaceTabController(
+      TabController(
+        vsync: this,
+        length: tabs.length,
+      ),
     );
     username = errMsg;
     loadingState.value = const Success(null);
     return true;
+  }
+
+  final List<TabController> _pendingDisposeTabControllers = [];
+
+  void _replaceTabController(TabController next) {
+    final old = tabController;
+    tabController = next;
+    if (old != null) {
+      _pendingDisposeTabControllers.add(old);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pendingDisposeTabControllers.remove(old)) {
+          old.dispose();
+        }
+      });
+    }
   }
 
   @override
@@ -241,6 +260,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
       act: isBlocked ? 6 : 5,
       reSrc: 11,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
       relation.value = isBlocked ? 0 : 128;
     }
@@ -260,19 +280,28 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
         context: context,
         mid: mid,
         isFollow: isFollow,
-        afterMod: (attribute) => relation.value = attribute,
+        afterMod: (attribute) {
+          if (isClosed) return;
+          relation.value = attribute;
+        },
       );
     }
   }
 
   @override
   void onClose() {
+    for (final controller in _pendingDisposeTabControllers) {
+      controller.dispose();
+    }
+    _pendingDisposeTabControllers.clear();
     tabController?.dispose();
+    tabController = null;
     super.onClose();
   }
 
   Future<void> onRemoveFan() async {
     final res = await VideoHttp.relationMod(mid: mid, act: 7, reSrc: 11);
+    if (isClosed) return;
     if (res.isSuccess) {
       isFollowed = null;
       if (relation.value == 4) {

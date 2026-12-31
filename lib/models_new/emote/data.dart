@@ -6,8 +6,11 @@ class EmoteModelData {
   EmoteModelData({this.packages});
 
   factory EmoteModelData.fromJson(Map<String, dynamic> json) => EmoteModelData(
-    packages: (json['packages'] as List<dynamic>?)
-        ?.map((e) => Package.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    packages: json['packages'] is List
+        ? (json['packages'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Package.fromJson)
+              .toList()
+        : null,
   );
 }

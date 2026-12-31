@@ -66,16 +66,18 @@ class PostPanel extends CommonSlidePage {
         String value = DurationUtils.formatDuration(
           isFirst ? item.segment.first : item.segment.second,
         );
-        return Row(
+        return Wrap(
           spacing: 5,
-          mainAxisSize: MainAxisSize.min,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               '${isFirst ? '开始' : '结束'}: $value',
             ),
             iconButton(
               context: context,
-              size: 26,
+              size: 40,
+              iconSize: 18,
               tooltip: '设为当前',
               icon: const Icon(Icons.my_location),
               onPressed: () {
@@ -89,7 +91,8 @@ class PostPanel extends CommonSlidePage {
             ),
             iconButton(
               context: context,
-              size: 26,
+              size: 40,
+              iconSize: 18,
               tooltip: isFirst ? '视频开头' : '视频结尾',
               icon: isFirst
                   ? const Icon(Icons.first_page)
@@ -105,7 +108,8 @@ class PostPanel extends CommonSlidePage {
             ),
             iconButton(
               context: context,
-              size: 26,
+              size: 40,
+              iconSize: 18,
               tooltip: '编辑',
               icon: const Icon(Icons.edit),
               onPressed: () async {
@@ -173,17 +177,19 @@ class PostPanel extends CommonSlidePage {
                                 Text('${isFirst ? '开始' : '结束'}: '),
                                 Expanded(child: textField),
                                 iconButton(
-                                  size: 34,
-                                  iconSize: 19,
+                                  size: 40,
+                                  iconSize: 20,
                                   tooltip: '取消',
                                   onPressed: Get.back,
                                   iconColor: colorScheme.outline,
-                                  bgColor: colorScheme.onInverseSurface,
+                                  bgColor: colorScheme.surface == Colors.black
+                                      ? colorScheme.surfaceContainerHigh
+                                      : colorScheme.onInverseSurface,
                                   icon: const Icon(Icons.clear),
                                 ),
                                 iconButton(
-                                  size: 34,
-                                  iconSize: 19,
+                                  size: 40,
+                                  iconSize: 20,
                                   tooltip: '确定',
                                   onPressed: () => Get.back(result: initV),
                                   iconColor: colorScheme.onSecondaryContainer,
@@ -215,7 +221,9 @@ class PostPanel extends CommonSlidePage {
                         item: item,
                         value: duration,
                       );
-                      (context as Element).markNeedsBuild();
+                      if (context.mounted) {
+                        (context as Element).markNeedsBuild();
+                      }
                     }
                   } catch (e) {
                     if (kDebugMode) debugPrint(e.toString());
@@ -245,6 +253,21 @@ class _PostPanelState extends State<PostPanel>
       widget.videoDetailController;
   late final PlPlayerController plPlayerController = widget.plPlayerController;
   late final List<PostSegmentModel> list = videoDetailController.postList;
+  StreamSubscription<Duration>? _previewPosSub;
+  Timer? _previewTimer;
+
+  void _cancelPreview() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+    _previewPosSub?.cancel();
+    _previewPosSub = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelPreview();
+    super.dispose();
+  }
 
   double get videoDuration => plPlayerController.durationInMilliseconds / 1000;
 
@@ -254,13 +277,14 @@ class _PostPanelState extends State<PostPanel>
   Widget buildPage() {
     return SimpleScaffold(
       appBar: SizedBox(
-        height: 45,
+        height: 48,
         child: Row(
           children: [
             const SizedBox(width: 16),
             const Expanded(child: Text('提交片段', style: TextStyle(fontSize: 16))),
             iconButton(
-              size: 32,
+              size: 40,
+              iconSize: 20,
               context: context,
               tooltip: '添加片段',
               onPressed: () {
@@ -280,15 +304,16 @@ class _PostPanelState extends State<PostPanel>
               },
               icon: const Icon(Icons.add),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             iconButton(
-              size: 32,
+              size: 40,
+              iconSize: 20,
               context: context,
               tooltip: '关闭',
               onPressed: Get.back,
               icon: const Icon(Icons.close),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
           ],
         ),
       ),
@@ -342,11 +367,13 @@ class _PostPanelState extends State<PostPanel>
     return CustomScrollView(
       key: _key,
       physics: const AlwaysScrollableScrollPhysics(),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         ViewSliverSafeArea.bottom(
           minBottom: 88,
           sliver: SliverList.builder(
             itemCount: list.length,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               return _buildItem(index, list[index]);
             },
@@ -364,6 +391,7 @@ class _PostPanelState extends State<PostPanel>
       videoDuration: videoDuration,
       segments: list,
     );
+    if (!mounted) return;
 
     if (res case Success(:final response)) {
       Get.back();
@@ -379,188 +407,188 @@ class _PostPanelState extends State<PostPanel>
   }
 
   Widget _buildItem(int index, PostSegmentModel item) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 5,
-          ),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.onInverseSurface,
-            borderRadius: const BorderRadius.all(Radius.circular(12)),
-          ),
-          child: Builder(
-            builder: (context) => Column(
-              spacing: 8,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 5,
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface == Colors.black
+            ? theme.colorScheme.surfaceContainerHigh
+            : theme.colorScheme.onInverseSurface,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+      ),
+      child: Builder(
+        builder: (context) => Column(
+          spacing: 8,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (item.actionType != ActionType.full)
-                  PostPanel.segmentWidget(
-                    theme,
-                    item: item,
-                    currentPos: currentPos,
-                    videoDuration: videoDuration,
-                  ),
-                Wrap(
-                  runSpacing: 8,
-                  spacing: 16,
-                  children: [
-                    PopupMenuText(
-                      title: '分类',
-                      value: () => item.category,
-                      onSelected: (e) {
-                        bool flag = false;
-                        if (item.category == SegmentType.exclusive_access ||
-                            item.category == SegmentType.poi_highlight) {
-                          flag = true;
+                iconButton(
+                  context: context,
+                  size: 40,
+                  iconSize: 18,
+                  tooltip: '预览',
+                  icon: const Icon(Icons.preview_outlined),
+                  onPressed: () async {
+                    final player = plPlayerController.videoPlayerController;
+                    if (player != null) {
+                      final start = (item.segment.first * 1000).round();
+                      Future<void> seekTo() => plPlayerController.seekTo(
+                        Duration(
+                          milliseconds: (item.segment.second * 1000).round(),
+                        ),
+                      );
+                      if (start <= 0) {
+                        seekTo();
+                        if (!player.state.playing) {
+                          await plPlayerController.play();
                         }
-                        item.category = e;
-                        List<ActionType> constraintList = e.toActionType;
-                        if (!constraintList.contains(item.actionType)) {
-                          item.actionType = constraintList.first;
-                          flag = true;
-                        }
-                        switch (e) {
-                          case SegmentType.poi_highlight:
-                            PostPanel.updateSegment(
-                              isFirst: false,
-                              item: item,
-                              value: item.segment.first,
-                            );
-                            break;
-                          case SegmentType.exclusive_access:
-                            PostPanel.updateSegment(
-                              isFirst: true,
-                              item: item,
-                              value: 0,
-                            );
-                            break;
-                          default:
-                        }
-                        if (flag) {
-                          (context as Element).markNeedsBuild();
-                        }
-                        return flag;
-                      },
-                      itemBuilder: (context) => SegmentType.values
-                          .map(
-                            (e) =>
-                                PopupMenuItem(value: e, child: Text(e.title)),
-                          )
-                          .toList(),
-                      getSelectTitle: (category) => category.title,
-                    ),
-                    PopupMenuText(
-                      title: '行为类别',
-                      value: () => item.actionType,
-                      onSelected: (e) {
-                        bool flag = false;
-                        if (item.actionType == ActionType.full) {
-                          flag = true;
-                        }
-                        item.actionType = e;
-                        if (e == ActionType.full) {
-                          flag = true;
-                          PostPanel.updateSegment(
-                            isFirst: true,
-                            item: item,
-                            value: 0,
-                          );
-                        }
-                        if (flag) {
-                          (context as Element).markNeedsBuild();
-                        }
-                        return flag;
-                      },
-                      itemBuilder: (context) => ActionType.values
-                          .map(
-                            (e) => PopupMenuItem(
-                              enabled: item.category.toActionType.contains(e),
-                              value: e,
-                              child: Text(e.title),
-                            ),
-                          )
-                          .toList(),
-                      getSelectTitle: (i) => i.title,
-                    ),
-                  ],
+                        return;
+                      }
+                      final seek = max(0, start - 2000);
+                      await plPlayerController.seekTo(
+                        Duration(milliseconds: seek),
+                      );
+                      if (!mounted) return;
+                      if (!player.state.playing) {
+                        await plPlayerController.play();
+                        if (!mounted) return;
+                      }
+                      if (start > seek) {
+                        _cancelPreview();
+                        final duration = Duration(milliseconds: start);
+                        _previewPosSub = player.stream.position.listen(
+                          (pos) {
+                            if (pos >= duration) {
+                              seekTo();
+                              _cancelPreview();
+                            }
+                          },
+                          cancelOnError: true,
+                        );
+                        _previewTimer = Timer(
+                          const Duration(seconds: 10),
+                          _cancelPreview,
+                        );
+                      } else {
+                        seekTo();
+                      }
+                    }
+                  },
+                ),
+                iconButton(
+                  context: context,
+                  size: 40,
+                  iconSize: 18,
+                  tooltip: '移除',
+                  icon: const Icon(Icons.clear),
+                  onPressed: () {
+                    setState(() {
+                      list.removeAt(index);
+                    });
+                  },
                 ),
               ],
             ),
-          ),
-        ),
-        Positioned(
-          top: 0,
-          right: 4,
-          child: iconButton(
-            context: context,
-            size: 26,
-            tooltip: '移除',
-            icon: const Icon(Icons.clear),
-            onPressed: () {
-              setState(() {
-                list.removeAt(index);
-              });
-            },
-          ),
-        ),
-        Positioned(
-          top: 0,
-          left: 4,
-          child: iconButton(
-            context: context,
-            size: 26,
-            tooltip: '预览',
-            icon: const Icon(Icons.preview_outlined),
-            onPressed: () async {
-              final player = plPlayerController.videoPlayerController;
-              if (player != null) {
-                final start = (item.segment.first * 1000).round();
-                Future<void> seekTo() => plPlayerController.seekTo(
-                  Duration(milliseconds: (item.segment.second * 1000).round()),
-                );
-                if (start <= 0) {
-                  seekTo();
-                  if (!player.state.playing) {
-                    await plPlayerController.play();
-                  }
-                  return;
-                }
-                final seek = max(0, start - 2000);
-                await plPlayerController.seekTo(Duration(milliseconds: seek));
-                if (!player.state.playing) {
-                  await plPlayerController.play();
-                }
-                if (start > seek) {
-                  final posSub = player.stream.position.listen(
-                    null,
-                    cancelOnError: true,
-                  );
-                  final timer = Timer(
-                    const Duration(seconds: 10),
-                    posSub.cancel,
-                  );
-                  final duration = Duration(milliseconds: start);
-                  posSub.onData((pos) {
-                    if (pos >= duration) {
-                      seekTo();
-                      timer.cancel();
-                      posSub.cancel();
+            if (item.actionType != ActionType.full)
+              PostPanel.segmentWidget(
+                theme,
+                item: item,
+                currentPos: currentPos,
+                videoDuration: videoDuration,
+              ),
+            Wrap(
+              runSpacing: 8,
+              spacing: 16,
+              children: [
+                PopupMenuText(
+                  title: '分类',
+                  value: () => item.category,
+                  onSelected: (e) {
+                    bool flag = false;
+                    if (item.category == SegmentType.exclusive_access ||
+                        item.category == SegmentType.poi_highlight) {
+                      flag = true;
                     }
-                  });
-                } else {
-                  seekTo();
-                }
-              }
-            },
-          ),
+                    item.category = e;
+                    List<ActionType> constraintList = e.toActionType;
+                    if (!constraintList.contains(item.actionType)) {
+                      item.actionType = constraintList.first;
+                      flag = true;
+                    }
+                    switch (e) {
+                      case SegmentType.poi_highlight:
+                        PostPanel.updateSegment(
+                          isFirst: false,
+                          item: item,
+                          value: item.segment.first,
+                        );
+                        break;
+                      case SegmentType.exclusive_access:
+                        PostPanel.updateSegment(
+                          isFirst: true,
+                          item: item,
+                          value: 0,
+                        );
+                        break;
+                      default:
+                    }
+                    if (flag) {
+                      (context as Element).markNeedsBuild();
+                    }
+                    return flag;
+                  },
+                  itemBuilder: (context) => SegmentType.values
+                      .map(
+                        (e) => PopupMenuItem(value: e, child: Text(e.title)),
+                      )
+                      .toList(),
+                  getSelectTitle: (category) => category.title,
+                ),
+                PopupMenuText(
+                  title: '行为类别',
+                  value: () => item.actionType,
+                  onSelected: (e) {
+                    bool flag = false;
+                    if (item.actionType == ActionType.full) {
+                      flag = true;
+                    }
+                    item.actionType = e;
+                    if (e == ActionType.full) {
+                      flag = true;
+                      PostPanel.updateSegment(
+                        isFirst: true,
+                        item: item,
+                        value: 0,
+                      );
+                    }
+                    if (flag) {
+                      (context as Element).markNeedsBuild();
+                    }
+                    return flag;
+                  },
+                  itemBuilder: (context) => ActionType.values
+                      .map(
+                        (e) => PopupMenuItem(
+                          enabled: item.category.toActionType.contains(e),
+                          value: e,
+                          child: Text(e.title),
+                        ),
+                      )
+                      .toList(),
+                  getSelectTitle: (i) => i.title,
+                ),
+              ],
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

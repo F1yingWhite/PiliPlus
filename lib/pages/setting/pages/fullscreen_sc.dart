@@ -25,10 +25,10 @@ class FullScreenSc extends StatefulWidget {
 }
 
 class _FullScreenScState extends State<FullScreenSc> {
-  var _width = Pref.fullScreenSCWidth;
+  late double _width;
   var _enable = Pref.enableFullScreenSC;
-  var _opacity = Pref.fullScreenSCOpacity;
-  var _scale = Pref.fullScreenSCScale;
+  late double _opacity;
+  late double _scale;
 
   final _randomSC = SuperChatItem.random;
   late ColorScheme _colorScheme;
@@ -36,6 +36,12 @@ class _FullScreenScState extends State<FullScreenSc> {
   @override
   void initState() {
     super.initState();
+    final width = Pref.fullScreenSCWidth;
+    _width = width.isFinite && width > 0 ? width : kFullScreenSCWidth;
+    final opacity = Pref.fullScreenSCOpacity;
+    _opacity = opacity.isFinite ? opacity.clamp(0.1, 1.0) : 1.0;
+    final scale = Pref.fullScreenSCScale;
+    _scale = scale.isFinite ? scale.clamp(0.1, 1.0) : 1.0;
     if (Platform.isAndroid || PlatformUtils.isOhos) {
       landscapeLeftMode();
     } else if (Platform.isIOS) {
@@ -82,7 +88,7 @@ class _FullScreenScState extends State<FullScreenSc> {
   }
 
   void _onOpacityChanged(double value) {
-    _opacity = value.toPrecision(2);
+    _opacity = value.toPrecision(2).clamp(0.1, 1.0);
     setState(() {});
   }
 
@@ -91,7 +97,7 @@ class _FullScreenScState extends State<FullScreenSc> {
   }
 
   void _onScaleChanged(double value) {
-    _scale = value.toPrecision(2);
+    _scale = value.toPrecision(2).clamp(0.1, 1.0);
     setState(() {});
   }
 
@@ -130,13 +136,10 @@ class _FullScreenScState extends State<FullScreenSc> {
               if (_enable)
                 Padding(
                   padding: const .only(right: 17, left: 25, bottom: 25),
-                  child: Opacity(
-                    opacity: _opacity,
-                    child: Transform.scale(
-                      scale: _scale,
-                      alignment: .bottomLeft,
-                      child: _buildSC,
-                    ),
+                  child: Transform.scale(
+                    scale: _scale,
+                    alignment: .bottomLeft,
+                    child: _buildSC,
                   ),
                 ),
               Positioned(
@@ -215,6 +218,7 @@ class _FullScreenScState extends State<FullScreenSc> {
               child: SuperChatCard(
                 item: _randomSC,
                 persistentSC: true,
+                opacity: _opacity,
               ),
             ),
           ),
@@ -233,13 +237,15 @@ class _FullScreenScState extends State<FullScreenSc> {
                   decoration: BoxDecoration(
                     shape: .circle,
                     color: _colorScheme.secondaryContainer.withValues(
-                      alpha: .8,
+                      alpha: .8 * _opacity,
                     ),
                   ),
                   child: Icon(
                     size: 18,
                     CustomIcons.open_in_full_rotate_45,
-                    color: _colorScheme.onSecondaryContainer,
+                    color: _colorScheme.onSecondaryContainer.withValues(
+                      alpha: _opacity,
+                    ),
                   ),
                 ),
               ),
@@ -251,7 +257,8 @@ class _FullScreenScState extends State<FullScreenSc> {
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
-    _width = math.max(25.0, _width + details.delta.dx);
+    final maxWidth = math.max(120.0, MediaQuery.sizeOf(context).width - 60);
+    _width = (_width + details.delta.dx).clamp(120.0, maxWidth);
     setState(() {});
   }
 

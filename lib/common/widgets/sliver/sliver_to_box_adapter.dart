@@ -18,27 +18,47 @@ class SliverToBoxWithOffsetAdapter extends SliverToBoxAdapter {
         offset: offset,
         onVisibilityChanged: onVisibilityChanged,
       );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderSliverToBoxWithOffsetAdapter renderObject,
+  ) {
+    renderObject
+      ..offset = offset
+      ..onVisibilityChanged = onVisibilityChanged;
+  }
 }
 
 class RenderSliverToBoxWithOffsetAdapter extends RenderSliverToBoxAdapter {
   RenderSliverToBoxWithOffsetAdapter({
-    required this.offset,
+    required this._offset,
     required this.onVisibilityChanged,
     super.child,
   });
 
   bool? _visible;
-  final double offset;
-  final ValueChanged<bool> onVisibilityChanged;
+
+  double _offset;
+  double get offset => _offset;
+  set offset(double value) {
+    if (_offset == value) return;
+    _offset = value;
+    markNeedsLayout();
+  }
+
+  ValueChanged<bool> onVisibilityChanged;
 
   @override
   void performLayout() {
-    final visible = constraints.scrollOffset > offset;
+    final visible = constraints.scrollOffset > _offset;
     if (_visible != visible) {
       _visible = visible;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => onVisibilityChanged(visible),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (attached) {
+          onVisibilityChanged(visible);
+        }
+      });
     }
     super.performLayout();
   }
@@ -59,6 +79,14 @@ class SliverToBoxWithVisibilityAdapter extends SliverToBoxAdapter {
   ) => RenderSliverToBoxWithVisibilityAdapter(
     onVisibilityChanged: onVisibilityChanged,
   );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderSliverToBoxWithVisibilityAdapter renderObject,
+  ) {
+    renderObject.onVisibilityChanged = onVisibilityChanged;
+  }
 }
 
 class RenderSliverToBoxWithVisibilityAdapter extends RenderSliverToBoxAdapter {
@@ -67,7 +95,7 @@ class RenderSliverToBoxWithVisibilityAdapter extends RenderSliverToBoxAdapter {
     super.child,
   });
 
-  final ValueChanged<bool> onVisibilityChanged;
+  ValueChanged<bool> onVisibilityChanged;
 
   bool? _visible;
 
@@ -77,9 +105,11 @@ class RenderSliverToBoxWithVisibilityAdapter extends RenderSliverToBoxAdapter {
     final visible = geometry!.visible;
     if (_visible != visible) {
       _visible = visible;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => onVisibilityChanged(!visible),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (attached) {
+          onVisibilityChanged(!visible);
+        }
+      });
     }
   }
 }

@@ -31,6 +31,7 @@ class LiveCardVApp extends StatelessWidget {
       cover: showFirstFrame ? item.systemCover : item.cover,
     );
     return Stack(
+      clipBehavior: Clip.none,
       children: [
         Card(
           child: InkWell(
@@ -66,33 +67,43 @@ class LiveCardVApp extends StatelessWidget {
         ),
         if (!item.feedback.isNullOrEmpty)
           Positioned(
-            right: -5,
-            bottom: -2,
-            width: 29,
-            height: 29,
+            right: 0,
+            bottom: 0,
+            width: 40,
+            height: 40,
             child: IconButton(
-              padding: .zero,
+              tooltip: '更多',
+              padding: const EdgeInsets.only(right: 4, bottom: 4),
+              alignment: Alignment.bottomRight,
               onPressed: () {
                 Widget actionButton(Reason r) => SearchText(
-                  text: r.name!,
+                  text: r.name ?? '',
                   onTap: (_) async {
+                    final roomId = item.roomid;
+                    final id = r.id;
+                    final idType = r.idType;
+                    if (roomId == null || id == null || idType == null) return;
                     Get.back();
                     SmartDialog.showLoading(msg: '正在提交');
-                    final res = await LiveHttp.liveFeedback(
-                      item.roomid!,
-                      r.id!,
-                      r.idType!,
-                    );
-                    SmartDialog.dismiss();
-                    if (res.isSuccess) {
-                      SmartDialog.showToast('提交成功');
-                    } else {
-                      res.toast();
+                    try {
+                      final res = await LiveHttp.liveFeedback(
+                        roomId,
+                        id,
+                        idType,
+                      );
+                      if (res.isSuccess) {
+                        SmartDialog.showToast('提交成功');
+                      } else {
+                        res.toast();
+                      }
+                    } finally {
+                      SmartDialog.dismiss(status: SmartStatus.loading);
                     }
                   },
                 );
 
-                final feedback = item.feedback!;
+                final feedback = item.feedback;
+                if (feedback == null || feedback.isEmpty) return;
                 showDialog(
                   context: context,
                   builder: (context) {
@@ -109,7 +120,7 @@ class LiveCardVApp extends StatelessWidget {
                                   style: theme.textTheme.titleMedium,
                                 ),
                                 TextSpan(
-                                  text: '\n${i.subtitle}',
+                                  text: '\n${i.subtitle ?? ''}',
                                   style: TextStyle(
                                     color: theme.colorScheme.outline,
                                   ),
@@ -121,7 +132,9 @@ class LiveCardVApp extends StatelessWidget {
                           Wrap(
                             spacing: 8.0,
                             runSpacing: 8.0,
-                            children: i.reasons!.map(actionButton).toList(),
+                            children:
+                                i.reasons?.map(actionButton).toList() ??
+                                const [],
                           ),
                         ],
                         const Divider(),
@@ -159,21 +172,26 @@ class LiveCardVApp extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              item.title.toString(),
+              item.title ?? '',
               textAlign: TextAlign.start,
               style: const TextStyle(letterSpacing: 0.3),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            Text(
-              item.uname.toString(),
-              textAlign: TextAlign.start,
-              style: TextStyle(
-                fontSize: theme.textTheme.labelMedium!.fontSize,
-                color: theme.colorScheme.outline,
+            Padding(
+              padding: EdgeInsets.only(
+                right: item.feedback.isNullOrEmpty ? 0 : 22,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              child: Text(
+                item.uname ?? '',
+                textAlign: TextAlign.start,
+                style: TextStyle(
+                  fontSize: theme.textTheme.labelMedium!.fontSize,
+                  color: theme.colorScheme.outline,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -197,7 +215,7 @@ class LiveCardVApp extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            item.areaName.toString(),
+            item.areaName ?? '',
             style: const TextStyle(fontSize: 11, color: Colors.white),
           ),
           if (item.watchedShow?.textLarge case final textLarge?)

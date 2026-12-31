@@ -9,7 +9,11 @@ class VideoCardHSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = ColorScheme.of(context).onInverseSurface;
+    final color = Skeleton.blockColor(ColorScheme.of(context));
+    final barDecoration = BoxDecoration(
+      color: color,
+      borderRadius: const BorderRadius.all(Radius.circular(4)),
+    );
     final child = Padding(
       padding: const .symmetric(horizontal: Style.safeSpace, vertical: 5),
       child: Row(
@@ -29,19 +33,19 @@ class VideoCardHSkeleton extends StatelessWidget {
                 crossAxisAlignment: .start,
                 children: [
                   Container(
-                    color: color,
+                    decoration: barDecoration,
                     width: 200,
                     height: 13,
                     margin: const .only(bottom: 5),
                   ),
                   Container(
-                    color: color,
+                    decoration: barDecoration,
                     width: 150,
                     height: 13,
                   ),
                   const Spacer(),
                   Container(
-                    color: color,
+                    decoration: barDecoration,
                     width: 100,
                     height: 13,
                     margin: const .only(bottom: 5),
@@ -50,12 +54,12 @@ class VideoCardHSkeleton extends StatelessWidget {
                     spacing: 8,
                     children: [
                       Container(
-                        color: color,
+                        decoration: barDecoration,
                         width: 40,
                         height: 13,
                       ),
                       Container(
-                        color: color,
+                        decoration: barDecoration,
                         width: 40,
                         height: 13,
                       ),

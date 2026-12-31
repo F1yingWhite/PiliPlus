@@ -36,6 +36,7 @@ class PendantAvatar extends StatelessWidget {
            : .none;
 
   static bool showDecorate = Pref.showDecorate;
+  static Widget? _emptyPlaceholder() => null;
 
   final BadgeType badgeType;
   final String? url;
@@ -65,7 +66,7 @@ class PendantAvatar extends StatelessWidget {
             width: pendantSize,
             height: pendantSize,
             src: pendantImage,
-            placeHolder: () => null,
+            placeHolder: _emptyPlaceholder,
           ),
         ),
       );

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/media_bangumi.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/models/search/result.dart';
@@ -45,17 +47,27 @@ class _SearchPgcPanelState
     );
   }
 
-  late final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    mainAxisExtent: 158,
-  );
+  late SliverGridDelegateWithMaxCrossAxisExtent gridDelegate;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: Grid.smallCardWidth * 2,
+      mainAxisExtent: math.max(
+        158.0,
+        MediaQuery.textScalerOf(context).scale(128.0) + 30.0,
+      ),
+    );
+  }
 
   @override
   Widget buildList(List<SearchPgcItemModel> list) {
     return SliverGrid.builder(
       gridDelegate: gridDelegate,
+      addAutomaticKeepAlives: false,
       itemBuilder: (BuildContext context, int index) {
-        if (index == list.length - 1) {
+        if (index >= list.length - 3) {
           controller.onLoadMore();
         }
         return SearchPgcItem(item: list[index]);

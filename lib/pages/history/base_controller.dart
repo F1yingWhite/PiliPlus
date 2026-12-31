@@ -1,3 +1,4 @@
+import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -33,8 +34,13 @@ class HistoryBaseController extends GetxController {
             onPressed: () async {
               Get.back();
               SmartDialog.showLoading(msg: '请求中');
-              final res = await UserHttp.clearHistory(account: account);
-              SmartDialog.dismiss();
+              final LoadingState res;
+              try {
+                res = await UserHttp.clearHistory(account: account);
+              } finally {
+                SmartDialog.dismiss(status: SmartStatus.loading);
+              }
+              if (isClosed) return;
               if (res.isSuccess) {
                 SmartDialog.showToast('清空观看历史');
                 onSuccess();
@@ -67,12 +73,18 @@ class HistoryBaseController extends GetxController {
           ),
           TextButton(
             onPressed: () async {
+              Get.back();
               SmartDialog.showLoading(msg: '请求中');
-              final res = await UserHttp.pauseHistory(
-                pauseStatus,
-                account: account,
-              );
-              SmartDialog.dismiss();
+              final LoadingState res;
+              try {
+                res = await UserHttp.pauseHistory(
+                  pauseStatus,
+                  account: account,
+                );
+              } finally {
+                SmartDialog.dismiss(status: SmartStatus.loading);
+              }
+              if (isClosed) return;
               if (res.isSuccess) {
                 SmartDialog.showToast(pauseStatus ? '暂停观看历史' : '恢复观看历史');
                 this.pauseStatus.value = pauseStatus;
@@ -83,7 +95,6 @@ class HistoryBaseController extends GetxController {
               } else {
                 res.toast();
               }
-              Get.back();
             },
             child: Text(pauseStatus ? '确认暂停' : '确认恢复'),
           ),

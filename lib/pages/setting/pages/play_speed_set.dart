@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -54,6 +56,22 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
 
   Box video = GStorage.video;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      GStorage.ensureVideoBox().then((box) {
+        if (!mounted || box == null || identical(video, box)) return;
+        setState(() {
+          video = box;
+          playSpeedDefault = Pref.playSpeedDefault;
+          longPressSpeedDefault = Pref.longPressSpeedDefault;
+          speedList = Pref.speedList;
+        });
+      }),
+    );
+  }
+
   // 添加自定义倍速
   void onAddSpeed() {
     String initialValue = '';
@@ -90,7 +108,9 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
             onPressed: () {
               try {
                 final val = double.parse(initialValue);
-                if (speedList.contains(val)) {
+                if (val <= 0 || val > 10 || !val.isFinite) {
+                  SmartDialog.showToast('请输入 0 ~ 10 之间的有效倍速');
+                } else if (speedList.contains(val)) {
                   SmartDialog.showToast('该倍速已存在');
                 } else {
                   Get.back();
@@ -152,6 +172,7 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
 
   //
   void menuAction(int index, int id) {
+    if (index < 0 || index >= speedList.length) return;
     double speed = speedList[index];
     // 设置
     if (id == 1) {
@@ -187,7 +208,18 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
           TextButton(
             onPressed: () async {
               await video.delete(VideoBoxKey.speedsList);
+              if (!mounted) return;
               speedList = Pref.speedList;
+              if (!speedList.contains(playSpeedDefault)) {
+                await video.delete(VideoBoxKey.playSpeedDefault);
+                if (!mounted) return;
+                playSpeedDefault = Pref.playSpeedDefault;
+              }
+              if (!speedList.contains(longPressSpeedDefault)) {
+                await video.delete(VideoBoxKey.longPressSpeedDefault);
+                if (!mounted) return;
+                longPressSpeedDefault = Pref.longPressSpeedDefault;
+              }
               setState(() {});
             },
             child: const Text('重置'),
@@ -196,6 +228,7 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
         ],
       ),
       body: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.all(
             sliver: SliverList.list(

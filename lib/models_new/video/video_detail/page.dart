@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Part extends BaseEpisodeItem {
   int? page;
@@ -25,17 +26,19 @@ class Part extends BaseEpisodeItem {
   });
 
   factory Part.fromJson(Map<String, dynamic> json) => Part(
-    cid: json['cid'] as int?,
-    page: json['page'] as int?,
-    from: json['from'] as String?,
-    part: json['part'] as String?,
-    duration: json['duration'] as int?,
-    vid: json['vid'] as String?,
-    dimension: json['dimension'] == null
-        ? null
-        : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
-    ctime: json['ctime'] as int?,
-    firstFrame: json['first_frame'] as String?,
-    badge: json["badge"],
+    cid: safeToInt(json['cid']),
+    page: safeToInt(json['page']),
+    from: json['from'] is String ? json['from'] as String : null,
+    part: json['part'] is String ? json['part'] as String : null,
+    duration: safeToInt(json['duration']),
+    vid: json['vid'] is String ? json['vid'] as String : null,
+    dimension: json['dimension'] is Map<String, dynamic>
+        ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)
+        : null,
+    ctime: safeToInt(json['ctime']),
+    firstFrame: json['first_frame'] is String
+        ? json['first_frame'] as String
+        : null,
+    badge: json["badge"] is String ? json["badge"] as String : null,
   );
 }

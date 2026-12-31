@@ -237,14 +237,14 @@ function Test-OhosSigningConfigured {
   $profilePath = Join-Path $OhosRoot 'build-profile.json5'
   if (Test-Path -LiteralPath $profilePath) {
     $raw = Get-Content -Raw -LiteralPath $profilePath
-    if ($raw -match 'signingConfigs"\s*:\s*\[\s*\{') {
+    if ($raw -match '[''"]?signingConfigs[''"]?\s*:\s*\[\s*\{') {
       return $true
     }
   }
   $signFile = Join-Path $OhosRoot '.sign\sign-config.json5'
   if (Test-Path -LiteralPath $signFile) {
     $raw = Get-Content -Raw -LiteralPath $signFile
-    if ($raw -match 'signingConfigs"\s*:\s*\[\s*\{') {
+    if ($raw -match '[''"]?signingConfigs[''"]?\s*:\s*\[\s*\{') {
       return $true
     }
   }
@@ -330,22 +330,68 @@ function Invoke-OhosFrameworkPatches {
   }
 }
 
+function Resolve-PackageDirFromConfig {
+  param(
+    [string]$PackageName,
+    [string]$PkgConfigPath = (Join-Path (Get-Location).Path '.dart_tool\package_config.json')
+  )
+  if (-not (Test-Path -LiteralPath $PkgConfigPath)) {
+    return $null
+  }
+  try {
+    $pkgConfig = Get-Content -Raw -LiteralPath $PkgConfigPath | ConvertFrom-Json
+    $pkgEntry = $pkgConfig.packages | Where-Object { $_.name -eq $PackageName } | Select-Object -First 1
+    if ($pkgEntry -and $pkgEntry.rootUri) {
+      $uriText = [string]$pkgEntry.rootUri
+      $candidate = if ($uriText -like 'file://*') {
+        ([System.Uri]$uriText).LocalPath
+      } else {
+        [System.IO.Path]::GetFullPath((Join-Path (Split-Path $PkgConfigPath -Parent) $uriText))
+      }
+      if (Test-Path -LiteralPath $candidate -PathType Container) {
+        return $candidate.TrimEnd('\', '/')
+      }
+    }
+  } catch {
+    Write-Warning "[ohos_build] Failed to parse $PkgConfigPath for ${PackageName}: $($_.Exception.Message)"
+  }
+  return $null
+}
+
 function Invoke-OhosPubCachePatches {
   param([string]$Repo)
   $pubCache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { Join-Path $env:LOCALAPPDATA 'Pub\Cache' }
-  $hostedDir = Join-Path $pubCache 'hosted\pub.dev'
-  if (-not (Test-Path -LiteralPath $hostedDir)) {
-    throw "[ohos_build] Pub cache hosted directory not found: $hostedDir"
+  $pkgConfigPath = Join-Path (Get-Location).Path '.dart_tool\package_config.json'
+
+  function Resolve-LatestHostedPackageDir {
+    param(
+      [string]$PubCacheRoot,
+      [string]$Prefix
+    )
+    $hostedParent = Join-Path $PubCacheRoot 'hosted'
+    if (-not (Test-Path -LiteralPath $hostedParent)) {
+      return $null
+    }
+    $candidates = Get-ChildItem -LiteralPath $hostedParent -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue } |
+      Where-Object { $_.Name -like "$Prefix*" }
+    if (-not $candidates) { return $null }
+    $best = $candidates | Sort-Object {
+      $verText = $_.Name.Substring($Prefix.Length) -replace '[-+].*$', ''
+      try { [version]$verText } catch { [version]'0.0.0' }
+    } | Select-Object -Last 1
+    if ($best) { return $best.FullName.TrimEnd('\', '/') }
+    return $null
   }
 
-  $materialUiDir = Get-ChildItem -LiteralPath $hostedDir -Directory |
-    Where-Object { $_.Name -like 'material_ui-*' } |
-    Sort-Object Name |
-    Select-Object -Last 1
+  $materialUiDir = Resolve-PackageDirFromConfig -PackageName 'material_ui' -PkgConfigPath $pkgConfigPath
   if (-not $materialUiDir) {
-    throw "[ohos_build] material_ui package not found in $hostedDir (run flutter pub get first)"
+    $materialUiDir = Resolve-LatestHostedPackageDir -PubCacheRoot $pubCache -Prefix 'material_ui-'
   }
-  Write-Host "[ohos_build] Applying material_ui patches to $($materialUiDir.FullName) ..."
+  if (-not $materialUiDir) {
+    throw "[ohos_build] material_ui package not found in $pkgConfigPath or $pubCache\hosted\* (run flutter pub get first)"
+  }
+  Write-Host "[ohos_build] Applying material_ui patches to $materialUiDir ..."
   $materialPatchNames = @(
     'modal_barrier_material.patch',
     'navigation_drawer.patch',
@@ -363,34 +409,63 @@ function Invoke-OhosPubCachePatches {
     $ohosOverride = Join-Path $Repo "tool\ohos_patches\material\$name"
     $upstreamPatch = Join-Path $Repo "lib\scripts\material\$name"
     $chosen = if (Test-Path -LiteralPath $ohosOverride) { $ohosOverride } else { $upstreamPatch }
-    Apply-PatchIdempotent -TargetDir $materialUiDir.FullName -PatchPath $chosen -Label "material/$name"
+    Apply-PatchIdempotent -TargetDir $materialUiDir -PatchPath $chosen -Label "material/$name"
   }
 
-  $cupertinoUiDir = Get-ChildItem -LiteralPath $hostedDir -Directory |
-    Where-Object { $_.Name -like 'cupertino_ui-*' } |
-    Sort-Object Name |
-    Select-Object -Last 1
+  $cupertinoUiDir = Resolve-PackageDirFromConfig -PackageName 'cupertino_ui' -PkgConfigPath $pkgConfigPath
   if (-not $cupertinoUiDir) {
-    throw "[ohos_build] cupertino_ui package not found in $hostedDir (run flutter pub get first)"
+    $cupertinoUiDir = Resolve-LatestHostedPackageDir -PubCacheRoot $pubCache -Prefix 'cupertino_ui-'
   }
-  Write-Host "[ohos_build] Applying cupertino_ui patches to $($cupertinoUiDir.FullName) ..."
+  if (-not $cupertinoUiDir) {
+    throw "[ohos_build] cupertino_ui package not found in $pkgConfigPath or $pubCache\hosted\* (run flutter pub get first)"
+  }
+  Write-Host "[ohos_build] Applying cupertino_ui patches to $cupertinoUiDir ..."
   $cupertinoPatchNames = @('nav_bar.patch')
   foreach ($name in $cupertinoPatchNames) {
     $ohosOverride = Join-Path $Repo "tool\ohos_patches\cupertino\$name"
     $upstreamPatch = Join-Path $Repo "lib\scripts\cupertino\$name"
     $chosen = if (Test-Path -LiteralPath $ohosOverride) { $ohosOverride } else { $upstreamPatch }
-    Apply-PatchIdempotent -TargetDir $cupertinoUiDir.FullName -PatchPath $chosen -Label "cupertino/$name"
+    Apply-PatchIdempotent -TargetDir $cupertinoUiDir -PatchPath $chosen -Label "cupertino/$name"
   }
 
   # Add TargetPlatform.ohos arms to exhaustive TargetPlatform switches in pub-cache
   # material_ui / cupertino_ui packages (Flutter-OHOS adds TargetPlatform.ohos).
   $tpScript = Join-Path $Repo 'tool\ohos_patch_target_platform.dart'
   if (Test-Path -LiteralPath $tpScript) {
-    & $DartBat $tpScript (Join-Path $materialUiDir.FullName 'lib') (Join-Path $cupertinoUiDir.FullName 'lib')
+    & $DartBat $tpScript (Join-Path $materialUiDir 'lib') (Join-Path $cupertinoUiDir 'lib')
     if ($LASTEXITCODE -ne 0) {
       throw "[ohos_build] ohos_patch_target_platform.dart failed on pub cache (exit $LASTEXITCODE)"
     }
   }
+
+  # Patch flutter_inappwebview_ohos to lazily allocate its manager WebviewController
+  # instead of initializing ArkWeb eagerly at plugin attachment time.
+  $inAppWebViewDir = Resolve-PackageDirFromConfig -PackageName 'flutter_inappwebview_ohos' -PkgConfigPath $pkgConfigPath
+  if (-not $inAppWebViewDir) {
+    $gitCacheDir = Join-Path $pubCache 'git'
+    if (Test-Path -LiteralPath $gitCacheDir) {
+      $fallback = Get-ChildItem -LiteralPath $gitCacheDir -Directory -Filter 'flutter_inappwebview-*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'flutter_inappwebview_ohos' } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Container } |
+        Select-Object -Last 1
+      if ($fallback) {
+        $inAppWebViewDir = $fallback.TrimEnd('\', '/')
+      }
+    }
+  }
+  if (-not $inAppWebViewDir) {
+    $inAppWebViewDir = Resolve-LatestHostedPackageDir -PubCacheRoot $pubCache -Prefix 'flutter_inappwebview_ohos-'
+  }
+  if (-not $inAppWebViewDir) {
+    throw "[ohos_build] flutter_inappwebview_ohos package not found in $pkgConfigPath, $pubCache\git, or $pubCache\hosted\* (run flutter pub get first)"
+  }
+  $inAppWebViewRoot = Split-Path $inAppWebViewDir -Parent
+  $inAppWebViewPatch = Join-Path $Repo 'tool\ohos_patches\inappwebview\lazy_controller.patch'
+  if (-not (Test-Path -LiteralPath $inAppWebViewPatch)) {
+    throw "[ohos_build] Missing patch file: $inAppWebViewPatch"
+  }
+  Write-Host "[ohos_build] Applying flutter_inappwebview_ohos patches to $inAppWebViewRoot ..."
+  Apply-PatchIdempotent -TargetDir $inAppWebViewRoot -PatchPath $inAppWebViewPatch -Label 'inappwebview/lazy_controller.patch'
 }
 
 function Sync-EphemeralLibOverlay {
@@ -412,7 +487,30 @@ function Sync-EphemeralLibOverlay {
   function Mount-OverlayLevel {
     param([string]$SrcDir, [string]$DstDir, [string]$DescendName)
     New-Item -ItemType Directory -Force -Path $DstDir | Out-Null
-    foreach ($child in Get-ChildItem -LiteralPath $SrcDir -Force) {
+    $srcChildren = @(Get-ChildItem -LiteralPath $SrcDir -Force)
+    $expectedNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($child in $srcChildren) {
+      [void]$expectedNames.Add($child.Name)
+    }
+    foreach ($existing in Get-ChildItem -LiteralPath $DstDir -Force -ErrorAction SilentlyContinue) {
+      if ($existing.Name -eq $DescendName) {
+        continue
+      }
+      if (-not $expectedNames.Contains($existing.Name)) {
+        if ($existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+          if ($existing.PSIsContainer) {
+            cmd /c rmdir "$($existing.FullName)" 2>$null | Out-Null
+          } else {
+            Remove-Item -Force -LiteralPath $existing.FullName
+          }
+        } elseif ($existing.PSIsContainer) {
+          Remove-Item -Recurse -Force -LiteralPath $existing.FullName
+        } else {
+          Remove-Item -Force -LiteralPath $existing.FullName
+        }
+      }
+    }
+    foreach ($child in $srcChildren) {
       $dstChild = Join-Path $DstDir $child.Name
       if ($child.Name -eq $DescendName) {
         continue
@@ -568,9 +666,17 @@ function Sync-EphemeralOhosOverlay {
             if (Test-Path -LiteralPath $staleX64) {
               Remove-Item -Recurse -Force -LiteralPath $staleX64
             }
+            $expectedLibs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($libFile in Get-ChildItem -LiteralPath $eChild.FullName -Recurse -File) {
               $relLib = $libFile.FullName.Substring($eChild.FullName.Length).TrimStart('\')
+              [void]$expectedLibs.Add($relLib)
               Place-NativeLib -SrcPath $libFile.FullName -DstPath (Join-Path $dstEChild $relLib)
+            }
+            foreach ($dstLibFile in Get-ChildItem -LiteralPath $dstEChild -Recurse -File -ErrorAction SilentlyContinue) {
+              $dstRelLib = $dstLibFile.FullName.Substring($dstEChild.Length).TrimStart('\')
+              if (-not $expectedLibs.Contains($dstRelLib)) {
+                Remove-Item -Force -LiteralPath $dstLibFile.FullName
+              }
             }
           }
         } elseif ($eChild.PSIsContainer) {
@@ -626,25 +732,43 @@ endif()
         }
       }
     } elseif ($child.PSIsContainer) {
+      if (Test-Path -LiteralPath $dstChild) {
+        $dstChildItem = Get-Item -LiteralPath $dstChild -Force
+        if ($dstChildItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+          cmd /c rmdir "$dstChild" 2>$null | Out-Null
+        } else {
+          Remove-Item -Recurse -Force -LiteralPath $dstChild
+        }
+      }
       Copy-Item -Recurse -Force -LiteralPath $child.FullName -Destination $dstOhos
     } else {
       Copy-Item -Force -LiteralPath $child.FullName -Destination $dstChild
     }
   }
 
-  if ($Arch -eq 'x86_64') {
-    $rootProfile = Join-Path $dstOhos 'build-profile.json5'
-    if (Test-Path -LiteralPath $rootProfile) {
-      $rootRaw = [System.IO.File]::ReadAllText($rootProfile)
-      if ($rootRaw -notmatch '"abiFilters"') {
-        $rootPatched = [regex]::Replace(
-          $rootRaw,
-          '("runtimeOS"\s*:\s*"HarmonyOS",?)',
-          "`$1`n        `"buildOption`": { `"externalNativeOptions`": { `"abiFilters`": [`"x86_64`"] } },",
-          1
-        )
-        [System.IO.File]::WriteAllText($rootProfile, $rootPatched, (New-Object System.Text.UTF8Encoding $false))
-      }
+  $rootProfile = Join-Path $dstOhos 'build-profile.json5'
+  if (Test-Path -LiteralPath $rootProfile) {
+    $rootRaw = [System.IO.File]::ReadAllText($rootProfile)
+    $rootModified = $false
+    if ((Test-OhosSigningConfigured -OhosRoot $dstOhos) -and ($rootRaw -notmatch '"signingConfig"\s*:')) {
+      $rootRaw = [regex]::Replace(
+        $rootRaw,
+        '("products"\s*:\s*\[\s*\{\s*"name"\s*:\s*"default"\s*,)',
+        "`$1`n        `"signingConfig`": `"default`","
+      )
+      $rootModified = $true
+    }
+    if (($Arch -eq 'x86_64') -and ($rootRaw -notmatch '"abiFilters"')) {
+      $rootRaw = [regex]::Replace(
+        $rootRaw,
+        '("runtimeOS"\s*:\s*"HarmonyOS")\s*,?',
+        "`$1,`n        `"buildOption`": { `"externalNativeOptions`": { `"abiFilters`": [`"x86_64`"] } },",
+        1
+      )
+      $rootModified = $true
+    }
+    if ($rootModified) {
+      [System.IO.File]::WriteAllText($rootProfile, $rootRaw, (New-Object System.Text.UTF8Encoding $false))
     }
   }
 }
@@ -749,9 +873,20 @@ try {
     # short PUB_CACHE junction (C:\.pc) and ephemeral ohos_plugins junction to real paths.
     $pluginDepsPath = Join-Path $WorkDir '.flutter-plugins-dependencies'
     if (Test-Path -LiteralPath $pluginDepsPath) {
-      $realPubCacheEsc = (Join-Path $env:LOCALAPPDATA 'Pub\Cache').Replace('\', '\\')
+      $realPubCache = Join-Path $env:LOCALAPPDATA 'Pub\Cache'
+      $realPubCacheEsc2 = $realPubCache.Replace('\', '\\')
+      $realPubCacheEsc4 = $realPubCache.Replace('\', '\\\\')
+      $ephemeralSeg = ($EphemeralDir.Trim('\', '/')) -replace '/', '\'
       $rawDeps = [System.IO.File]::ReadAllText($pluginDepsPath)
-      $fixedDeps = $rawDeps.Replace('C:\\\\.pc\\\\', "$realPubCacheEsc\\\\").Replace('\\.ohos_ephemeral\\\\ohos_plugins\\\\', '\\ohos_plugins\\\\')
+      $fixedDeps = $rawDeps.Replace('C:\\\\.pc\\\\', "$realPubCacheEsc4\\\\")
+      $fixedDeps = $fixedDeps.Replace('C:\\.pc\\', "$realPubCacheEsc2\\")
+      if (-not [string]::IsNullOrWhiteSpace($ephemeralSeg)) {
+        $ephemeralSegEsc2 = $ephemeralSeg.Replace('\', '\\')
+        $ephemeralSegEsc4 = $ephemeralSeg.Replace('\', '\\\\')
+        $fixedDeps = $fixedDeps.Replace("\\\\${ephemeralSegEsc4}\\\\ohos_plugins\\\\", '\\\\ohos_plugins\\\\')
+        $fixedDeps = $fixedDeps.Replace("\\${ephemeralSegEsc2}\\\\ohos_plugins\\\\", '\\ohos_plugins\\\\')
+        $fixedDeps = $fixedDeps.Replace("\\${ephemeralSegEsc2}\\ohos_plugins\\", '\\ohos_plugins\\')
+      }
       [System.IO.File]::WriteAllText($pluginDepsPath, $fixedDeps, (New-Object System.Text.UTF8Encoding $false))
     }
 

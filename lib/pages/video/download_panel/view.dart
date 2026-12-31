@@ -161,7 +161,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
           ),
           Builder(
             builder: (context) => iconButton(
-              size: 34,
+              size: 40,
               iconSize: 20,
               tooltip: '只缓存音频',
               onPressed: () {
@@ -178,7 +178,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
           ),
           Builder(
             builder: (context) => iconButton(
-              size: 34,
+              size: 40,
               iconSize: 20,
               tooltip: '缓存字幕/分段',
               onPressed: () {

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -15,7 +16,6 @@ import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
-import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
@@ -53,6 +53,58 @@ import 'package:screen_brightness_platform_interface/screen_brightness_platform_
 import 'package:window_manager/window_manager.dart';
 
 WebViewEnvironment? webViewEnvironment;
+bool _webViewEnvironmentInitialized = false;
+Future<WebViewEnvironment?>? _webViewEnvironmentFuture;
+
+bool get isWebViewEnvironmentInitialized => _webViewEnvironmentInitialized;
+
+Future<WebViewEnvironment?> ensureWebViewEnvironment() {
+  if (!Platform.isWindows) {
+    return Future.value(null);
+  }
+  if (_webViewEnvironmentInitialized) {
+    return Future.value(webViewEnvironment);
+  }
+  return _webViewEnvironmentFuture ??= () async {
+    try {
+      if (await WebViewEnvironment.getAvailableVersion() != null) {
+        webViewEnvironment = await WebViewEnvironment.create(
+          settings: WebViewEnvironmentSettings(
+            userDataFolder: path.join(
+              appSupportDirPath,
+              'flutter_inappwebview',
+            ),
+          ),
+        );
+      }
+      _webViewEnvironmentInitialized = true;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('WebViewEnvironment init error: $e');
+      }
+    } finally {
+      _webViewEnvironmentFuture = null;
+    }
+    return webViewEnvironment;
+  }();
+}
+
+bool _mediaKitInitialized = false;
+Map<String, Object>? _catcherCustomParameters;
+
+void ensureMediaKitInitialized() {
+  if (_mediaKitInitialized) return;
+  MediaKit.ensureInitialized();
+  _mediaKitInitialized = true;
+  final params = _catcherCustomParameters;
+  if (params != null) {
+    try {
+      final apiVersion = NativePlayer.apiVersion;
+      params['MPV Api Version'] =
+          '${apiVersion >> 16}.${apiVersion & 0xFFFF}';
+    } catch (_) {}
+  }
+}
 
 EdgeInsets? tmpPadding;
 
@@ -99,36 +151,6 @@ void _initOhosCutoutInsets() {
   );
 }
 
-Future<void> _initDownPath() async {
-  if (PlatformUtils.isDesktop) {
-    final customDownPath = Pref.downloadPath;
-    if (customDownPath != null && customDownPath.isNotEmpty) {
-      try {
-        final dir = Directory(customDownPath);
-        if (!dir.existsSync()) {
-          await dir.create(recursive: true);
-        }
-        downloadPath = customDownPath;
-      } catch (e) {
-        downloadPath = defDownloadPath;
-        await GStorage.setting.delete(SettingBoxKey.downloadPath);
-        if (kDebugMode) {
-          debugPrint('download path error: $e');
-        }
-      }
-    } else {
-      downloadPath = defDownloadPath;
-    }
-  } else if (Platform.isAndroid) {
-    final externalStorageDirPath = (await getExternalStorageDirectory())?.path;
-    downloadPath = externalStorageDirPath != null
-        ? path.join(externalStorageDirPath, PathUtils.downloadDir)
-        : defDownloadPath;
-  } else {
-    downloadPath = defDownloadPath;
-  }
-}
-
 Future<void> _initTmpPath() async {
   tmpDirPath = (await getTemporaryDirectory()).path;
 }
@@ -139,11 +161,20 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  if (PlatformUtils.isOhos) {
+  if (PlatformUtils.isMobile) {
     GestureBinding.instance.resamplingEnabled = true;
   }
-  MediaKit.ensureInitialized();
-  await _initAppPath();
+  if (PlatformUtils.isOhos) {
+    // Image decode DPR is capped at 2.25x on OHOS; cap browse imageCache at
+    // 48MB (tightened further to 28MB during active video playback).
+    PaintingBinding.instance.imageCache
+      ..maximumSize = 150
+      ..maximumSizeBytes = 48 << 20;
+  }
+  await Future.wait([
+    _initAppPath(),
+    _initTmpPath(),
+  ]);
   try {
     await GStorage.init();
   } catch (e) {
@@ -152,45 +183,33 @@ void main() async {
     DeviceUtils.exitApp();
   }
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
-  await Future.wait([
-    _initDownPath(),
-    _initTmpPath(),
-    CacheManager.ensureInitialized(),
-    ?FontUtils.init(),
-  ]);
   Get
     ..lazyPut(AccountService.new)
     ..lazyPut(DownloadService.new);
   HttpOverrides.global = _CustomHttpOverrides();
 
-  if (PlatformUtils.isMobile) {
-    if (Platform.isAndroid) MaxScreenSize.init();
-    await Future.wait([
-      if (GlobalData().horizontalScreen) ?fullMode() else ?portraitUpMode(),
-      setupServiceLocator(),
-      if (Platform.isIOS) IOSPipHelper.init(),
-    ]);
-  } else if (Platform.isWindows) {
-    if (await WebViewEnvironment.getAvailableVersion() != null) {
-      webViewEnvironment = await WebViewEnvironment.create(
-        settings: WebViewEnvironmentSettings(
-          userDataFolder: path.join(appSupportDirPath, 'flutter_inappwebview'),
-        ),
-      );
-    }
-  } else if (Platform.isMacOS || Platform.isLinux) {
-    await setupServiceLocator();
+  if (PlatformUtils.isMobile && Platform.isAndroid) {
+    MaxScreenSize.init();
   }
+  await Future.wait([
+    CacheManager.ensureInitialized(),
+    ?FontUtils.init(),
+    if (Pref.dynamicColor) MyApp.initPlatformState(),
+  ]);
 
   Request();
-  Request.setCookie();
-  RequestUtils.syncHistoryStatus();
+  Request.setCookie(deferWebCookie: true);
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
 
   if (PlatformUtils.isMobile) {
+    if (GlobalData().horizontalScreen) {
+      fullMode();
+    } else {
+      portraitUpMode();
+    }
     _initOhosCutoutInsets();
     SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(
@@ -219,32 +238,35 @@ void main() async {
     }
   }
 
-  if (Pref.dynamicColor) {
-    await MyApp.initPlatformState();
-  }
-
   if (Pref.enableLog) {
     // 异常捕获 logo记录
-    final customParameters = {
+    _catcherCustomParameters = <String, Object>{
       'Build Time': DateFormatUtils.format(
         BuildConfig.buildTime,
         format: DateFormatUtils.longFormatDs,
       ),
       'Commit Hash': BuildConfig.commitHash,
-      'MPV Api Version':
-          '${NativePlayer.apiVersion >> 16}.${NativePlayer.apiVersion & 0xFFFF}',
     };
-    final fileHandler = await JsonFileHandler.init();
 
     Catcher2(
-      [?fileHandler, const ConsoleHandler()],
+      [JsonFileHandler.lazy(), const ConsoleHandler()],
       const MyApp(),
       logger: logger,
-      customParameters: customParameters,
+      customParameters: _catcherCustomParameters!,
     );
   } else {
     runApp(const MyApp());
   }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(PathUtils.ensureDownloadPath());
+    if (Platform.isIOS) {
+      IOSPipHelper.init();
+    }
+    GStorage.refreshAccountTokens();
+    Request.syncPostFrameAuth();
+    RequestUtils.syncHistoryStatus();
+  });
 
   if (PlatformUtils.isDesktop) {
     final window = WindowManager.instance.getCurrent();
@@ -300,8 +322,7 @@ void _onBack() {
     }
   }
 
-  final navigator = Get.key.currentState!;
-  if (navigator.canPop()) {
+  if (Get.key.currentState case final navigator? when navigator.canPop()) {
     navigator.pop();
   }
 }
@@ -478,6 +499,10 @@ class MyApp extends StatelessWidget {
       if (kDebugMode) {
         debugPrint('dynamic_color: Failed to obtain core palette.');
       }
+    } on MissingPluginException {
+      if (kDebugMode) {
+        debugPrint('dynamic_color: Core palette plugin unavailable.');
+      }
     }
 
     try {
@@ -495,6 +520,10 @@ class MyApp extends StatelessWidget {
     } on PlatformException {
       if (kDebugMode) {
         debugPrint('dynamic_color: Failed to obtain accent color.');
+      }
+    } on MissingPluginException {
+      if (kDebugMode) {
+        debugPrint('dynamic_color: Accent color plugin unavailable.');
       }
     }
     if (kDebugMode) {

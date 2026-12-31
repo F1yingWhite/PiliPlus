@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class InteractStatus {
   bool canModify;
   int status;
@@ -8,7 +10,7 @@ class InteractStatus {
   });
 
   factory InteractStatus.fromJson(Map<String, dynamic> json) => InteractStatus(
-    canModify: json["can_modify"],
-    status: json["status"],
+    canModify: json['can_modify'] == true,
+    status: safeToInt(json['status']) ?? 0,
   );
 }

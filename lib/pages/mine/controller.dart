@@ -126,10 +126,18 @@ class MineController extends GetxController with AccountMixin {
     }
   }
 
+  int _accountVersion = 0;
+
   bool get isLogin => accountService.isLogin.value;
 
   Future<void> queryUserInfo() async {
+    final reqVersion = _accountVersion;
     final res = await UserHttp.userInfo();
+    if (isClosed ||
+        reqVersion != _accountVersion ||
+        !accountService.isLogin.value) {
+      return;
+    }
     if (res case Success(:final response)) {
       if (response.isLogin == true) {
         userInfo.value = response;
@@ -137,7 +145,7 @@ class MineController extends GetxController with AccountMixin {
           GStorage.userInfo.put('userInfoCache', response);
         }
         accountService
-          ..face.value = response.face!
+          ..face.value = response.face ?? ''
           ..isLogin.value = true;
       } else {
         _onLogoutMain();
@@ -157,7 +165,13 @@ class MineController extends GetxController with AccountMixin {
   void _onLogoutMain() => Accounts.deleteAll({Accounts.main});
 
   Future<void> queryUserStatOwner() async {
+    final reqVersion = _accountVersion;
     final res = await UserHttp.userStatOwner();
+    if (isClosed ||
+        reqVersion != _accountVersion ||
+        !accountService.isLogin.value) {
+      return;
+    }
     if (res case Success(:final response)) {
       userStat.value = response;
     }
@@ -293,7 +307,10 @@ class MineController extends GetxController with AccountMixin {
     if (!accountService.isLogin.value || longPress) {
       Get.toNamed('/loginPage');
     } else {
-      Get.toNamed('/member?mid=${userInfo.value.mid}');
+      final mid = userInfo.value.mid ?? Accounts.main.mid;
+      if (mid != 0) {
+        Get.toNamed('/member?mid=$mid');
+      }
     }
   }
 
@@ -311,6 +328,7 @@ class MineController extends GetxController with AccountMixin {
 
   @override
   void onChangeAccount(bool isLogin) {
+    _accountVersion++;
     if (isLogin) {
       onRefresh();
     } else {
@@ -320,6 +338,21 @@ class MineController extends GetxController with AccountMixin {
         (ctr) => ctr.loadingState.value = LoadingState.loading(),
       );
     }
+  }
+
+  @override
+  void onClose() {
+    for (final ctr in tabCtr()) {
+      ctr.onDelete();
+    }
+    favCtr = null;
+    historyCtr = null;
+    laterCtr = null;
+    subCtr = null;
+    userInfo.close();
+    userStat.close();
+    themeType.close();
+    super.onClose();
   }
 }
 
@@ -339,9 +372,19 @@ mixin MineRefreshMixin<R, T> on CommonListController<R, T> {
   Future<void> onRefresh({bool isManual = true}) {
     count = null;
     if (isManual) {
-      return super.onRefresh().whenComplete(scrollController.jumpToTop);
+      return super.onRefresh().whenComplete(() {
+        if (!isClosed) {
+          scrollController.jumpToTop();
+        }
+      });
     }
     return super.onRefresh();
+  }
+
+  @override
+  void onClose() {
+    loadingState.close();
+    super.onClose();
   }
 }
 

@@ -13,7 +13,6 @@ import 'package:PiliPlus/models_new/search/search_trending/data.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,13 +30,16 @@ abstract final class SearchHttp {
         'spmid': 333.1365,
         'web_location': 333.1365,
       }),
+      options: Options(extra: const {'silent': true}),
     );
-    final resData = res.data;
-    if (resData is Map && resData['code'] == 0) {
+    if (res.data case {
+      'code': 0,
+      'data': {'result': final Map<String, dynamic> result},
+    }) {
       try {
-        return Success(SearchSuggestModel.fromJson(resData['data']['result']));
+        return Success(SearchSuggestModel.fromJson(result));
       } catch (_) {
-        if (kDebugMode) rethrow;
+        return const Error(null);
       }
     }
     return const Error(null);
@@ -59,6 +61,7 @@ abstract final class SearchHttp {
     int? pubEnd,
     String? gaiaVtoken,
     required ValueChanged<String> onSuccess,
+    CancelToken? cancelToken,
   }) async {
     final params = await WbiSign.makSign({
       'search_type': searchType.name,
@@ -85,15 +88,19 @@ abstract final class SearchHttp {
           if (gaiaVtoken != null) 'cookie': 'x-bili-gaia-vtoken=$gaiaVtoken',
           'origin': 'https://search.bilibili.com',
           'referer':
-              'https://search.bilibili.com/${searchType.name}?keyword=${Uri.encodeFull(keyword)}',
+              'https://search.bilibili.com/${searchType.name}?keyword=${Uri.encodeQueryComponent(keyword)}',
           'user-agent': BrowserUa.pc,
         },
       ),
+      cancelToken: cancelToken,
     );
     final resData = res.data;
     if (resData is Map) {
       if (resData['code'] == 0) {
-        final Map<String, dynamic> dataData = resData['data'];
+        final dataData = resData['data'];
+        if (dataData is! Map<String, dynamic>) {
+          return Error(resData['message']?.toString());
+        }
         final vVoucher = dataData['v_voucher'];
         if (vVoucher != null) {
           // RequestUtils.validate(vVoucher, onSuccess);
@@ -114,7 +121,10 @@ abstract final class SearchHttp {
           return Error('$e\n\n$s');
         }
       } else {
-        return Error(resData['message'], code: resData['code']);
+        return Error(
+          resData['message']?.toString(),
+          code: resData['code'] is int ? resData['code'] as int : null,
+        );
       }
     } else {
       return const Error('服务器错误');
@@ -134,18 +144,21 @@ abstract final class SearchHttp {
       Api.ab2c,
       queryParameters: {'aid': ?aid, 'bvid': ?bvid},
     );
-    if (res.data['code'] == 0) {
-      if (res.data['data'] case List list) {
+    if (res.data case {'code': 0}) {
+      if (res.data['data'] case final List list) {
         final target = part != null
             ? (list.getOrNull(part - 1) ?? list.firstOrNull)
             : list.firstOrNull;
-        if (target != null) {
+        if (target is Map<String, dynamic>) {
           return PageItem.fromJson(target);
         }
       }
       return null;
     } else {
-      SmartDialog.showToast("ab2c error: ${res.data['message']}");
+      final msg = res.data is Map ? res.data['message']?.toString() : null;
+      SmartDialog.showToast(
+        msg != null && msg.isNotEmpty ? 'ab2c error: $msg' : 'ab2c error',
+      );
       return null;
     }
   }
@@ -161,10 +174,10 @@ abstract final class SearchHttp {
         'ep_id': ?epId,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcInfoModel.fromJson(res.data['result']));
+    if (res.data case {'code': 0, 'result': final Map<String, dynamic> result}) {
+      return Success(PgcInfoModel.fromJson(result));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -179,10 +192,10 @@ abstract final class SearchHttp {
         'ep_id': ?epId,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcInfoModel.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcInfoModel.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -209,13 +222,14 @@ abstract final class SearchHttp {
       queryParameters: {
         'limit': limit,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       return Success(
-        SearchTrendingData.fromJson(res.data['data'], needsTop: needsTop),
+        SearchTrendingData.fromJson(resData, needsTop: needsTop),
       );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -232,11 +246,12 @@ abstract final class SearchHttp {
         's_locale': 'zh_CN',
         'from': 2,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(SearchRcmdData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(SearchRcmdData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -257,11 +272,12 @@ abstract final class SearchHttp {
           'offset': 20 * (pageNum - 1),
         'web_location': 333.1365,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(TopicPubSearchData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(TopicPubSearchData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

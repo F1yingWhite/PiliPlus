@@ -6,7 +6,7 @@ class VideoReplySkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color bgColor = ColorScheme.of(context).onInverseSurface;
+    final bgColor = Skeleton.blockColor(ColorScheme.of(context));
     return Skeleton(
       child: Column(
         children: [

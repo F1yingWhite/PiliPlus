@@ -3,9 +3,12 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+
+const double _ohosMaxImageDpr = 2.25;
 
 class NetworkImgLayer extends StatelessWidget {
   const NetworkImgLayer({
@@ -14,7 +17,7 @@ class NetworkImgLayer extends StatelessWidget {
     required double this.width,
     required double this.height,
     this.type = .def,
-    this.fadeInDuration = const Duration(milliseconds: 120),
+    this.fadeInDuration = const Duration(milliseconds: 160),
     this.quality = 10,
     this.borderRadius = Style.mdRadius,
     this.placeHolder,
@@ -29,7 +32,7 @@ class NetworkImgLayer extends StatelessWidget {
     super.key,
     required this.src,
     this.type = .def,
-    this.fadeInDuration = const Duration(milliseconds: 120),
+    this.fadeInDuration = const Duration(milliseconds: 160),
     this.quality = 10,
     this.borderRadius = Style.mdRadius,
     this.placeHolder,
@@ -68,6 +71,8 @@ class NetworkImgLayer extends StatelessWidget {
         return child;
       } else if (isAvatar) {
         return ClipOval(child: child);
+      } else if (borderRadius == BorderRadius.zero) {
+        return child;
       } else {
         return ClipRRect(borderRadius: borderRadius, child: child);
       }
@@ -82,7 +87,7 @@ class NetworkImgLayer extends StatelessWidget {
     required bool isEmote,
     required bool isAvatar,
   }) {
-    return CachedNetworkImage(
+    final image = CachedNetworkImage(
       gaplessPlayback: true,
       isCacheWidth: isCacheWidth,
       imageUrl: ImageUtils.thumbnailUrl(src, quality: quality),
@@ -94,34 +99,66 @@ class NetworkImgLayer extends StatelessWidget {
       filterQuality: .low,
       placeholder: (_, _) => placeHolder != null
           ? placeHolder!()
-          : _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
-      errorBuilder: (_, _, _) =>
-          _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
+          : _placeholder(
+              context,
+              isEmote: isEmote,
+              isAvatar: isAvatar,
+              clippedByParent: true,
+            ),
+      errorBuilder: (_, _, _) => _placeholder(
+        context,
+        isEmote: isEmote,
+        isAvatar: isAvatar,
+        clippedByParent: true,
+      ),
       colorBlendMode: colorBlendMode ?? (reduce ? .modulate : null),
       color: color ?? (reduce ? reduceLuxColor : null),
     );
+    if (PlatformUtils.isOhos) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      if (dpr > _ohosMaxImageDpr) {
+        return MediaQuery(
+          data: const MediaQueryData(devicePixelRatio: _ohosMaxImageDpr),
+          child: image,
+        );
+      }
+    }
+    return image;
   }
 
   Widget _placeholder(
     BuildContext context, {
     required bool isEmote,
     required bool isAvatar,
+    bool clippedByParent = false,
   }) {
+    final colorScheme = ColorScheme.of(context);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final placeholderColor = isDark && colorScheme.surface == Colors.black
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.45)
+        : colorScheme.onInverseSurface.withValues(
+            alpha: isDark ? 0.65 : 0.4,
+          );
+    final skipClip =
+        isEmote || clippedByParent || (!isAvatar && borderRadius == BorderRadius.zero);
     return Container(
       width: width,
       height: height,
-      clipBehavior: isEmote ? .none : .antiAlias,
+      clipBehavior: skipClip ? .none : .antiAlias,
       decoration: BoxDecoration(
-        shape: isAvatar ? .circle : .rectangle,
-        color: ColorScheme.of(context).onInverseSurface.withValues(alpha: 0.4),
-        borderRadius: isEmote || isAvatar ? null : borderRadius,
+        shape: !clippedByParent && isAvatar ? .circle : .rectangle,
+        color: placeholderColor,
+        borderRadius: skipClip || isAvatar ? null : borderRadius,
       ),
       child: Image.asset(
         gaplessPlayback: true,
         isAvatar ? Assets.avatarPlaceHolder : Assets.loading,
         width: width,
         height: height,
-        cacheWidth: width?.cacheSize(context),
+        cacheWidth: width?.cacheSize(context) ?? 120,
+        opacity: isDark && !isAvatar
+            ? const AlwaysStoppedAnimation(0.55)
+            : null,
         colorBlendMode: reduce ? .modulate : null,
         color: reduce ? reduceLuxColor : null,
       ),

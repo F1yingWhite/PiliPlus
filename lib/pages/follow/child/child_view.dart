@@ -66,6 +66,7 @@ class _FollowChildPageState extends State<FollowChildPage>
     if (oldWidget.tagid != widget.tagid) {
       final newTag = _newTag;
       if (Get.isRegistered<FollowChildController>(tag: newTag)) {
+        _tag = newTag;
         _followController = Get.find<FollowChildController>(tag: newTag);
       } else {
         Get.delete<FollowChildController>(tag: _tag);
@@ -84,6 +85,7 @@ class _FollowChildPageState extends State<FollowChildPage>
         child: CustomScrollView(
           controller: _followController.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             if (_followController.loadSameFollow)
               Obx(
@@ -115,9 +117,10 @@ class _FollowChildPageState extends State<FollowChildPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: response.length,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _followController.onLoadMore();
                   }
                   final item = response[index];
@@ -177,6 +180,7 @@ class _FollowChildPageState extends State<FollowChildPage>
                     ),
                   ),
                   SliverList.builder(
+                    addAutomaticKeepAlives: false,
                     itemCount: min(3, response.length),
                     itemBuilder: (_, index) =>
                         FollowItem(item: response[index]),

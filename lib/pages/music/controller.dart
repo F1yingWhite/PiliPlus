@@ -7,9 +7,9 @@ import 'package:get/get.dart';
 
 class MusicDetailController extends CommonDynController with CommonReloadMixin {
   @override
-  late final int oid;
+  int oid = 0;
   @override
-  late final int replyType;
+  int replyType = 47;
 
   @override
   dynamic get sourceId => oid.toString();
@@ -24,18 +24,29 @@ class MusicDetailController extends CommonDynController with CommonReloadMixin {
   @override
   void onInit() {
     super.onInit();
-    musicId = Get.parameters['musicId']!;
+    musicId = Get.parameters['musicId'] ?? '';
     getMusicDetail();
   }
 
   Future<void> getMusicDetail() async {
+    if (musicId.isEmpty) {
+      infoState.value = const Error('无效的音乐ID');
+      return;
+    }
+    infoState.value = LoadingState.loading();
     final res = await MusicHttp.bgmDetail(musicId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
-      final comment = response.musicComment!;
-      oid = comment.oid!;
-      replyType = comment.pageType ?? 47;
-      count.value = comment.nums ?? -1;
-      queryData();
+      final comment = response.musicComment;
+      final commentOid = comment?.oid;
+      if (commentOid != null) {
+        oid = commentOid;
+        replyType = comment?.pageType ?? 47;
+        count.value = comment?.nums ?? -1;
+        queryData();
+      } else {
+        loadingState.value = const Success(null);
+      }
     }
     infoState.value = res;
   }

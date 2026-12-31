@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/blacklist/list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class BlackListData {
   List<BlackListItem>? list;
@@ -7,9 +8,12 @@ class BlackListData {
   BlackListData({this.list, this.total});
 
   factory BlackListData.fromJson(Map<String, dynamic> json) => BlackListData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => BlackListItem.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    total: json['total'] as int?,
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(BlackListItem.fromJson)
+              .toList()
+        : null,
+    total: safeToInt(json['total']),
   );
 }

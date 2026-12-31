@@ -26,12 +26,15 @@ class FavCheeseController
   Future<LoadingState<SpaceCheeseData>> customGetData() =>
       FavHttp.favPugv(mid: mid, page: page);
 
-  Future<void> onRemove(int index, int sid) async {
+  Future<void> onRemove(int sid) async {
     final res = await FavHttp.delFavPugv(sid);
+    if (isClosed) return;
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.dataOrNull;
+      if (list != null) {
+        list.removeWhere((e) => e.seasonId == sid);
+        loadingState.refresh();
+      }
       SmartDialog.showToast('已取消收藏');
     } else {
       res.toast();

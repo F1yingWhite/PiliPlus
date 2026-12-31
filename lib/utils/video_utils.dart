@@ -1,4 +1,5 @@
 import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
+import 'package:PiliPlus/bili_stream/ohos_codec_capability.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -9,6 +10,7 @@ import 'package:PiliPlus/models/video/play/url.dart'
     show AudioItem, VideoItem, FormatItem;
 import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 (String userAgent, String? referer) playerHeaders(bool grpc) {
@@ -35,14 +37,23 @@ abstract final class VideoUtils {
   }
 
   static String getLiveCdnUrl(CodecItem e, {int index = 0}) {
+    if (e.urlInfo.isEmpty) return '';
     final urlInfo = e.urlInfo.getOrFirst(index);
-    return (liveCdnUrl ?? urlInfo.host) + e.baseUrl + urlInfo.extra;
+    final host = (liveCdnUrl != null && liveCdnUrl!.isNotEmpty)
+        ? liveCdnUrl!
+        : urlInfo.host;
+    return host + e.baseUrl + urlInfo.extra;
   }
 
   static VideoDecodeFormatType selectCodec(
     Iterable<String> codecs,
     List<VideoDecodeFormatType> preferCodecs,
   ) {
+    if (codecs.isEmpty) {
+      return preferCodecs.isNotEmpty
+          ? preferCodecs.first
+          : VideoDecodeFormatType.AVC;
+    }
     if (preferCodecs.isNotEmpty) {
       int bestIndex = preferCodecs.length;
       for (final e in codecs) {
@@ -74,10 +85,16 @@ abstract final class VideoUtils {
     }
 
     if (acceptQuality != null && acceptQuality.isNotEmpty) {
-      return acceptQuality.findTargetMedia((e) => e, preferQuality);
+      final availableIds = videoList.map((e) => e.id).toSet();
+      final validAccept = acceptQuality
+          .where(availableIds.contains)
+          .toList(growable: false);
+      if (validAccept.isNotEmpty) {
+        return validAccept.findTargetMedia((e) => e, preferQuality);
+      }
     }
 
-    return videoList.findTargetMedia((e) => e.id, preferQuality).quality.code;
+    return videoList.findTargetMedia((e) => e.id, preferQuality).id;
   }
 
   static (
@@ -101,24 +118,67 @@ abstract final class VideoUtils {
       preferQuality,
     );
 
-    final targetFormat = supportFormats.firstWhere(
-      (e) => e.quality == targetQuality,
-      orElse: () => supportFormats.first,
-    );
-
-    final targetDecode = VideoUtils.selectCodec(
-      targetFormat.codecs!,
-      preferCodecs,
-    );
-
     final targetQaVideoList = videoList
         .where((e) => e.id == targetQuality)
         .toList();
+    final candidates = targetQaVideoList.isNotEmpty
+        ? targetQaVideoList
+        : <VideoItem>[videoList.first];
 
-    final targetVideo = targetQaVideoList.firstWhere(
-      (e) => targetDecode.codes.any(e.codecs!.startsWith),
-      orElse: () => targetQaVideoList.first,
+    final targetFormat = supportFormats.firstWhere(
+      (e) => e.quality == targetQuality,
+      orElse: () => supportFormats.isNotEmpty
+          ? supportFormats.first
+          : FormatItem(quality: candidates.first.id),
     );
+
+    final candidateHeight = candidates
+        .map((e) => e.height)
+        .whereType<int>()
+        .fold<int?>(null, (acc, h) => acc == null || h > acc ? h : acc);
+
+    final effectivePreferCodecs = PlatformUtils.isOhos
+        ? OhosCodecCapability.resolvePreferredCodecs(
+            preferCodecs,
+            isDefaultSetting: OhosCodecCapability.isDefaultPreferCodecsSetting(
+              preferCodecs,
+            ),
+            height: candidateHeight ?? (targetQuality >= 120 ? 2160 : null),
+          )
+        : preferCodecs;
+
+    final candidateCodecs = candidates
+        .map((e) => e.codecs)
+        .whereType<String>()
+        .where((c) => c.isNotEmpty)
+        .toList(growable: false);
+    final formatCodecs = targetFormat.codecs;
+    final availableCodecs = candidateCodecs.isNotEmpty
+        ? candidateCodecs
+        : (formatCodecs != null && formatCodecs.isNotEmpty
+              ? formatCodecs
+              : const <String>[]);
+
+    var targetDecode = availableCodecs.isNotEmpty
+        ? VideoUtils.selectCodec(availableCodecs, effectivePreferCodecs)
+        : (effectivePreferCodecs.isNotEmpty
+              ? effectivePreferCodecs.first
+              : VideoDecodeFormatType.AVC);
+
+    var fellBack = false;
+    final targetVideo = candidates.firstWhere(
+      (e) => targetDecode.codes.any((c) => e.codecs?.startsWith(c) ?? false),
+      orElse: () {
+        fellBack = true;
+        return candidates.first;
+      },
+    );
+    if (fellBack) {
+      final fallbackCodec = targetVideo.codecs;
+      if (fallbackCodec != null && fallbackCodec.isNotEmpty) {
+        targetDecode = VideoDecodeFormatType.fromString(fallbackCodec);
+      }
+    }
 
     return (targetVideo.id, targetFormat, targetDecode, targetVideo);
   }

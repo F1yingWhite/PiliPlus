@@ -5,7 +5,7 @@ Widget iconButton({
   String? tooltip,
   required Widget icon,
   required VoidCallback? onPressed,
-  double size = 36,
+  double size = 40,
   double? iconSize,
   Color? bgColor,
   Color? iconColor,
@@ -14,8 +14,8 @@ Widget iconButton({
   Color? foregroundColor = iconColor;
   if (context != null) {
     final colorScheme = ColorScheme.of(context);
-    backgroundColor = colorScheme.secondaryContainer;
-    foregroundColor = colorScheme.onSecondaryContainer;
+    backgroundColor ??= colorScheme.secondaryContainer;
+    foregroundColor ??= colorScheme.onSecondaryContainer;
   }
   return SizedBox(
     width: size,

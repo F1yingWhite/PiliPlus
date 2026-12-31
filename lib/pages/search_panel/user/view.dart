@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
@@ -52,26 +54,32 @@ class _SearchUserPanelState
       child: Padding(
         padding: const .fromLTRB(25, 0, 12, 4),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          spacing: 8,
           children: [
-            Obx(
-              () => Text(
-                '排序: ${controller.userOrderType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: Obx(
+                () => Text(
+                  '排序: ${controller.userOrderType!.value.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colorScheme.outline),
+                ),
               ),
             ),
-            const Spacer(),
-            Obx(
-              () => Text(
-                '用户类型: ${controller.userType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: Obx(
+                () => Text(
+                  '用户类型: ${controller.userType!.value.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: colorScheme.outline),
+                ),
               ),
             ),
-            const Spacer(),
             SizedBox(
-              width: 32,
-              height: 32,
+              width: 40,
+              height: 40,
               child: IconButton(
                 tooltip: '筛选',
                 style: const ButtonStyle(
@@ -91,17 +99,27 @@ class _SearchUserPanelState
     );
   }
 
-  late final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    mainAxisExtent: 66,
-  );
+  late SliverGridDelegateWithMaxCrossAxisExtent gridDelegate;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: Grid.smallCardWidth * 2,
+      mainAxisExtent: math.max(
+        66.0,
+        MediaQuery.textScalerOf(context).scale(56.0) + 10.0,
+      ),
+    );
+  }
 
   @override
   Widget buildList(List<SearchUserItemModel> list) {
     return SliverGrid.builder(
       gridDelegate: gridDelegate,
+      addAutomaticKeepAlives: false,
       itemBuilder: (BuildContext context, int index) {
-        if (index == list.length - 1) {
+        if (index >= list.length - 4) {
           controller.onLoadMore();
         }
         return SearchUserItem(

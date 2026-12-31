@@ -10,7 +10,7 @@ Widget livePanel(
   required bool isDetail,
   Function(List<String>, int)? callback,
 }) {
-  DynamicLive2Model? live = item.modules.moduleDynamic!.major!.live;
+  DynamicLive2Model? live = item.modules.moduleDynamic?.major?.live;
   if (live == null) {
     return const SizedBox.shrink();
   }
@@ -32,7 +32,7 @@ Widget livePanel(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                live.title!,
+                live.title ?? '',
                 maxLines: isDetail ? null : 2,
                 overflow: isDetail ? null : TextOverflow.ellipsis,
               ),

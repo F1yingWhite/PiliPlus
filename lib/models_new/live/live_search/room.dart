@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/live/live_search/room_item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Room {
   List<LiveSearchRoomItemModel>? list;
@@ -7,11 +8,12 @@ class Room {
   Room({this.list, this.totalRoom});
 
   factory Room.fromJson(Map<String, dynamic> json) => Room(
-    list: (json['list'] as List<dynamic>?)
-        ?.map(
-          (e) => LiveSearchRoomItemModel.fromJson(e as Map<String, dynamic>),
-        )
-        .toList(),
-    totalRoom: json['total_room'] as int?,
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(LiveSearchRoomItemModel.fromJson)
+              .toList()
+        : null,
+    totalRoom: safeToInt(json['total_room']),
   );
 }

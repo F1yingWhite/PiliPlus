@@ -25,20 +25,13 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
     tag: (Get.arguments as MusicRecommendArgs).id,
   );
 
-  late ColorScheme colorScheme;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    colorScheme = ColorScheme.of(context);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Material(
       child: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             _buildAppBar(),
@@ -60,6 +53,7 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) =>
                     MusicVideoCardH(videoItem: response[index]),
@@ -86,18 +80,20 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
             src: info.mvCover,
             type: .avatar,
           ),
-          Column(
-            mainAxisAlignment: .center,
-            crossAxisAlignment: .start,
-            children: [
-              Text(
-                info.musicTitle!,
-                maxLines: 1,
-                overflow: .ellipsis,
-                style: const TextStyle(fontSize: 16),
-              ),
-              Obx(_countBuilder),
-            ],
+          Expanded(
+            child: Column(
+              mainAxisAlignment: .center,
+              crossAxisAlignment: .start,
+              children: [
+                Text(
+                  info.musicTitle ?? '',
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                  style: const TextStyle(fontSize: 16),
+                ),
+                Obx(_countBuilder),
+              ],
+            ),
           ),
         ],
       ),

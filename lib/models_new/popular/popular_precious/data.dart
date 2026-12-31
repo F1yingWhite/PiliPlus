@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/model_hot_video_item.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class PopularPreciousData {
   int? mediaId;
@@ -8,9 +9,12 @@ class PopularPreciousData {
 
   factory PopularPreciousData.fromJson(Map<String, dynamic> json) =>
       PopularPreciousData(
-        mediaId: json['media_id'] as int?,
-        list: (json['list'] as List<dynamic>?)
-            ?.map((e) => HotVideoItemModel.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        mediaId: safeToInt(json['media_id']),
+        list: json['list'] is List
+            ? (json['list'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(HotVideoItemModel.fromJson)
+                  .toList()
+            : null,
       );
 }

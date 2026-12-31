@@ -14,12 +14,20 @@ class FansMedalItem {
   });
 
   factory FansMedalItem.fromJson(Map<String, dynamic> json) => FansMedalItem(
-    medal: Medal.fromJson(json['medal'] as Map<String, dynamic>),
+    medal: Medal.fromJson(
+      json['medal'] is Map<String, dynamic>
+          ? json['medal'] as Map<String, dynamic>
+          : const <String, dynamic>{},
+    ),
     anchorInfo: AnchorInfo.fromJson(
-      json['anchor_info'] as Map<String, dynamic>,
+      json['anchor_info'] is Map<String, dynamic>
+          ? json['anchor_info'] as Map<String, dynamic>
+          : const <String, dynamic>{},
     ),
     uinfoMedal: UinfoMedal.fromJson(
-      json['uinfo_medal'] as Map<String, dynamic>,
+      json['uinfo_medal'] is Map<String, dynamic>
+          ? json['uinfo_medal'] as Map<String, dynamic>
+          : const <String, dynamic>{},
     ),
   );
 }

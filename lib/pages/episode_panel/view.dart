@@ -336,6 +336,7 @@ class _EpisodePanelState extends State<EpisodePanel>
 
   @override
   void dispose() {
+    EasyDebounce.cancel('onChangeEpisode');
     _tabController
       ?..removeListener(_tabListener)
       ..dispose();
@@ -408,6 +409,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     Widget child;
     child = SliverVariedExtentList.builder(
       itemCount: episodes.length,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) {
         final episode = episodes[index];
         final isCurrItem = isCurrTab && index == _itemIndex();
@@ -475,6 +477,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     ugc.BaseEpisodeItem episode,
     String title,
   ) {
+    if (!mounted) return;
     if (!_popIfNeeded()) {
       _lastTabIndex = tabIndex;
       _lastItemIndex = index;

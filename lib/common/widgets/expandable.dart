@@ -21,7 +21,7 @@ class ExpandablePanel extends StatelessWidget {
       alignment: .topLeft,
       firstChild: collapsed,
       secondChild: expanded,
-      sizeCurve: Curves.linear,
+      sizeCurve: Curves.easeOutCubic,
       crossFadeState: expand ? .showSecond : .showFirst,
       duration: const Duration(milliseconds: 300),
     );
@@ -33,7 +33,7 @@ class _AnimatedCross extends StatefulWidget {
   const _AnimatedCross({
     required this.firstChild,
     required this.secondChild,
-    this.sizeCurve = Curves.linear,
+    this.sizeCurve = Curves.easeOutCubic,
     this.alignment = Alignment.topCenter,
     required this.crossFadeState,
     required this.duration,
@@ -85,6 +85,7 @@ class _AnimatedCrossState extends State<_AnimatedCross> {
   }
 
   void _onEnd() {
+    if (!mounted) return;
     if (_status == .reverse) {
       _showFirst = true;
     }
@@ -95,8 +96,10 @@ class _AnimatedCrossState extends State<_AnimatedCross> {
 
   Widget get secondChild => _widgetBuilder(!_showFirst, widget.secondChild);
 
-  static Widget _widgetBuilder(bool visible, Widget child) =>
-      Opacity(opacity: visible ? 1.0 : 0.0, child: child);
+  static Widget _widgetBuilder(bool visible, Widget child) => IgnorePointer(
+    ignoring: !visible,
+    child: Opacity(opacity: visible ? 1.0 : 0.0, child: child),
+  );
 
   @override
   Widget build(BuildContext context) {

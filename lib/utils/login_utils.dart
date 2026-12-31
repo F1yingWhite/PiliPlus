@@ -1,9 +1,13 @@
-import 'dart:async' show FutureOr;
+import 'dart:async' show FutureOr, unawaited;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
-import 'package:PiliPlus/main.dart' show webViewEnvironment;
+import 'package:PiliPlus/main.dart'
+    show
+        ensureWebViewEnvironment,
+        isWebViewEnvironmentInitialized,
+        webViewEnvironment;
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -20,21 +24,137 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 abstract final class LoginUtils {
-  static FutureOr setWebCookie([Account? account]) {
+  static final _leadingDotsRe = RegExp(r'^\.+');
+
+  static bool get _isLazyWebViewPlatform =>
+      PlatformUtils.isOhos || Platform.isWindows;
+
+  static bool _webViewActivated = false;
+  static bool _webCookieDirty = false;
+  static Future<void>? _webViewReadyInFlight;
+
+  static bool get isWebViewActivated => _webViewActivated;
+
+  static bool get needsOhosWebCookieSync =>
+      PlatformUtils.isOhos &&
+      (_webCookieDirty || _webViewReadyInFlight != null) &&
+      Accounts.main.isLogin;
+
+  static bool get needsLazyWebViewInit {
+    if (Platform.isWindows) {
+      return !_webViewActivated ||
+          _webViewReadyInFlight != null ||
+          (_webCookieDirty && Accounts.main.isLogin);
+    }
+    return needsOhosWebCookieSync;
+  }
+
+  static void markOhosWebCookieDirty() {
+    if (PlatformUtils.isOhos && Accounts.main.isLogin) {
+      _webCookieDirty = true;
+    }
+  }
+
+  static Future<void> ensureOhosWebCookieSynced() {
+    if (!PlatformUtils.isOhos) return Future.value();
+    return ensureWebViewReady();
+  }
+
+  static Future<void> ensureWebViewReady() async {
+    if (!_isLazyWebViewPlatform) return;
+    if (Platform.isWindows) {
+      final env = await ensureWebViewEnvironment();
+      if (env == null) {
+        if (isWebViewEnvironmentInitialized) {
+          _webViewActivated = true;
+          _webCookieDirty = false;
+        }
+        return;
+      }
+    }
+    _webViewActivated = true;
+    for (var pass = 0; pass < 3; pass++) {
+      final existing = _webViewReadyInFlight;
+      if (existing != null) {
+        try {
+          await existing;
+        } catch (_) {}
+        if (!_webCookieDirty || !Accounts.main.isLogin) return;
+        continue;
+      }
+      if (!_webCookieDirty || !Accounts.main.isLogin) return;
+      try {
+        await setWebCookie(Accounts.main, true);
+      } catch (_) {}
+      if (!_webCookieDirty || !Accounts.main.isLogin) return;
+    }
+  }
+
+  static FutureOr setWebCookie([Account? account, bool force = false]) {
     if (Platform.isLinux) return null;
+    if (_isLazyWebViewPlatform && !force && !_webViewActivated) {
+      _webCookieDirty = true;
+      return null;
+    }
+    if (_isLazyWebViewPlatform) {
+      if (!Platform.isWindows) {
+        _webViewActivated = true;
+      }
+      _webCookieDirty = false;
+    }
+    return _applyWebCookie(account);
+  }
+
+  static Future<void> _applyWebCookie([Account? account]) {
+    final prev = _webViewReadyInFlight;
+    late final Future<void> tracked;
+    tracked = Future<void>.sync(() async {
+      if (prev != null) {
+        try {
+          await prev;
+        } catch (_) {}
+      }
+      try {
+        await _applyWebCookieImpl(account);
+      } catch (_) {
+        if (_isLazyWebViewPlatform && Accounts.main.isLogin) {
+          _webCookieDirty = true;
+        }
+        rethrow;
+      }
+    }).whenComplete(() {
+      if (identical(_webViewReadyInFlight, tracked)) {
+        _webViewReadyInFlight = null;
+      }
+    });
+    _webViewReadyInFlight = tracked;
+    return tracked;
+  }
+
+  static Future<void> _applyWebCookieImpl([Account? account]) async {
+    if (Platform.isWindows) {
+      final env = await ensureWebViewEnvironment();
+      if (env == null) {
+        if (isWebViewEnvironmentInitialized) {
+          _webViewActivated = true;
+        } else if (Accounts.main.isLogin) {
+          _webCookieDirty = true;
+        }
+        return;
+      }
+      _webViewActivated = true;
+    }
     final cookies = (account ?? Accounts.main).cookieJar.toList();
     final webManager = web.CookieManager.instance(
       webViewEnvironment: webViewEnvironment,
     );
-    return Future.wait(
+    await Future.wait(
       cookies.map((cookie) async {
         final rawDomain = (cookie.domain ?? '').trim();
         final String cookieUrl;
-        if (PlatformUtils.isOhos) {
-          final host = rawDomain.replaceFirst(RegExp(r'^\.+'), '');
+        if (PlatformUtils.isOhos || Platform.isWindows) {
+          final host = rawDomain.replaceFirst(_leadingDotsRe, '');
           cookieUrl = 'https://${host.isNotEmpty ? host : 'bilibili.com'}';
-        } else if (Platform.isWindows) {
-          cookieUrl = 'https://$rawDomain';
         } else {
           cookieUrl = rawDomain;
         }
@@ -57,11 +177,14 @@ abstract final class LoginUtils {
     final account = Accounts.main;
     final res = await UserHttp.userInfo();
     if (res case Success(:final response)) {
-      setWebCookie(account);
+      final cookieSync = setWebCookie(account);
+      if (cookieSync is Future) {
+        unawaited(cookieSync.catchError((_) {}));
+      }
       RequestUtils.syncHistoryStatus();
       if (response.isLogin == true) {
         final accountService = Get.find<AccountService>()
-          ..face.value = response.face!;
+          ..face.value = response.face ?? '';
 
         if (accountService.isLogin.value) {
           accountService.isLogin.refresh();
@@ -89,18 +212,46 @@ abstract final class LoginUtils {
     }
   }
 
-  static Future<void> onLogoutMain() {
+  static Future<void> _clearWebCookies() async {
+    if (Platform.isLinux) {
+      await LinuxCookieManager.deleteAllCookies().catchError((_) {});
+      return;
+    }
+    if (Platform.isWindows) {
+      final env = await ensureWebViewEnvironment();
+      if (env == null) {
+        if (isWebViewEnvironmentInitialized) {
+          _webViewActivated = true;
+        }
+        return;
+      }
+      _webViewActivated = true;
+      await web.CookieManager.instance(
+        webViewEnvironment: env,
+      ).deleteAllCookies().catchError((_) => false);
+      return;
+    }
+    await web.CookieManager.instance(
+      webViewEnvironment: webViewEnvironment,
+    ).deleteAllCookies().catchError((_) => false);
+  }
+
+  static Future<void> onLogoutMain() async {
+    _webCookieDirty = false;
     Get.find<AccountService>()
       ..face.value = ''
       ..isLogin.value = false;
 
-    return Future.wait([
-      if (Platform.isLinux)
-        LinuxCookieManager.deleteAllCookies()
-      else
-        web.CookieManager.instance(
-          webViewEnvironment: webViewEnvironment,
-        ).deleteAllCookies(),
+    while (true) {
+      final inFlight = _webViewReadyInFlight;
+      if (inFlight == null) break;
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+
+    await Future.wait([
+      _clearWebCookies(),
       GStorage.userInfo.delete('userInfoCache'),
     ]);
   }

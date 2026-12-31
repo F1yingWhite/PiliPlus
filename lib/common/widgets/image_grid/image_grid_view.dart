@@ -16,6 +16,7 @@
  */
 
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -31,6 +32,7 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/src/extension_navigation.dart';
@@ -224,21 +226,7 @@ class ImageGridView extends StatelessWidget {
         builder: (BuildContext context, ImageGridInfo info) {
           final width = info.size.width;
           final height = info.size.height;
-          late final placeHolder = Container(
-            width: width,
-            height: height,
-            decoration: BoxDecoration(
-              color: ColorScheme.of(
-                context,
-              ).onInverseSurface.withValues(alpha: 0.4),
-            ),
-            child: Image.asset(
-              Assets.loading,
-              width: width,
-              height: height,
-              cacheWidth: width.cacheSize(context),
-            ),
-          );
+          late final placeHolder = _buildPlaceholder(context, width, height);
           return List.generate(picArr.length, (index) {
             void onTap() => _onTap(context, index);
             final item = picArr[index];
@@ -251,22 +239,38 @@ class ImageGridView extends StatelessWidget {
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
-                NetworkImgLayer(
-                  src: item.url,
-                  width: width,
-                  height: height,
-                  borderRadius: borderRadius,
-                  alignment: item.isLongPic ? .topCenter : .center,
-                  isCacheWidth: item.width <= item.height,
-                  placeHolder: () => placeHolder,
-                ),
+                if (item.isLongPic &&
+                    item.url.isNotEmpty &&
+                    width > 0 &&
+                    height > 0 &&
+                    item.width > 0 &&
+                    item.height > 0)
+                  _buildLongPicImage(
+                    context,
+                    item: item,
+                    width: width,
+                    height: height,
+                    borderRadius: borderRadius,
+                    placeHolder: placeHolder,
+                  )
+                else
+                  NetworkImgLayer(
+                    src: item.url,
+                    width: width,
+                    height: height,
+                    borderRadius: borderRadius,
+                    alignment: item.isLongPic ? .topCenter : .center,
+                    isCacheWidth: item.width <= item.height,
+                    placeHolder: () => placeHolder,
+                  ),
                 if (item.isLivePhoto)
                   const PBadge(text: 'Live', right: 8, bottom: 8, type: .gray)
                 else if (item.isLongPic)
                   const PBadge(text: '长图', right: 8, bottom: 8),
               ],
             );
-            if (!item.isLongPic) {
+            if (!item.isLongPic &&
+                picArr.indexWhere((e) => e.url == item.url) == index) {
               child = Hero(tag: '${item.url}$hashCode', child: child);
             }
             child = Semantics(
@@ -278,6 +282,85 @@ class ImageGridView extends StatelessWidget {
             return LayoutId(id: index, child: child);
           });
         },
+      ),
+    );
+  }
+
+  static const int _kMaxLongPicPixels = 1048576; // Hard 4.0 MB RGBA ceiling
+  static const double _kOhosMaxImageDpr = 2.25;
+
+  static Widget _buildLongPicImage(
+    BuildContext context, {
+    required ImageModel item,
+    required double width,
+    required double height,
+    required BorderRadius borderRadius,
+    required Widget placeHolder,
+  }) {
+    final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    final dpr = PlatformUtils.isOhos && rawDpr > _kOhosMaxImageDpr
+        ? _kOhosMaxImageDpr
+        : rawDpr;
+    final reqW = math
+        .min((width * dpr).ceil(), item.width.ceil())
+        .clamp(64, 720);
+    final minW = math.min(120, reqW);
+    final cappedW = math.min(
+      reqW,
+      math
+          .sqrt(_kMaxLongPicPixels * item.width / item.height)
+          .floor()
+          .clamp(minW, reqW),
+    );
+
+    Widget image = Image(
+      image: ResizeImage(
+        CachedNetworkImageProvider(
+          ImageUtils.thumbnailUrl(item.url, quality: 10),
+        ),
+        width: cappedW,
+      ),
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
+      colorBlendMode: NetworkImgLayer.reduce ? BlendMode.modulate : null,
+      color: NetworkImgLayer.reduce ? NetworkImgLayer.reduceLuxColor : null,
+      frameBuilder: (_, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) {
+          return child;
+        }
+        return placeHolder;
+      },
+      errorBuilder: (_, _, _) => placeHolder,
+    );
+    if (borderRadius != BorderRadius.zero) {
+      image = ClipRRect(borderRadius: borderRadius, child: image);
+    }
+    return image;
+  }
+
+  static Widget _buildPlaceholder(
+    BuildContext context,
+    double width,
+    double height,
+  ) {
+    final colorScheme = ColorScheme.of(context);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final placeholderColor = isDark && colorScheme.surface == Colors.black
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.45)
+        : colorScheme.onInverseSurface.withValues(alpha: 0.4);
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(color: placeholderColor),
+      child: Image.asset(
+        Assets.loading,
+        width: width,
+        height: height,
+        cacheWidth: width.cacheSize(context),
       ),
     );
   }

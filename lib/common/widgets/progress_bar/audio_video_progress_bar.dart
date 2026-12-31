@@ -370,13 +370,22 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
        _thumbRadius = thumbRadius,
        _thumbGlowRadius = thumbGlowRadius,
        _paintThumbGlow = thumbGlowRadius > thumbRadius,
-       _hitTestSelf = onDragStart != null || onHover != null {
+       _baseBarPaint = Paint()
+         ..color = _baseBarColor
+         ..strokeCap = StrokeCap.round
+         ..strokeWidth = _barHeight,
+       _bufferedBarPaint = Paint()
+         ..color = _bufferedBarColor
+         ..strokeCap = StrokeCap.round
+         ..strokeWidth = _barHeight,
+       _progressBarPaint = Paint()
+         ..color = _progressBarColor
+         ..strokeCap = StrokeCap.round
+         ..strokeWidth = _barHeight,
+       _thumbPaint = Paint()..color = _thumbColor,
+       _thumbGlowPaint = Paint()..color = _thumbGlowColor {
     if (onDragStart != null) {
-      _drag = _EagerHorizontalDragGestureRecognizer()
-        ..onStart = _onDragStart
-        ..onUpdate = _onDragUpdate
-        ..onEnd = _onDragEnd
-        ..onCancel = _finishDrag;
+      _drag = _createDragRecognizer();
     }
     if (!_userIsDraggingThumb) {
       _thumbValue = _proportionOfTotal(_progress);
@@ -385,12 +394,26 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     _onExit = onExit;
   }
 
+  _EagerHorizontalDragGestureRecognizer _createDragRecognizer() {
+    return _EagerHorizontalDragGestureRecognizer()
+      ..onStart = _onDragStart
+      ..onUpdate = _onDragUpdate
+      ..onEnd = _onDragEnd
+      ..onCancel = _finishDrag;
+  }
+
   @override
   void dispose() {
     _drag?.dispose();
     _drag = null;
     super.dispose();
   }
+
+  final Paint _baseBarPaint;
+  final Paint _bufferedBarPaint;
+  final Paint _progressBarPaint;
+  final Paint _thumbPaint;
+  final Paint _thumbGlowPaint;
 
   // This is the gesture recognizer used to move the thumb.
   _EagerHorizontalDragGestureRecognizer? _drag;
@@ -461,6 +484,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     double barStart = barCapRadius;
     double barEnd = size.width - barCapRadius;
     final barWidth = barEnd - barStart;
+    if (barWidth <= 0) return;
     final position = (dx - barStart).clamp(0.0, barWidth);
     _thumbValue = position / barWidth;
     _progress = _currentThumbDuration();
@@ -535,6 +559,15 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       return;
     }
     _onDragStartUserCallback = value;
+    if (value != null) {
+      _drag ??= _createDragRecognizer();
+    } else {
+      if (_userIsDraggingThumb) {
+        _finishDrag();
+      }
+      _drag?.dispose();
+      _drag = null;
+    }
   }
 
   /// A callback when the thumb is being dragged.
@@ -563,6 +596,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set barHeight(double value) {
     if (_barHeight == value) return;
     _barHeight = value;
+    _baseBarPaint.strokeWidth = value;
+    _bufferedBarPaint.strokeWidth = value;
+    _progressBarPaint.strokeWidth = value;
+    markNeedsLayout();
     markNeedsPaint();
   }
 
@@ -572,6 +609,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set baseBarColor(Color value) {
     if (_baseBarColor == value) return;
     _baseBarColor = value;
+    _baseBarPaint.color = value;
     markNeedsPaint();
   }
 
@@ -581,6 +619,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set progressBarColor(Color value) {
     if (_progressBarColor == value) return;
     _progressBarColor = value;
+    _progressBarPaint.color = value;
     markNeedsPaint();
   }
 
@@ -590,6 +629,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set bufferedBarColor(Color value) {
     if (_bufferedBarColor == value) return;
     _bufferedBarColor = value;
+    _bufferedBarPaint.color = value;
     markNeedsPaint();
   }
 
@@ -599,6 +639,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set thumbColor(Color value) {
     if (_thumbColor == value) return;
     _thumbColor = value;
+    _thumbPaint.color = value;
     markNeedsPaint();
   }
 
@@ -608,7 +649,9 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set thumbRadius(double value) {
     if (_thumbRadius == value) return;
     _thumbRadius = value;
+    _paintThumbGlow = _thumbGlowRadius > value;
     markNeedsLayout();
+    markNeedsPaint();
   }
 
   /// The color of the pressed-down effect of the moveable thumb.
@@ -617,6 +660,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   set thumbGlowColor(Color value) {
     if (_thumbGlowColor == value) return;
     _thumbGlowColor = value;
+    _thumbGlowPaint.color = value;
     if (_userIsDraggingThumb) markNeedsPaint();
   }
 
@@ -655,9 +699,9 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   @override
   double computeMaxIntrinsicHeight(double width) => _heightWhenNoLabels();
 
-  final bool _hitTestSelf;
   @override
-  bool hitTestSelf(Offset position) => _hitTestSelf;
+  bool hitTestSelf(Offset position) =>
+      _onDragStartUserCallback != null || __onHover != null;
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -728,7 +772,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       canvas: canvas,
       availableSize: localSize,
       widthProportion: 1.0,
-      color: baseBarColor,
+      paint: _baseBarPaint,
     );
   }
 
@@ -737,7 +781,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       canvas: canvas,
       availableSize: localSize,
       widthProportion: _proportionOfTotal(_buffered),
-      color: bufferedBarColor,
+      paint: _bufferedBarPaint,
     );
   }
 
@@ -746,7 +790,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       canvas: canvas,
       availableSize: localSize,
       widthProportion: _thumbValue,
-      color: progressBarColor,
+      paint: _progressBarPaint,
     );
   }
 
@@ -754,38 +798,35 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     required Canvas canvas,
     required Size availableSize,
     required double widthProportion,
-    required Color color,
+    required Paint paint,
   }) {
-    final baseBarPaint = Paint()
-      ..color = color
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = _barHeight;
     final capRadius = _barHeight / 2;
     final adjustedWidth = availableSize.width - barHeight;
     final dx = widthProportion * adjustedWidth + capRadius;
     final dy = availableSize.height / 2;
     final startPoint = Offset(capRadius, dy);
     final endPoint = Offset(dx, dy);
-    canvas.drawLine(startPoint, endPoint, baseBarPaint);
+    canvas.drawLine(startPoint, endPoint, paint);
   }
 
   void _drawThumb(Canvas canvas, Size localSize) {
-    final thumbPaint = Paint()..color = thumbColor;
+    if (localSize.width <= 0) return;
     final barCapRadius = _barHeight / 2;
     final availableWidth = localSize.width - _barHeight;
     var thumbDx = _thumbValue * availableWidth + barCapRadius;
     if (!_thumbCanPaintOutsideBar) {
-      thumbDx = thumbDx.clamp(_thumbRadius, localSize.width - _thumbRadius);
+      thumbDx = localSize.width <= 2 * _thumbRadius
+          ? localSize.width / 2
+          : thumbDx.clamp(_thumbRadius, localSize.width - _thumbRadius);
     }
     final center = Offset(thumbDx, localSize.height / 2);
     if (_userIsDraggingThumb && _paintThumbGlow) {
-      final thumbGlowPaint = Paint()..color = thumbGlowColor;
-      canvas.drawCircle(center, thumbGlowRadius, thumbGlowPaint);
+      canvas.drawCircle(center, thumbGlowRadius, _thumbGlowPaint);
     }
     // else if (_hoverDx != null) {
-    //   _drawHoverIndicator(canvas, localSize, _hoverDx!, thumbPaint);
+    //   _drawHoverIndicator(canvas, localSize, _hoverDx!, _thumbPaint);
     // }
-    canvas.drawCircle(center, thumbRadius, thumbPaint);
+    canvas.drawCircle(center, thumbRadius, _thumbPaint);
   }
 
   static const _kIndicatorX = 6.0;
@@ -846,7 +887,8 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   void increaseAction() {
     final newValue = _thumbValue + _semanticActionUnit;
     _thumbValue = (newValue).clamp(0.0, 1.0);
-    onSeek?.call(_currentThumbDuration());
+    _progress = _currentThumbDuration();
+    onSeek?.call(_currentThumbDurationInMilliseconds());
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
@@ -854,7 +896,8 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   void decreaseAction() {
     final newValue = _thumbValue - _semanticActionUnit;
     _thumbValue = (newValue).clamp(0.0, 1.0);
-    onSeek?.call(_currentThumbDuration());
+    _progress = _currentThumbDuration();
+    onSeek?.call(_currentThumbDurationInMilliseconds());
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
@@ -866,7 +909,8 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   PointerEnterEventListener? onEnter;
 
   int _offsetToPosition(double dx) {
-    return (dx / size.width * total).round();
+    if (size.width <= 0) return 0;
+    return ((dx / size.width).clamp(0.0, 1.0) * total).round();
   }
 
   // double? _hoverDx;
@@ -903,7 +947,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     if (__onExit != null) {
       onExit = _handleOnExit;
     } else {
-      onEnter = null;
+      onExit = null;
     }
   }
 

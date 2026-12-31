@@ -34,6 +34,11 @@ class FavPgcItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    final subStyle = TextStyle(
+      fontSize: 13,
+      height: 1.25,
+      color: colorScheme.onSurfaceVariant,
+    );
     return Material(
       type: MaterialType.transparency,
       child: Stack(
@@ -78,15 +83,16 @@ class FavPgcItem extends StatelessWidget {
                           vertical: 1,
                         ),
                       ),
-                      Positioned.fill(
-                        child: selectMask(
-                          colorScheme,
-                          item.checked,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(4),
+                      if (ctr.enableMultiSelect.value || item.checked)
+                        Positioned.fill(
+                          child: selectMask(
+                            colorScheme,
+                            item.checked,
+                            borderRadius: const BorderRadius.all(
+                              Radius.circular(4),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(width: 10),
@@ -95,26 +101,33 @@ class FavPgcItem extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(item.title!),
+                        Flexible(
+                          child: Text(
+                            item.title ?? '',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         if (item.newEp?.indexShow != null) ...[
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           Text(
                             '${item.newEp!.indexShow}${item.isFinish == 0 && item.renewalTime?.isNotEmpty == true ? '，${item.renewalTime}' : ''}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: subStyle,
                           ),
                         ],
                         if (item.progress != null) ...[
                           SizedBox(
-                            height: item.newEp?.indexShow != null ? 2 : 6,
+                            height: item.newEp?.indexShow != null ? 2 : 4,
                           ),
-                          Text(
-                            item.progress!,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colorScheme.onSurfaceVariant,
+                          Padding(
+                            padding: const EdgeInsets.only(right: 32),
+                            child: Text(
+                              item.progress!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: subStyle,
                             ),
                           ),
                         ],
@@ -126,10 +139,12 @@ class FavPgcItem extends StatelessWidget {
             ),
           ),
           Positioned(
-            right: 12,
+            right: 10,
             bottom: 0,
             child: iconButton(
+              size: 40,
               iconSize: 18,
+              tooltip: '更新状态',
               onPressed: onUpdateStatus,
               icon: const Icon(Icons.more_vert),
               iconColor: colorScheme.outline,

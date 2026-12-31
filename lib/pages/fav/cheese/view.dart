@@ -27,17 +27,17 @@ class _FavCheesePageState extends State<FavCheesePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final ThemeData theme = Theme.of(context);
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
             sliver: Obx(
-              () => _buildBody(theme, _controller.loadingState.value),
+              () => _buildBody(_controller.loadingState.value),
             ),
           ),
         ],
@@ -46,7 +46,6 @@ class _FavCheesePageState extends State<FavCheesePage>
   }
 
   Widget _buildBody(
-    ThemeData theme,
     LoadingState<List<SpaceCheeseItem>?> loadingState,
   ) {
     return switch (loadingState) {
@@ -54,20 +53,24 @@ class _FavCheesePageState extends State<FavCheesePage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   final item = response[index];
                   return MemberCheeseItem(
                     item: item,
-                    onRemove: () => showConfirmDialog(
-                      context: context,
-                      title: const Text('确定取消收藏该课堂？'),
-                      onConfirm: () =>
-                          _controller.onRemove(index, item.seasonId!),
-                    ),
+                    onRemove: () {
+                      final seasonId = item.seasonId;
+                      if (seasonId == null) return;
+                      showConfirmDialog(
+                        context: context,
+                        title: const Text('确定取消收藏该课堂？'),
+                        onConfirm: () => _controller.onRemove(seasonId),
+                      );
+                    },
                   );
                 },
                 itemCount: response.length,

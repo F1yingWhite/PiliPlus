@@ -37,6 +37,7 @@ class _FavTopicPageState extends State<FavTopicPage>
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minLeft: Style.safeSpace,
@@ -62,6 +63,13 @@ class _FavTopicPageState extends State<FavTopicPage>
     ThemeData theme,
     LoadingState<List<FavTopicItem>?> loadingState,
   ) {
+    final bgColor = theme.colorScheme.surface == Colors.black
+        ? theme.colorScheme.surfaceContainerHigh
+        : theme.colorScheme.onInverseSurface;
+    final textStyle = TextStyle(
+      fontSize: 14,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return switch (loadingState) {
       Loading() => const SliverToBoxAdapter(
         child: SizedBox(
@@ -72,30 +80,39 @@ class _FavTopicPageState extends State<FavTopicPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   final item = response[index];
 
-                  void onLongPress() => showConfirmDialog(
-                    context: context,
-                    title: const Text('确定取消收藏？'),
-                    onConfirm: () => _controller.onRemove(index, item.id!),
-                  );
+                  void onLongPress() {
+                    final id = item.id;
+                    if (id == null) return;
+                    showConfirmDialog(
+                      context: context,
+                      title: const Text('确定取消收藏？'),
+                      onConfirm: () => _controller.onRemove(id),
+                    );
+                  }
 
                   return Material(
-                    color: theme.colorScheme.onInverseSurface,
+                    color: bgColor,
                     borderRadius: const BorderRadius.all(Radius.circular(6)),
                     child: InkWell(
-                      onTap: () => Get.toNamed(
-                        '/dynTopic',
-                        parameters: {
-                          'id': item.id!.toString(),
-                          'name': item.name!,
-                        },
-                      ),
+                      onTap: () {
+                        final id = item.id;
+                        if (id == null) return;
+                        Get.toNamed(
+                          '/dynTopic',
+                          parameters: {
+                            'id': id.toString(),
+                            'name': item.name ?? '',
+                          },
+                        );
+                      },
                       onLongPress: onLongPress,
                       onSecondaryTap: PlatformUtils.isMobile
                           ? null
@@ -110,13 +127,10 @@ class _FavTopicPageState extends State<FavTopicPage>
                           vertical: 5,
                         ),
                         child: Text(
-                          '# ${item.name}',
+                          '# ${item.name ?? ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                          style: textStyle,
                         ),
                       ),
                     ),

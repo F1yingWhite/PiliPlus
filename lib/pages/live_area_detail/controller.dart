@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart' show TabController;
 
 class LiveAreaDetailController
     extends CommonListController<List<AreaItem>?, AreaItem>
-    with GetSingleTickerProviderStateMixin {
+    with GetTickerProviderStateMixin {
   LiveAreaDetailController(this.areaId, this.parentAreaId);
   final dynamic areaId;
   final dynamic parentAreaId;
@@ -26,8 +26,10 @@ class LiveAreaDetailController
 
   @override
   List<AreaItem>? getDataList(List<AreaItem>? response) {
+    if (isClosed) return response;
+    tabController?.dispose();
+    tabController = null;
     if (response != null && response.isNotEmpty) {
-      assert(tabController == null);
       final initialIndex = max(0, response.indexWhere((e) => e.id == areaId));
       tabController = TabController(
         length: response.length,

@@ -6,8 +6,11 @@ class FavNoteData {
   FavNoteData({this.list});
 
   factory FavNoteData.fromJson(Map<String, dynamic> json) => FavNoteData(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => FavNoteItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(FavNoteItemModel.fromJson)
+              .toList()
+        : null,
   );
 }

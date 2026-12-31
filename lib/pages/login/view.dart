@@ -56,13 +56,13 @@ class _LoginPageState extends State<LoginPage> {
             '剩余有效时间: ${_loginPageCtr.qrCodeLeftTime} 秒',
             style: TextStyle(
               fontFeatures: const [FontFeature.tabularFigures()],
-              color: theme.colorScheme.primaryFixedDim,
+              color: theme.colorScheme.primary,
             ),
           ),
         ),
         const SizedBox(height: 5),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
           children: [
             TextButton.icon(
               onPressed: _loginPageCtr.refreshQRCode,
@@ -71,28 +71,48 @@ class _LoginPageState extends State<LoginPage> {
             ),
             TextButton.icon(
               onPressed: () async {
+                final authCode = _loginPageCtr.codeInfo.value.dataOrNull?.authCode;
+                if (authCode == null) {
+                  SmartDialog.showToast('请等待二维码加载完成');
+                  return;
+                }
+                final renderObj = globalKey.currentContext?.findRenderObject();
+                if (renderObj is! RenderRepaintBoundary) return;
                 SmartDialog.showLoading(msg: '正在生成截图');
-                final boundary =
-                    globalKey.currentContext!.findRenderObject()
-                        as RenderRepaintBoundary;
-                final image = await boundary.toImage(pixelRatio: 3);
-                final byteData = await image.toByteData(format: .png);
-                final pngBytes = byteData!.buffer.asUint8List();
-                image.dispose();
-                SmartDialog.dismiss();
-                final picName =
-                    "${Constants.appName}_loginQRCode_${_loginPageCtr.codeInfo.value.data.authCode.hashCode.toUnsigned(32).toRadixString(16)}";
-                ImageUtils.saveByteImg(bytes: pngBytes, fileName: picName);
+                try {
+                  final image = await renderObj.toImage(pixelRatio: 3);
+                  try {
+                    final byteData = await image.toByteData(format: .png);
+                    if (byteData == null) return;
+                    final pngBytes = byteData.buffer.asUint8List();
+                    final picName =
+                        "${Constants.appName}_loginQRCode_${authCode.hashCode.toUnsigned(32).toRadixString(16)}";
+                    ImageUtils.saveByteImg(bytes: pngBytes, fileName: picName);
+                  } finally {
+                    image.dispose();
+                  }
+                } catch (e) {
+                  SmartDialog.showToast('保存截图失败: $e');
+                } finally {
+                  SmartDialog.dismiss(status: SmartStatus.loading);
+                }
               },
               icon: const Icon(Icons.save),
               label: const Text('保存至相册'),
             ),
             if (kDebugMode || PlatformUtils.isMobile)
               TextButton.icon(
-                onPressed: () => PageUtils.launchURL(
-                  'bilibili://browser?url=${Uri.encodeComponent(_loginPageCtr.codeInfo.value.data.url)}',
-                  mode: LaunchMode.externalNonBrowserApplication,
-                ),
+                onPressed: () {
+                  final url = _loginPageCtr.codeInfo.value.dataOrNull?.url;
+                  if (url == null || url.isEmpty) {
+                    SmartDialog.showToast('请等待二维码加载完成');
+                    return;
+                  }
+                  PageUtils.launchURL(
+                    'bilibili://browser?url=${Uri.encodeComponent(url)}',
+                    mode: LaunchMode.externalNonBrowserApplication,
+                  );
+                },
                 icon: const Icon(Icons.open_in_browser_outlined),
                 label: const Text('其他应用打开'),
               ),
@@ -133,7 +153,7 @@ class _LoginPageState extends State<LoginPage> {
         Obx(
           () => Text(
             _loginPageCtr.statusQRCode.value,
-            style: TextStyle(color: theme.colorScheme.secondaryFixedDim),
+            style: TextStyle(color: theme.colorScheme.secondary),
           ),
         ),
         Obx(
@@ -201,6 +221,7 @@ class _LoginPageState extends State<LoginPage> {
               border: const UnderlineInputBorder(),
               labelText: 'Cookie',
               suffixIcon: IconButton(
+                tooltip: '清空',
                 onPressed: _loginPageCtr.cookieTextController.clear,
                 icon: const Icon(Icons.clear),
               ),
@@ -243,6 +264,7 @@ class _LoginPageState extends State<LoginPage> {
                     labelText: '账号',
                     hintText: '邮箱/手机号',
                     suffixIcon: IconButton(
+                      tooltip: '清空',
                       onPressed: _loginPageCtr.usernameTextController.clear,
                       icon: const Icon(Icons.clear),
                     ),
@@ -261,6 +283,7 @@ class _LoginPageState extends State<LoginPage> {
                     border: const UnderlineInputBorder(),
                     labelText: '密码',
                     suffixIcon: IconButton(
+                      tooltip: '清空',
                       onPressed: _loginPageCtr.passwordTextController.clear,
                       icon: const Icon(Icons.clear),
                     ),
@@ -441,6 +464,7 @@ class _LoginPageState extends State<LoginPage> {
                       border: InputBorder.none,
                       labelText: '手机号',
                       suffixIcon: IconButton(
+                        tooltip: '清空',
                         onPressed: _loginPageCtr.telTextController.clear,
                         icon: const Icon(Icons.clear),
                       ),

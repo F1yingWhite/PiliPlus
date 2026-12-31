@@ -48,6 +48,7 @@ class _MemberAudioState extends State<MemberAudio>
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             sliver: Obx(
@@ -106,9 +107,10 @@ class _MemberAudioState extends State<MemberAudio>
                     ),
                   ),
                   SliverGrid.builder(
+                    addAutomaticKeepAlives: false,
                     gridDelegate: gridDelegate,
                     itemBuilder: (context, index) {
-                      if (index == response.length - 1) {
+                      if (index >= response.length - 4) {
                         _controller.onLoadMore();
                       }
                       return MemberAudioItem(response[index]);

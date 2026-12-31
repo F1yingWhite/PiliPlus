@@ -47,7 +47,7 @@ class PBadge extends StatelessWidget {
 
     final Color bgColor;
     final Color color;
-    Color borderColor = Colors.transparent;
+    Color? borderColor;
 
     switch (type) {
       case PBadgeType.primary:
@@ -84,16 +84,21 @@ class PBadge extends StatelessWidget {
     }
 
     const defPaddingStyle = EdgeInsets.symmetric(vertical: 2, horizontal: 3);
+    const defPaddingNoBorder = EdgeInsets.symmetric(vertical: 3, horizontal: 4);
     final BorderRadius br = size == .small
         ? const .all(.circular(3))
         : const .all(.circular(4));
 
+    final effectivePadding = borderColor != null
+        ? (padding ?? defPaddingStyle)
+        : (padding != null ? padding! + const .all(1) : defPaddingNoBorder);
+
     Widget content = Container(
-      padding: padding ?? defPaddingStyle,
+      padding: effectivePadding,
       decoration: BoxDecoration(
         borderRadius: br,
         color: bgColor,
-        border: .all(color: borderColor),
+        border: borderColor != null ? .all(color: borderColor) : null,
       ),
       child: Text(
         text!,

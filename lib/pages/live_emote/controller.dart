@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 class LiveEmotePanelController
     extends CommonListController<List<LiveEmoteDatum>?, LiveEmoteDatum>
-    with GetSingleTickerProviderStateMixin {
+    with GetTickerProviderStateMixin {
   LiveEmotePanelController(this.roomId);
   final int roomId;
   TabController? tabController;
@@ -23,6 +23,9 @@ class LiveEmotePanelController
     bool isRefresh,
     Success<List<LiveEmoteDatum>?> response,
   ) {
+    if (isClosed) return true;
+    tabController?.dispose();
+    tabController = null;
     if (response.response?.isNotEmpty == true) {
       tabController = TabController(
         length: response.response!.length,
@@ -40,6 +43,7 @@ class LiveEmotePanelController
   @override
   void onClose() {
     tabController?.dispose();
+    tabController = null;
     super.onClose();
   }
 }

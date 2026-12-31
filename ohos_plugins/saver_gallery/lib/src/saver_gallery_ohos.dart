@@ -63,6 +63,7 @@ abstract final class SaverGallery {
   static const MethodChannel _nativeChannel = MethodChannel(
     'com.piliplus.harmony/native',
   );
+  static final RegExp _pathSeparatorPattern = RegExp(r'[/\\]');
 
   static const Set<String> _imageExtensions = <String>{
     'png',
@@ -74,6 +75,17 @@ abstract final class SaverGallery {
     'heic',
     'heif',
     'avif',
+  };
+
+  static const Set<String> _videoExtensions = <String>{
+    'mp4',
+    'mov',
+    'mkv',
+    'webm',
+    'm4v',
+    '3gp',
+    'ts',
+    'flv',
   };
 
   static Future<T?> _invoke<T>(
@@ -101,7 +113,7 @@ abstract final class SaverGallery {
     }
     if (fallbackPath != null && fallbackPath.isNotEmpty) {
       final pathDot = fallbackPath.lastIndexOf('.');
-      final slash = fallbackPath.lastIndexOf(RegExp(r'[/\\]'));
+      final slash = fallbackPath.lastIndexOf(_pathSeparatorPattern);
       if (pathDot > slash && pathDot < fallbackPath.length - 1) {
         final ext = fallbackPath.substring(pathDot + 1).toLowerCase();
         return (trimmed.isEmpty ? 'PiliPlus' : trimmed, ext);
@@ -143,6 +155,30 @@ abstract final class SaverGallery {
     }
   }
 
+  static String _normalizeFilePath(String raw) {
+    if (!raw.startsWith('file://')) return raw;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme != 'file') return raw;
+    try {
+      if (uri.authority.isEmpty) {
+        return uri.toFilePath();
+      }
+      if (uri.path.isNotEmpty) {
+        final decodedPath = Uri.decodeComponent(uri.path);
+        return Uri(scheme: 'file', path: decodedPath).toFilePath();
+      }
+    } catch (_) {
+      if (uri.path.isNotEmpty) {
+        try {
+          return Uri.decodeComponent(uri.path);
+        } catch (_) {
+          return uri.path;
+        }
+      }
+    }
+    return raw;
+  }
+
   /// Saves a local file at [filePath] to HarmonyOS Photos (for image files)
   /// or via `DocumentViewPicker` (`exportFileWithPicker`) for videos/other media.
   static Future<SaveResult> saveFile({
@@ -155,18 +191,63 @@ abstract final class SaverGallery {
     if (filePath.isEmpty) {
       return const SaveResult(false, 'File path is empty');
     }
-    final file = File(filePath);
-    if (!file.existsSync()) {
-      return SaveResult(false, 'File does not exist: $filePath');
+    final normalizedPath = _normalizeFilePath(filePath);
+    final file = File(normalizedPath);
+    bool exists = false;
+    try {
+      // ignore: avoid_slow_async_io
+      exists = await file.exists();
+    } catch (_) {
+      exists = false;
+    }
+    if (!exists) {
+      return SaveResult(false, 'File does not exist: $normalizedPath');
     }
 
     final (title, ext) = _splitFileName(
       fileName,
-      fallbackPath: filePath,
+      fallbackPath: normalizedPath,
       defaultExt: 'bin',
     );
 
-    if (_imageExtensions.contains(ext)) {
+    final isImage = _imageExtensions.contains(ext);
+    final isVideo = _videoExtensions.contains(ext);
+
+    if (isImage || isVideo) {
+      try {
+        final res = await _hostChannel.invokeMethod<Object?>(
+          'saveFileToGallery',
+          <String, Object?>{
+            'sourcePath': normalizedPath,
+            'ext': ext,
+            'title': title,
+            'isVideo': isVideo,
+          },
+        );
+        if (res is String && res.isNotEmpty) {
+          return SaveResult(true, null, savedUri: res, savedUris: <String>[res]);
+        }
+        if (res == true) {
+          return const SaveResult(true, null);
+        }
+        return const SaveResult(false, 'Save cancelled or failed');
+      } on MissingPluginException {
+        // Older host without zero-copy saveFileToGallery: fall through to legacy path.
+      } on PlatformException catch (e) {
+        if (isVideo &&
+            !_isUserCancelled(e.message) &&
+            !_isUserCancelled(e.code)) {
+          // PhotoAccessHelper may reject non-MP4 containers (e.g. mkv/flv/ts/webm);
+          // fall through to exportFileWithPicker.
+        } else {
+          return SaveResult(false, e.message ?? e.code);
+        }
+      } catch (e) {
+        return SaveResult(false, e.toString());
+      }
+    }
+
+    if (isImage) {
       try {
         final bytes = await file.readAsBytes();
         return await saveImage(
@@ -186,7 +267,7 @@ abstract final class SaverGallery {
         : '$title.$ext';
     try {
       final ok = await _invoke<bool>('exportFileWithPicker', <String, Object?>{
-        'sourcePath': filePath,
+        'sourcePath': normalizedPath,
         'fileName': normalizedFileName,
         'suffix': '.$ext',
       });
@@ -204,7 +285,11 @@ abstract final class SaverGallery {
   }
 
   static bool _isUserCancelled(String? message) {
-    return message != null && message.toLowerCase().contains('cancel');
+    if (message == null) return false;
+    final lower = message.toLowerCase();
+    return lower.contains('cancel') ||
+        message.contains('取消') ||
+        message.contains('14000011');
   }
 
   /// Batch saves a list of local files via [saveFile].
@@ -216,6 +301,7 @@ abstract final class SaverGallery {
       return const SaveResult(true, null);
     }
     final errors = <String>[];
+    final savedUris = <String>[];
     for (final item in files) {
       final res = await saveFile(
         filePath: item.filePath,
@@ -224,17 +310,34 @@ abstract final class SaverGallery {
         androidRelativePath: item.androidRelativePath,
         skipIfExists: skipIfExists,
       );
-      if (!res.isSuccess) {
+      if (res.isSuccess) {
+        if (res.savedUri != null && res.savedUri!.isNotEmpty) {
+          savedUris.add(res.savedUri!);
+        } else if (res.savedUris.isNotEmpty) {
+          savedUris.addAll(res.savedUris);
+        }
+      } else {
         errors.add(res.errorMessage ?? 'Failed to save ${item.fileName}');
         if (_isUserCancelled(res.errorMessage)) {
           break;
         }
       }
     }
+    final lastSavedUri = savedUris.isEmpty ? null : savedUris.last;
     if (errors.isEmpty) {
-      return const SaveResult(true, null);
+      return SaveResult(
+        true,
+        null,
+        savedUri: lastSavedUri,
+        savedUris: savedUris,
+      );
     }
-    return SaveResult(false, errors.join('; '));
+    return SaveResult(
+      false,
+      errors.join('; '),
+      savedUri: lastSavedUri,
+      savedUris: savedUris,
+    );
   }
 
   /// Batch saves a list of in-memory images via [saveImage].

@@ -6,7 +6,6 @@ import 'package:PiliPlus/models_new/pgc/pgc_index_condition/data.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_index_result/data.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_index_result/list.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_review/data.dart';
-import 'package:PiliPlus/models_new/pgc/pgc_timeline/pgc_timeline.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_timeline/result.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:dio/dio.dart';
@@ -30,10 +29,10 @@ abstract final class PgcHttp {
         'pagesize': 21,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcIndexResult.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcIndexResult.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -50,10 +49,10 @@ abstract final class PgcHttp {
         'index_type': ?indexType,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcIndexConditionData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcIndexConditionData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -83,10 +82,10 @@ abstract final class PgcHttp {
         'index_type': ?indexType,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcIndexResult.fromJson(res.data['data']).list);
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcIndexResult.fromJson(resData).list);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -102,11 +101,20 @@ abstract final class PgcHttp {
         'before': before,
         'after': after,
       },
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcTimeline.fromJson(res.data).result);
+    if (res.data case {'code': 0}) {
+      final result = res.data['result'];
+      return Success(
+        result is List
+            ? result
+                  .whereType<Map<String, dynamic>>()
+                  .map(TimelineResult.fromJson)
+                  .toList()
+            : null,
+      );
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -126,10 +134,10 @@ abstract final class PgcHttp {
         'web_location': 666.19,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(PgcReviewData.fromJson(res.data['data']));
+    if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
+      return Success(PgcReviewData.fromJson(resData));
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -147,10 +155,10 @@ abstract final class PgcHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -168,10 +176,10 @@ abstract final class PgcHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -192,10 +200,10 @@ abstract final class PgcHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -216,10 +224,10 @@ abstract final class PgcHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -236,10 +244,10 @@ abstract final class PgcHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    if (res.data case {'code': 0}) {
       return const Success(null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -247,11 +255,12 @@ abstract final class PgcHttp {
     final res = await Request().get(
       Api.seasonStatus,
       queryParameters: {'season_id': seasonId},
+      options: Options(extra: const {'silent': true}),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['result']);
+    if (res.data case {'code': 0, 'result': final Map result}) {
+      return Success(result);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

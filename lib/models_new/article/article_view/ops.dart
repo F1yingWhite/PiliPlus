@@ -5,14 +5,17 @@ class ArticleOps {
   ArticleOps({this.insert, this.attributes});
 
   ArticleOps.fromJson(Map<String, dynamic> json) {
-    if (json['insert'] is Map) {
-      insert = Insert.fromJson(json['insert']);
+    final rawInsert = json['insert'];
+    if (rawInsert is Map<String, dynamic>) {
+      insert = Insert.fromJson(rawInsert);
+    } else if (rawInsert is Map) {
+      insert = Insert.fromJson(Map<String, dynamic>.from(rawInsert));
     } else {
-      insert = json['insert'];
+      insert = rawInsert;
     }
-    attributes = json['attributes'] == null
-        ? null
-        : Attributes.fromJson(json['attributes'] as Map<String, dynamic>);
+    attributes = json['attributes'] is Map<String, dynamic>
+        ? Attributes.fromJson(json['attributes'] as Map<String, dynamic>)
+        : null;
   }
 }
 
@@ -34,34 +37,19 @@ class Insert {
   });
 
   Insert.fromJson(Map<String, dynamic> json) {
-    if (json['article-card'] != null) {
-      card = InsertCard.fromJson(json['article-card']);
-      return;
-    }
-
-    if (json['live-card'] != null) {
-      card = InsertCard.fromJson(json['live-card']);
-      return;
-    }
-
-    if (json['goods-card'] != null) {
-      card = InsertCard.fromJson(json['goods-card']);
-      return;
-    }
-
-    if (json['video-card'] != null) {
-      card = InsertCard.fromJson(json['video-card']);
-      return;
-    }
-
-    if (json['mall-card'] != null) {
-      card = InsertCard.fromJson(json['mall-card']);
-      return;
-    }
-
-    if (json['vote-card'] != null) {
-      card = InsertCard.fromJson(json['vote-card']);
-      return;
+    for (final key in const [
+      'article-card',
+      'live-card',
+      'goods-card',
+      'video-card',
+      'mall-card',
+      'vote-card',
+    ]) {
+      final value = json[key];
+      if (value is Map<String, dynamic>) {
+        card = InsertCard.fromJson(value);
+        return;
+      }
     }
   }
 }
@@ -89,12 +77,13 @@ class InsertCard {
 
   InsertCard.fromJson(Map<String, dynamic> json) {
     tid = json['tid'];
-    id = json['id'] == '' ? null : json['id'];
+    final rawId = json['id']?.toString();
+    id = (rawId == null || rawId.isEmpty) ? null : rawId;
     alt = json['alt'];
-    url = json['url'];
+    url = json['url'] as String?;
     width = (json['width'] as num?)?.toDouble();
     height = (json['height'] as num?)?.toDouble();
-    size = json['size'];
-    status = json['status'];
+    size = json['size'] as num?;
+    status = json['status']?.toString();
   }
 }

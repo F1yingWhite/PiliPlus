@@ -186,6 +186,7 @@ class _BubblePageState extends State<BubblePage>
       case Success(:final response):
         if (response != null && response.isNotEmpty) {
           return SliverGrid.builder(
+            addAutomaticKeepAlives: false,
             gridDelegate: gridDelegate,
             itemBuilder: (context, index) {
               if (index == response.length - 1) {

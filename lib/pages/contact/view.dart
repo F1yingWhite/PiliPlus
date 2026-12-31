@@ -45,6 +45,7 @@ class _ContactPageState extends State<ContactPage>
         title: const Text('通讯录'),
         actions: [
           IconButton(
+            tooltip: '搜索',
             onPressed: () async {
               final UserModel? userModel = await Navigator.of(context).push(
                 GetPageRoute(
@@ -54,7 +55,7 @@ class _ContactPageState extends State<ContactPage>
                   ),
                 ),
               );
-              if (userModel != null) {
+              if (mounted && userModel != null) {
                 Get.back(result: userModel);
               }
             },

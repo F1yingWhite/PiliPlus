@@ -18,12 +18,16 @@ class SpaceArticleItem {
 
   factory SpaceArticleItem.fromJson(Map<String, dynamic> json) =>
       SpaceArticleItem(
-        title: json['title'] as String?,
-        stats: json['stats'] == null
-            ? null
-            : Stats.fromJson(json['stats'] as Map<String, dynamic>),
-        originImageUrls: (json['origin_image_urls'] as List?)?.fromCast(),
-        uri: json['uri'] as String?,
-        publishTimeText: json['publish_time_text'] as String?,
+        title: json['title'] is String ? json['title'] as String : null,
+        stats: json['stats'] is Map<String, dynamic>
+            ? Stats.fromJson(json['stats'] as Map<String, dynamic>)
+            : null,
+        originImageUrls: json['origin_image_urls'] is List
+            ? (json['origin_image_urls'] as List).fromCast<String>()
+            : null,
+        uri: json['uri'] is String ? json['uri'] as String : null,
+        publishTimeText: json['publish_time_text'] is String
+            ? json['publish_time_text'] as String
+            : null,
       );
 }

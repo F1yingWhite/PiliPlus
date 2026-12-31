@@ -7,8 +7,11 @@ class LoginDevicesData {
 
   factory LoginDevicesData.fromJson(Map<String, dynamic> json) =>
       LoginDevicesData(
-        devices: (json['devices'] as List<dynamic>?)
-            ?.map((e) => LoginDevice.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        devices: json['devices'] is List
+            ? (json['devices'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(LoginDevice.fromJson)
+                  .toList()
+            : null,
       );
 }

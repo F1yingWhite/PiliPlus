@@ -50,16 +50,27 @@ class FavPgcController
     enableMultiSelect.value = false;
   }
 
+  bool _isUpdating = false;
+
   // 取消追番
-  Future<void> pgcDel(int index, seasonId) async {
-    final result = await VideoHttp.pgcDel(seasonId: seasonId);
-    if (result case Success(:final response)) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
-      SmartDialog.showToast(response);
-    } else {
-      result.toast();
+  Future<void> pgcDel(int? seasonId) async {
+    if (seasonId == null || _isUpdating) return;
+    _isUpdating = true;
+    try {
+      final result = await VideoHttp.pgcDel(seasonId: seasonId);
+      if (isClosed) return;
+      if (result case Success(:final response)) {
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          list.removeWhere((e) => e.seasonId == seasonId);
+          loadingState.refresh();
+        }
+        SmartDialog.showToast(response);
+      } else {
+        result.toast();
+      }
+    } finally {
+      _isUpdating = false;
     }
   }
 
@@ -69,56 +80,74 @@ class FavPgcController
   }
 
   Future<void> onUpdateList(int followStatus) async {
+    if (_isUpdating) return;
     final removeList = allChecked.toSet();
-    final res = await VideoHttp.pgcUpdate(
-      seasonId: removeList.map((item) => item.seasonId).join(','),
-      status: followStatus,
-    );
-    if (res case Success(:final response)) {
-      try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
-        if (ctr.loadingState.value case Success(:final response)) {
-          response?.insertAll(
-            0,
-            removeList.map((item) => item..checked = false),
-          );
-          ctr
-            ..loadingState.refresh()
-            ..allSelected.value = false;
+    if (removeList.isEmpty) return;
+    _isUpdating = true;
+    try {
+      final res = await VideoHttp.pgcUpdate(
+        seasonId: removeList.map((item) => item.seasonId).join(','),
+        status: followStatus,
+      );
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        try {
+          final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
+          if (ctr.loadingState.value case Success(:final response)) {
+            response?.insertAll(
+              0,
+              removeList.map((item) => item..checked = false),
+            );
+            ctr
+              ..loadingState.refresh()
+              ..allSelected.value = false;
+          }
+        } catch (e) {
+          if (kDebugMode) debugPrint('fav pgc onUpdate: $e');
         }
-      } catch (e) {
-        if (kDebugMode) debugPrint('fav pgc onUpdate: $e');
+        afterDelete(removeList);
+        SmartDialog.showToast(response);
+      } else {
+        res.toast();
       }
-      afterDelete(removeList);
-      SmartDialog.showToast(response);
-    } else {
-      res.toast();
+    } finally {
+      _isUpdating = false;
     }
   }
 
-  Future<void> onUpdate(int index, int followStatus, int? seasonId) async {
-    final res = await VideoHttp.pgcUpdate(
-      seasonId: seasonId.toString(),
-      status: followStatus,
-    );
-    if (res case Success(:final response)) {
-      List<FavPgcItemModel> list = loadingState.value.data!;
-      final item = list.removeAt(index);
-      loadingState.refresh();
-      try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
-        if (ctr.loadingState.value case Success(:final response)) {
-          response?.insert(0, item);
-          ctr
-            ..loadingState.refresh()
-            ..allSelected.value = false;
+  Future<void> onUpdate(int followStatus, int? seasonId) async {
+    if (seasonId == null || _isUpdating) return;
+    _isUpdating = true;
+    try {
+      final res = await VideoHttp.pgcUpdate(
+        seasonId: seasonId.toString(),
+        status: followStatus,
+      );
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        final list = loadingState.value.dataOrNull;
+        if (list == null) return;
+        final index = list.indexWhere((e) => e.seasonId == seasonId);
+        if (index == -1) return;
+        final item = list.removeAt(index);
+        loadingState.refresh();
+        try {
+          final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
+          if (ctr.loadingState.value case Success(:final response)) {
+            response?.insert(0, item);
+            ctr
+              ..loadingState.refresh()
+              ..allSelected.value = false;
+          }
+        } catch (e) {
+          if (kDebugMode) debugPrint('fav pgc pgcUpdate: $e');
         }
-      } catch (e) {
-        if (kDebugMode) debugPrint('fav pgc pgcUpdate: $e');
+        SmartDialog.showToast(response);
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast(response);
-    } else {
-      res.toast();
+    } finally {
+      _isUpdating = false;
     }
   }
 }

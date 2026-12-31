@@ -62,6 +62,12 @@ class ImageHorizontalDragGestureRecognizer
     super.addAllowedPointer(event);
   }
 
+  @override
+  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
+    _reset = false;
+    super.addAllowedPointerPanZoom(event);
+  }
+
   void setAtBothEdges() {
     isAtLeftEdge = isAtRightEdge = true;
   }

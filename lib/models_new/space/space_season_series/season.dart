@@ -6,6 +6,8 @@ class SpaceSsModel {
   SpaceSsModel({this.meta});
 
   factory SpaceSsModel.fromJson(Map<String, dynamic> json) => SpaceSsModel(
-    meta: json["meta"] == null ? null : SpaceSsMeta.fromJson(json["meta"]),
+    meta: json["meta"] is Map<String, dynamic>
+        ? SpaceSsMeta.fromJson(json["meta"] as Map<String, dynamic>)
+        : null,
   );
 }

@@ -18,10 +18,11 @@ abstract final class ValidateHttp {
         contentType: Headers.formUrlEncodedContentType,
       ),
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
+      return Success(data is Map ? data : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 
@@ -43,10 +44,11 @@ abstract final class ValidateHttp {
         'validate': validate,
       },
     );
-    if (res.data['code'] == 0) {
-      return Success(res.data['data']);
+    if (res.data case {'code': 0}) {
+      final data = res.data['data'];
+      return Success(data is Map ? data : null);
     } else {
-      return Error(res.data['message']);
+      return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
   }
 }

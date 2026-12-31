@@ -59,22 +59,24 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
   }
 
   Future<void> switchChange([bool? value]) async {
-    val = value ?? !val;
+    final nextVal = value ?? !val;
 
-    if (val && widget.setKey == SettingBoxKey.badCertificateCallback) {
-      val = await showConfirmDialog(
+    if (nextVal && widget.setKey == SettingBoxKey.badCertificateCallback) {
+      final confirmed = await showConfirmDialog(
         context: context,
         title: const Text('确定禁用 SSL 证书验证？'),
         content: const Text('禁用容易受到中间人攻击'),
       );
-      if (!val) return;
+      if (!confirmed || !mounted) return;
     }
 
-    await GStorage.setting.put(widget.setKey, val);
+    await GStorage.setting.put(widget.setKey, nextVal);
+    if (!mounted) return;
 
+    val = nextVal;
     widget.onChanged?.call(val);
     if (widget.needReboot) SmartDialog.showToast('重启生效');
-    if (mounted) setState(() {});
+    setState(() {});
   }
 
   @override

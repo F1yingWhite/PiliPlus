@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
@@ -45,7 +47,7 @@ class PagePanel extends StatefulWidget {
 
 class _PagePanelState extends State<PagePanel> {
   String? _bvid;
-  late List<Part> _parts;
+  List<Part> _parts = const [];
   late bool _isCurr;
   int get _index => _ugcController.partIndex;
 
@@ -83,7 +85,7 @@ class _PagePanelState extends State<PagePanel> {
   }
 
   void _jumpToCurrent([_, bool anim = false]) {
-    if (!widget.showList || !_scrollController.hasClients) return;
+    if (!mounted || !widget.showList || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     final scrollOffset = calcPageItemOffset(
       index: _index,
@@ -117,7 +119,10 @@ class _PagePanelState extends State<PagePanel> {
   (bool bvidChanged, bool dispose) _initIfNeeded() {
     assert(_isCurr);
     final videoDetail = _ugcController.videoDetail.rawValue;
-    if (!videoDetail.hasParts) return const (true, true);
+    if (!videoDetail.hasParts) {
+      _parts = const [];
+      return const (true, true);
+    }
     final bvidChanged = _bvid != _videoDetailCtr.bvid;
     _bvid = _videoDetailCtr.bvid;
     _parts = videoDetail.pages!;
@@ -140,7 +145,10 @@ class _PagePanelState extends State<PagePanel> {
   Widget build(BuildContext context) {
     final child = widget.showList
         ? SizedBox(
-            height: 45,
+            height: math.max(
+              45.0,
+              MediaQuery.textScalerOf(context).scale(38) + 8,
+            ),
             child: ListView.builder(
               padding: .zero,
               itemExtent: kPageItemExtent,
@@ -148,6 +156,7 @@ class _PagePanelState extends State<PagePanel> {
               scrollDirection: .horizontal,
               controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
+              addAutomaticKeepAlives: false,
               itemBuilder: (context, index) => _buildItem(index),
             ),
           )
@@ -162,46 +171,56 @@ class _PagePanelState extends State<PagePanel> {
             const Text('视频选集 '),
             Expanded(
               child: Text(
-                ' 正在播放：${_parts[_index].part}',
+                ' 正在播放：${_index >= 0 && _index < _parts.length ? (_parts[_index].part ?? '') : ''}',
                 overflow: .ellipsis,
                 style: TextStyle(fontSize: 12, color: colorScheme.outline),
               ),
             ),
             const SizedBox(width: 10),
-            SizedBox(
-              height: 34,
-              child: TextButton(
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(.zero),
-                ),
-                onPressed: () => widget.showEpisodes!(type: .part),
-                child: Text(
-                  '共${_parts.length}集',
-                  style: const TextStyle(fontSize: 13),
-                ),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(48, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => widget.showEpisodes!(type: .part),
+              child: Text(
+                '共${_parts.length}集',
+                style: const TextStyle(fontSize: 13),
               ),
             ),
           ],
         ),
       );
-      if (widget.showList) {
-        return Column(children: [header, child!]);
+      if (child != null) {
+        return Column(children: [header, child]);
       }
       return header;
     }
 
-    return child!;
+    return child ?? const SizedBox.shrink();
   }
 
   Widget _buildItem(int index) {
     final isCurr = (_isCurr || widget.isCurr == true) && _index == index;
     final item = _parts[index];
+    final isPureBlack = colorScheme.surface == Colors.black;
     return Container(
       width: kPageItemExtent,
       margin: index != _parts.length - 1 ? const .only(right: 10) : null,
       child: Material(
-        color: colorScheme.onInverseSurface,
-        borderRadius: const .all(.circular(6)),
+        color: isPureBlack
+            ? colorScheme.surfaceContainerHigh
+            : colorScheme.onInverseSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: const .all(.circular(6)),
+          side: isPureBlack
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+                  width: 0.5,
+                )
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: const .all(.circular(6)),
           onTap: () {

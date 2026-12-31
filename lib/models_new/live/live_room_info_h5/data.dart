@@ -14,14 +14,14 @@ class RoomInfoH5Data {
   });
 
   factory RoomInfoH5Data.fromJson(Map<String, dynamic> json) => RoomInfoH5Data(
-    roomInfo: json['room_info'] == null
-        ? null
-        : RoomInfo.fromJson(json['room_info'] as Map<String, dynamic>),
-    anchorInfo: json['anchor_info'] == null
-        ? null
-        : AnchorInfo.fromJson(json['anchor_info'] as Map<String, dynamic>),
-    watchedShow: json['watched_show'] == null
-        ? null
-        : WatchedShow.fromJson(json['watched_show'] as Map<String, dynamic>),
+    roomInfo: json['room_info'] is Map<String, dynamic>
+        ? RoomInfo.fromJson(json['room_info'] as Map<String, dynamic>)
+        : null,
+    anchorInfo: json['anchor_info'] is Map<String, dynamic>
+        ? AnchorInfo.fromJson(json['anchor_info'] as Map<String, dynamic>)
+        : null,
+    watchedShow: json['watched_show'] is Map<String, dynamic>
+        ? WatchedShow.fromJson(json['watched_show'] as Map<String, dynamic>)
+        : null,
   );
 }

@@ -48,6 +48,7 @@ class _LaterViewChildPageState extends State<LaterViewChildPage>
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _laterController.scrollController,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -67,8 +68,9 @@ class _LaterViewChildPageState extends State<LaterViewChildPage>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _laterController.onLoadMore();
                   }
                   final videoItem = response[index];

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
@@ -19,6 +20,7 @@ import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
+import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -29,7 +31,12 @@ import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
-List<SettingsModel> get playSettings => [
+List<SettingsModel> get playSettings {
+  unawaited(GStorage.ensureVideoBox());
+  if (PlatformUtils.isOhos) {
+    unawaited(OhosPipHelper.init());
+  }
+  return [
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/playSpeedSet'),
     leading: const Icon(Icons.speed_outlined),
@@ -62,19 +69,20 @@ List<SettingsModel> get playSettings => [
       },
       onTap: audioNormalization,
     ),
-  NormalModel(
-    title: '超分辨率',
-    leading: const Icon(Icons.stay_current_landscape_outlined),
-    getSubtitle: () =>
-        '当前:「${Pref.superResolutionType.label}」\n默认设置对番剧生效, 其他视频默认关闭\n超分辨率需要启用硬件解码, 若启用硬件解码后仍然不生效, 尝试切换硬件解码器为 auto-copy',
-    onTap: _showSuperResolutionDialog,
-  ),
+  if (!PlatformUtils.isOhos)
+    NormalModel(
+      title: '超分辨率',
+      leading: const Icon(Icons.stay_current_landscape_outlined),
+      getSubtitle: () =>
+          '当前:「${Pref.superResolutionType.label}」\n默认设置对番剧生效, 其他视频默认关闭\n超分辨率需要启用硬件解码, 若启用硬件解码后仍然不生效, 尝试切换硬件解码器为 auto-copy',
+      onTap: _showSuperResolutionDialog,
+    ),
   const SwitchModel(
     title: '自动播放',
     subtitle: '进入详情页自动播放',
     leading: Icon(Icons.motion_photos_auto_outlined),
     setKey: SettingBoxKey.autoPlayEnable,
-    defaultVal: false,
+    defaultVal: true,
   ),
   const SwitchModel(
     title: '全屏显示锁定按钮',
@@ -99,7 +107,7 @@ List<SettingsModel> get playSettings => [
     subtitle: '左侧双击快退/右侧双击快进，关闭则双击均为暂停/播放',
     leading: Icon(Icons.touch_app_outlined),
     setKey: SettingBoxKey.enableQuickDouble,
-    defaultVal: true,
+    defaultVal: false,
   ),
   const SwitchModel(
     title: '左右侧滑动调节亮度/音量',
@@ -144,7 +152,7 @@ List<SettingsModel> get playSettings => [
     subtitle: '高能进度条反应了在时域上，单位时间内弹幕发送量的变化趋势',
     leading: Icon(Icons.show_chart),
     setKey: SettingBoxKey.showDmChart,
-    defaultVal: false,
+    defaultVal: true,
   ),
   const SwitchModel(
     title: '启用双指缩小视频',
@@ -199,7 +207,7 @@ List<SettingsModel> get playSettings => [
     title: '显示视频警告/争议信息',
     leading: Icon(Icons.warning_amber_rounded),
     setKey: SettingBoxKey.showArgueMsg,
-    defaultVal: true,
+    defaultVal: false,
   ),
   const SwitchModel(
     title: '显示视频分段信息',
@@ -332,19 +340,22 @@ List<SettingsModel> get playSettings => [
       subtitle: '进入后台时继续播放',
       leading: Icon(Icons.motion_photos_pause_outlined),
       setKey: SettingBoxKey.continuePlayInBackground,
-      defaultVal: false,
+      defaultVal: true,
     ),
   if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
-      (Platform.isIOS && IOSPipHelper.isAvailable))
+      (Platform.isIOS && IOSPipHelper.isAvailable) ||
+      (PlatformUtils.isOhos && OhosPipHelper.isAvailable))
     SwitchModel(
       title: '后台画中画',
       subtitle: '进入后台时以小窗形式（PiP）播放',
       leading: const Icon(Icons.picture_in_picture_outlined),
       setKey: SettingBoxKey.autoPiP,
-      defaultVal: false,
+      defaultVal: true,
       onChanged: Platform.isAndroid
           ? (val) {
-              if (val && !videoPlayerServiceHandler!.enableBackgroundPlay) {
+              if (val &&
+                  !(videoPlayerServiceHandler?.enableBackgroundPlay ??
+                      Pref.enableBackgroundPlay)) {
                 SmartDialog.showToast('建议开启后台音频服务');
               }
             }
@@ -377,7 +388,7 @@ List<SettingsModel> get playSettings => [
     subtitle: '展示同时在看人数',
     leading: Icon(Icons.people_outlined),
     setKey: SettingBoxKey.enableOnlineTotal,
-    defaultVal: false,
+    defaultVal: true,
   ),
   NormalModel(
     title: '默认全屏方向',
@@ -402,7 +413,7 @@ List<SettingsModel> get playSettings => [
       setKey: SettingBoxKey.enableBackgroundPlay,
       defaultVal: true,
       onChanged: (value) =>
-          videoPlayerServiceHandler!.enableBackgroundPlay = value,
+          videoPlayerServiceHandler?.enableBackgroundPlay = value,
     ),
   PopupModel(
     title: '播放顺序',
@@ -421,6 +432,7 @@ List<SettingsModel> get playSettings => [
     defaultVal: false,
   ),
 ];
+}
 
 Future<void> _showSubtitleDialog(
   BuildContext context,
@@ -471,7 +483,7 @@ Future<void> _showAngleDegreesDialog(
       title: const Text('倾斜角度阈值'),
       min: 10.0,
       max: 90.0,
-      divisions: 90,
+      divisions: 80,
       precise: 0,
       value: Pref.angleDegrees.toDouble(),
       suffix: '°',
@@ -615,7 +627,7 @@ Future<void> audioNormalization(
       String param = '';
       await showDialog(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('自定义参数'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -633,15 +645,21 @@ Future<void> audioNormalization(
               onPressed: Get.back,
               child: Text(
                 '取消',
-                style: TextStyle(color: ColorScheme.of(context).outline),
+                style: TextStyle(color: ColorScheme.of(dialogContext).outline),
               ),
             ),
             TextButton(
               onPressed: () {
+                final trimmed = param.trim();
+                if (trimmed.isEmpty) {
+                  SmartDialog.showToast('请输入有效的自定义参数');
+                  return;
+                }
                 Get.back();
-                GStorage.setting.put(key, param);
+                GStorage.setting.put(key, trimmed);
                 if (!fallback &&
-                    AudioNormalization.loudnormRegExp.hasMatch(param)) {
+                    context.mounted &&
+                    AudioNormalization.loudnormRegExp.hasMatch(trimmed)) {
                   audioNormalization(context, setState, fallback: true);
                 }
                 setState();

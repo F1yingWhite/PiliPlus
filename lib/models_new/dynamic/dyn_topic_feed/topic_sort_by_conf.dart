@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/dynamic/dyn_topic_feed/all_sort_by.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class TopicSortByConf {
   List<AllSortBy>? allSortBy;
@@ -8,10 +9,13 @@ class TopicSortByConf {
 
   factory TopicSortByConf.fromJson(Map<String, dynamic> json) {
     return TopicSortByConf(
-      allSortBy: (json['all_sort_by'] as List<dynamic>?)
-          ?.map((e) => AllSortBy.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      showSortBy: json['show_sort_by'] as int?,
+      allSortBy: json['all_sort_by'] is List
+          ? (json['all_sort_by'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(AllSortBy.fromJson)
+                .toList()
+          : null,
+      showSortBy: safeToInt(json['show_sort_by']),
     );
   }
 }

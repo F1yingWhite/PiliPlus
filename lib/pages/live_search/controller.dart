@@ -19,13 +19,16 @@ class LiveSearchController extends GetxController
   final RxBool hasData = false.obs;
   final RxList<int> counts = <int>[-1, -1].obs;
 
+  final String _roomTag = Utils.generateRandomString(8);
+  final String _userTag = Utils.generateRandomString(8);
+
   late final roomCtr = Get.put(
     LiveSearchChildController(this, LiveSearchType.room),
-    tag: Utils.generateRandomString(8),
+    tag: _roomTag,
   );
   late final userCtr = Get.put(
     LiveSearchChildController(this, LiveSearchType.user),
-    tag: Utils.generateRandomString(8),
+    tag: _userTag,
   );
 
   @override
@@ -48,21 +51,30 @@ class LiveSearchController extends GetxController
   void submit() {
     if (editingController.text.isNotEmpty) {
       if (IdUtils.digitOnlyRegExp.hasMatch(editingController.text)) {
-        PageUtils.toLiveRoom(int.parse(editingController.text));
-      } else {
-        hasData.value = true;
-        roomCtr
-          ..scrollController.jumpToTop()
-          ..onReload();
-        userCtr
-          ..scrollController.jumpToTop()
-          ..onReload();
+        final roomId = int.tryParse(editingController.text);
+        if (roomId != null) {
+          PageUtils.toLiveRoom(roomId);
+          return;
+        }
       }
+      hasData.value = true;
+      roomCtr
+        ..scrollController.jumpToTop()
+        ..onReload();
+      userCtr
+        ..scrollController.jumpToTop()
+        ..onReload();
     }
   }
 
   @override
   void onClose() {
+    if (Get.isRegistered<LiveSearchChildController>(tag: _roomTag)) {
+      Get.delete<LiveSearchChildController>(tag: _roomTag);
+    }
+    if (Get.isRegistered<LiveSearchChildController>(tag: _userTag)) {
+      Get.delete<LiveSearchChildController>(tag: _userTag);
+    }
     editingController.dispose();
     focusNode.dispose();
     tabController.dispose();

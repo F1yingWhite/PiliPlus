@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -59,6 +61,7 @@ class _LiveAreaChildPageState extends State<LiveAreaChildPage>
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minLeft: Style.safeSpace,
@@ -96,8 +99,9 @@ class _LiveAreaChildPageState extends State<LiveAreaChildPage>
         if (response != null && response.isNotEmpty) {
           child = SliverGrid.builder(
             gridDelegate: gridDelegate,
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
-              if (index == response.length - 1) {
+              if (index >= response.length - 4) {
                 _controller.onLoadMore();
               }
               return LiveCardVApp(
@@ -116,12 +120,16 @@ class _LiveAreaChildPageState extends State<LiveAreaChildPage>
               SliverPinnedHeader(
                 backgroundColor: colorScheme.surface,
                 child: SizedBox(
-                  height: 48,
+                  height: math.max(
+                    48.0,
+                    MediaQuery.textScalerOf(context).scale(26) + 26,
+                  ),
                   child: Obx(() {
                     final tagIndex = _controller.tagIndex.value;
                     return ListView.separated(
                       scrollDirection: .horizontal,
                       padding: const .symmetric(vertical: Style.safeSpace),
+                      addAutomaticKeepAlives: false,
                       separatorBuilder: (_, _) => const SizedBox(width: 12),
                       itemBuilder: (context, index) {
                         final item = newTags[index];
@@ -130,7 +138,7 @@ class _LiveAreaChildPageState extends State<LiveAreaChildPage>
                           height: 1,
                           fontSize: 14,
                           padding: const .symmetric(horizontal: 8, vertical: 5),
-                          text: item.name!,
+                          text: item.name ?? '',
                           bgColor: isCurr
                               ? colorScheme.secondaryContainer
                               : Colors.transparent,

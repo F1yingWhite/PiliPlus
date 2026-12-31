@@ -46,10 +46,6 @@ class SearchAllController extends SearchVideoController with SearchVideoMixin {
   @override
   Future<void> onRefresh() {
     _computeActualSearchType();
-    searchUser = null;
-    searchMedia = null;
-    searchActivity = null;
-    searchEsports = null;
     return super.onRefresh();
   }
 }

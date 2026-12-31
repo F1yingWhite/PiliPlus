@@ -11,14 +11,17 @@ class MsgLikeDetailData {
 
   factory MsgLikeDetailData.fromJson(Map<String, dynamic> json) =>
       MsgLikeDetailData(
-        page: json['page'] == null
-            ? null
-            : MsgLikeDetailPage.fromJson(json['page'] as Map<String, dynamic>),
-        card: json['card'] == null
-            ? null
-            : MsgLikeDetailCard.fromJson(json['card'] as Map<String, dynamic>),
-        items: (json['items'] as List<dynamic>?)
-            ?.map((e) => MsgLikeDetailItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
+        page: json['page'] is Map<String, dynamic>
+            ? MsgLikeDetailPage.fromJson(json['page'] as Map<String, dynamic>)
+            : null,
+        card: json['card'] is Map<String, dynamic>
+            ? MsgLikeDetailCard.fromJson(json['card'] as Map<String, dynamic>)
+            : null,
+        items: json['items'] is List
+            ? (json['items'] as List)
+                  .whereType<Map<String, dynamic>>()
+                  .map(MsgLikeDetailItem.fromJson)
+                  .toList()
+            : null,
       );
 }

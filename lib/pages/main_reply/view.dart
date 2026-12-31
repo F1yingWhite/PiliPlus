@@ -120,6 +120,7 @@ class _MainReplyPageState extends State<MainReplyPage>
         response != null && response.isNotEmpty
             ? SliverList.builder(
                 itemCount: response.length + 1,
+                addAutomaticKeepAlives: false,
                 itemBuilder: (context, index) {
                   if (index == response.length) {
                     return buildFooter();

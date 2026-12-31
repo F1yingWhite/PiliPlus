@@ -78,6 +78,7 @@ Future<void> autoWrapReportDialog(
             child: SingleChildScrollView(
               child: AnimatedSize(
                 duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
                 child: Builder(
                   builder: (context) => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,17 +172,19 @@ Future<void> autoWrapReportDialog(
                 isWithContent ? reasonDesc : null,
                 banUid,
               );
-              SmartDialog.dismiss();
               if (res.isSuccess) {
-                Get.back();
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                }
                 SmartDialog.showToast('举报成功');
               } else {
                 res.toast();
               }
             } catch (e, s) {
-              SmartDialog.dismiss();
               SmartDialog.showToast('提交失败：$e');
               Utils.reportError(e, s);
+            } finally {
+              SmartDialog.dismiss(status: SmartStatus.loading);
             }
           },
           child: const Text('确定'),
@@ -217,34 +220,50 @@ class _CheckBoxTextState extends State<CheckBoxText> {
   }
 
   @override
+  void didUpdateWidget(covariant CheckBoxText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected != oldWidget.selected) {
+      _selected = widget.selected;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _selected = !_selected;
-          widget.onChanged(_selected);
-        });
-      },
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              size: 22,
-              _selected
-                  ? Icons.check_box_outlined
-                  : Icons.check_box_outline_blank,
-              color: _selected
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant,
+    return Semantics(
+      checked: _selected,
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _selected = !_selected;
+            widget.onChanged(_selected);
+          });
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  size: 22,
+                  _selected
+                      ? Icons.check_box_outlined
+                      : Icons.check_box_outline_blank,
+                  color: _selected
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
+                ),
+                Text(
+                  ' ${widget.text}',
+                  style: TextStyle(
+                    color: _selected ? colorScheme.primary : null,
+                  ),
+                ),
+              ],
             ),
-            Text(
-              ' ${widget.text}',
-              style: TextStyle(color: _selected ? colorScheme.primary : null),
-            ),
-          ],
+          ),
         ),
       ),
     );

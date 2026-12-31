@@ -1,4 +1,6 @@
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SubData {
   int? count;
@@ -8,10 +10,13 @@ class SubData {
   SubData({this.count, this.list, this.hasMore});
 
   factory SubData.fromJson(Map<String, dynamic> json) => SubData(
-    count: json['count'] as int?,
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => SubItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    hasMore: json['has_more'] as bool?,
+    count: safeToInt(json['count']),
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(SubItemModel.fromJson)
+              .toList()
+        : null,
+    hasMore: safeToBool(json['has_more']),
   );
 }

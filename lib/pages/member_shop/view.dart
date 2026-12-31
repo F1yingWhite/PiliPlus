@@ -48,6 +48,7 @@ class _MemberShopState extends State<MemberShop>
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ViewSliverSafeArea.bottom(
@@ -89,6 +90,7 @@ class _MemberShopState extends State<MemberShop>
           crossAxisSpacing: Style.safeSpace,
           gridDelegate: gridDelegate,
           delegate: SliverChildBuilderDelegate(
+            addAutomaticKeepAlives: false,
             (context, index) => MemberShopItem(item: response[index]),
             childCount: response.length,
           ),
@@ -104,9 +106,9 @@ class _MemberShopState extends State<MemberShop>
                     child: FilledButton.tonal(
                       onPressed: () {
                         if (_controller.clickUrl case final clickUrl?) {
-                          final url = Uri.parse(
+                          final url = Uri.tryParse(
                             clickUrl,
-                          ).queryParameters['url'];
+                          )?.queryParameters['url'];
                           if (url case final url?) {
                             Get.toNamed(
                               '/webview',

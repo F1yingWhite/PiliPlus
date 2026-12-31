@@ -9,12 +9,24 @@ extension ScrollControllerExt on ScrollController {
     Duration duration = const Duration(milliseconds: 500),
   }) {
     if (!hasClients) return;
-    position.animTo(offset, duration: duration);
+    if (positions.length == 1) {
+      position.animTo(offset, duration: duration);
+    } else {
+      for (final pos in List<ScrollPosition>.of(positions)) {
+        pos.animTo(offset, duration: duration);
+      }
+    }
   }
 
   void jumpToTop() {
     if (!hasClients) return;
-    position.jumpToTop();
+    if (positions.length == 1) {
+      position.jumpToTop();
+    } else {
+      for (final pos in List<ScrollPosition>.of(positions)) {
+        pos.jumpToTop();
+      }
+    }
   }
 }
 
@@ -25,6 +37,7 @@ extension ScrollPositionExt on ScrollPosition {
     double offset, {
     Duration duration = const Duration(milliseconds: 500),
   }) {
+    if (!hasPixels || !hasViewportDimension) return;
     if ((offset - pixels).abs() >= viewportDimension * 7) {
       jumpTo(offset);
     } else {
@@ -37,6 +50,7 @@ extension ScrollPositionExt on ScrollPosition {
   }
 
   void jumpToTop() {
+    if (!hasPixels) return;
     jumpTo(0);
   }
 }

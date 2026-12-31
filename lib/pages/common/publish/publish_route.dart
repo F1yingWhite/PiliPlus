@@ -13,8 +13,11 @@ class PublishRoute<T> extends PopupRoute<T> {
   }) : transitionDuration =
            transitionDuration ??
            (PlatformUtils.isDesktop
-               ? const Duration(milliseconds: 400)
-               : const Duration(milliseconds: 500));
+               ? const Duration(milliseconds: 260)
+               : const Duration(milliseconds: 280)),
+       reverseTransitionDuration =
+           transitionDuration ??
+           const Duration(milliseconds: 220);
 
   final RoutePageBuilder pageBuilder;
 
@@ -30,7 +33,24 @@ class PublishRoute<T> extends PopupRoute<T> {
   @override
   final Duration transitionDuration;
 
+  @override
+  final Duration reverseTransitionDuration;
+
   final RouteTransitionsBuilder? _transitionBuilder;
+
+  CurvedAnimation? _curvedAnimation;
+
+  static final _slideTween = Tween<Offset>(
+    begin: const Offset(0.0, 1.0),
+    end: Offset.zero,
+  );
+
+  @override
+  void dispose() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
+    super.dispose();
+  }
 
   @override
   Widget buildPage(
@@ -55,14 +75,17 @@ class PublishRoute<T> extends PopupRoute<T> {
     if (_transitionBuilder != null) {
       return _transitionBuilder(context, animation, secondaryAnimation, child);
     }
+    if (_curvedAnimation == null || _curvedAnimation!.parent != animation) {
+      _curvedAnimation?.dispose();
+      _curvedAnimation = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+    }
     return SlideTransition(
-      position: animation.drive(
-        Tween<Offset>(
-          begin: const Offset(0.0, 1.0),
-          end: Offset.zero,
-        ),
-      ),
-      child: child,
+      position: _curvedAnimation!.drive(_slideTween),
+      child: RepaintBoundary(child: child),
     );
   }
 }

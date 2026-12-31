@@ -33,6 +33,7 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
   late final RxBool _shareFeed = false.obs;
   late final RxBool _enablePost = _isMod.obs;
   late final _isMod = widget.reviewId != null;
+  bool _isPosting = false;
 
   @override
   void initState() {
@@ -69,6 +70,7 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
             title: Text(widget.name),
             actions: [
               IconButton(
+                tooltip: '关闭',
                 icon: const Icon(Icons.clear, size: 20),
                 onPressed: Get.back,
               ),
@@ -190,7 +192,9 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
             ),
             width: double.infinity,
             decoration: BoxDecoration(
-              color: theme.colorScheme.onInverseSurface,
+              color: theme.colorScheme.surface == Colors.black
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : theme.colorScheme.onInverseSurface,
               border: Border(
                 top: BorderSide(
                   width: 0.5,
@@ -218,36 +222,44 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
   }
 
   Future<void> _onPost() async {
-    if (_isMod) {
-      final res = await PgcHttp.pgcReviewMod(
-        mediaId: widget.mediaId,
-        score: _score.value * 2,
-        content: _controller.text,
-        reviewId: widget.reviewId,
-      );
-      if (res.isSuccess) {
-        Get.back();
-        SmartDialog.showToast('编辑成功');
-      } else {
-        res.toast();
-      }
-      return;
-    }
-    if (!Accounts.main.isLogin) {
+    if (_isPosting) return;
+    if (!_isMod && !Accounts.main.isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
     }
-    final res = await PgcHttp.pgcReviewPost(
-      mediaId: widget.mediaId,
-      score: _score.value * 2,
-      content: _controller.text,
-      shareFeed: _isMod ? false : _shareFeed.value,
-    );
-    if (res.isSuccess) {
-      Get.back();
-      SmartDialog.showToast('点评成功');
-    } else {
-      res.toast();
+    _isPosting = true;
+    try {
+      if (_isMod) {
+        final res = await PgcHttp.pgcReviewMod(
+          mediaId: widget.mediaId,
+          score: _score.value * 2,
+          content: _controller.text,
+          reviewId: widget.reviewId,
+        );
+        if (!mounted) return;
+        if (res.isSuccess) {
+          Get.back();
+          SmartDialog.showToast('编辑成功');
+        } else {
+          res.toast();
+        }
+        return;
+      }
+      final res = await PgcHttp.pgcReviewPost(
+        mediaId: widget.mediaId,
+        score: _score.value * 2,
+        content: _controller.text,
+        shareFeed: _isMod ? false : _shareFeed.value,
+      );
+      if (!mounted) return;
+      if (res.isSuccess) {
+        Get.back();
+        SmartDialog.showToast('点评成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isPosting = false;
     }
   }
 }

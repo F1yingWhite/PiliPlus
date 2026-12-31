@@ -39,12 +39,85 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
+    final toolbarChild = DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface == Colors.black
+            ? theme.colorScheme.surfaceContainerHigh
+            : theme.colorScheme.onInverseSurface,
+        border: Border(
+          top: BorderSide(
+            width: 0.5,
+            color: theme.colorScheme.outline.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      child: ViewSafeArea.bottom(
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            iconButton(
+              size: 32,
+              tooltip: '取消',
+              context: context,
+              icon: const Icon(Icons.clear),
+              onPressed: _favNoteController.onDisable,
+            ),
+            const SizedBox(width: 12),
+            Obx(
+              () => Checkbox(
+                value: _favNoteController.allSelected.value,
+                onChanged: (value) {
+                  _favNoteController.handleSelect(
+                    checked: !_favNoteController.allSelected.value,
+                    disableSelect: false,
+                  );
+                },
+              ),
+            ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _favNoteController.handleSelect(
+                checked: !_favNoteController.allSelected.value,
+                disableSelect: false,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.only(
+                  top: 14,
+                  bottom: 14,
+                  right: 12,
+                ),
+                child: Text('全选'),
+              ),
+            ),
+            const Spacer(),
+            FilledButton.tonal(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () {
+                if (_favNoteController.checkedCount != 0) {
+                  showConfirmDialog(
+                    context: context,
+                    title: const Text('确定删除已选中的笔记吗？'),
+                    onConfirm: _favNoteController.onRemove,
+                  );
+                }
+              },
+              child: const Text('删除'),
+            ),
+            const SizedBox(width: 16),
+          ],
+        ),
+      ),
+    );
     return PgcLayout(
       body: refreshIndicator(
         onRefresh: _favNoteController.onRefresh,
         child: CustomScrollView(
           controller: _favNoteController.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
               sliver: Obx(
@@ -60,76 +133,7 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
               ? const Offset(0, -1)
               : Offset.zero,
           duration: const Duration(milliseconds: 150),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.onInverseSurface,
-              border: Border(
-                top: BorderSide(
-                  width: 0.5,
-                  color: theme.colorScheme.outline.withValues(alpha: 0.5),
-                ),
-              ),
-            ),
-            child: ViewSafeArea.bottom(
-              child: Row(
-                children: [
-                  const SizedBox(width: 16),
-                  iconButton(
-                    size: 32,
-                    tooltip: '取消',
-                    context: context,
-                    icon: const Icon(Icons.clear),
-                    onPressed: _favNoteController.onDisable,
-                  ),
-                  const SizedBox(width: 12),
-                  Obx(
-                    () => Checkbox(
-                      value: _favNoteController.allSelected.value,
-                      onChanged: (value) {
-                        _favNoteController.handleSelect(
-                          checked: !_favNoteController.allSelected.value,
-                          disableSelect: false,
-                        );
-                      },
-                    ),
-                  ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _favNoteController.handleSelect(
-                      checked: !_favNoteController.allSelected.value,
-                      disableSelect: false,
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.only(
-                        top: 14,
-                        bottom: 14,
-                        right: 12,
-                      ),
-                      child: Text('全选'),
-                    ),
-                  ),
-                  const Spacer(),
-                  FilledButton.tonal(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () {
-                      if (_favNoteController.checkedCount != 0) {
-                        showConfirmDialog(
-                          context: context,
-                          title: const Text('确定删除已选中的笔记吗？'),
-                          onConfirm: _favNoteController.onRemove,
-                        );
-                      }
-                    },
-                    child: const Text('删除'),
-                  ),
-                  const SizedBox(width: 16),
-                ],
-              ),
-            ),
-          ),
+          child: toolbarChild,
         ),
       ),
     );
@@ -141,9 +145,10 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
+                addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _favNoteController.onLoadMore();
                   }
                   final item = response[index];

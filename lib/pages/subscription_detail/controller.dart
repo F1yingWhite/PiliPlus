@@ -10,12 +10,12 @@ import 'package:get/get.dart';
 class SubDetailController
     extends CommonListController<SubDetailData, SubDetailItemModel>
     with PageOrderMixin {
-  late int id;
+  int id = 0;
   String? heroTag;
-  SubItemModel? subInfo;
+  final Rxn<SubItemModel> subInfo = Rxn<SubItemModel>();
 
   @override
-  int get count => subInfo?.mediaCount ?? 0;
+  int get count => subInfo.value?.mediaCount ?? 0;
 
   @override
   int get ps => _ps;
@@ -25,9 +25,18 @@ class SubDetailController
   void onInit() {
     super.onInit();
     final args = Get.arguments;
-    id = args['id'];
-    subInfo = args['subInfo'];
-    heroTag = args['heroTag'];
+    if (args is! Map || args['id'] == null) {
+      loadingState.value = const Error('参数错误');
+      return;
+    }
+    final rawId = args['id'];
+    if (rawId is! int) {
+      loadingState.value = const Error('参数错误');
+      return;
+    }
+    id = rawId;
+    subInfo.value = args['subInfo'] as SubItemModel?;
+    heroTag = args['heroTag'] as String?;
 
     if (count != 0) {
       updatePageOrderOnly(true);
@@ -38,7 +47,18 @@ class SubDetailController
 
   @override
   List<SubDetailItemModel>? getDataList(SubDetailData response) {
-    subInfo = response.info;
+    final info = response.info;
+    if (info != null) {
+      final prev = subInfo.value;
+      if (prev == null ||
+          prev.title != info.title ||
+          prev.cover != info.cover ||
+          prev.mediaCount != info.mediaCount ||
+          prev.viewCount != info.viewCount ||
+          prev.cntInfo?.play != info.cntInfo?.play) {
+        subInfo.value = info;
+      }
+    }
     return response.medias;
   }
 
@@ -47,7 +67,7 @@ class SubDetailController
     if (pageDesc) {
       if (page == 1) isEnd = true;
     } else {
-      final count = subInfo?.mediaCount;
+      final count = subInfo.value?.mediaCount;
       if (count != null && length >= count) {
         isEnd = true;
       }

@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:PiliPlus/pages/video/pay_coins/view.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,7 +75,7 @@ mixin TripleMixin on GetxController, TickerProvider {
       );
 
   Animation<double> get tripleAnimation => _tripleAnimation ??= tripleAnimCtr
-      .drive(CurveTween(curve: Curves.easeInOut));
+      .drive(CurveTween(curve: Curves.easeOutCubic));
 
   Timer? _timer;
 
@@ -91,12 +91,21 @@ mixin TripleMixin on GetxController, TickerProvider {
       : const Duration(milliseconds: 255);
 
   void onStartTriple() {
+    if (isClosed) return;
     _timer ??= Timer(_duration, () {
-      HapticFeedback.lightImpact();
+      if (isClosed) {
+        _cancelTimer();
+        return;
+      }
+      feedBack();
       if (hasTriple) {
         SmartDialog.showToast('已完成三连');
       } else {
         tripleAnimCtr.forward().whenComplete(() {
+          if (isClosed || _tripleAnimCtr?.status != AnimationStatus.completed) {
+            return;
+          }
+          feedBackMedium();
           tripleAnimCtr.reset();
           actionTriple();
         });
@@ -106,8 +115,9 @@ mixin TripleMixin on GetxController, TickerProvider {
   }
 
   void onCancelTriple([bool isTapUp = false]) {
-    if (tripleAnimCtr.status == .forward) {
-      tripleAnimCtr.reverse();
+    if (isClosed) return;
+    if (_tripleAnimCtr?.status == .forward) {
+      _tripleAnimCtr!.reverse();
     } else if (_timer != null && _timer!.tick == 0) {
       _cancelTimer();
       if (isTapUp) {
@@ -120,6 +130,8 @@ mixin TripleMixin on GetxController, TickerProvider {
   void onClose() {
     _cancelTimer();
     _tripleAnimCtr?.dispose();
+    _tripleAnimCtr = null;
+    _tripleAnimation = null;
     super.onClose();
   }
 }

@@ -1,0 +1,31 @@
+diff --git a/flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/InAppWebViewManager.ets b/flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/InAppWebViewManager.ets
+--- a/flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/InAppWebViewManager.ets
++++ b/flutter_inappwebview_ohos/ohos/src/main/ets/components/plugin/webview/InAppWebViewManager.ets
+@@ -58,7 +58,17 @@ export class InAppWebViewManager extends ChannelDelegateImpl {
+   /** Active platform WebViews keyed by InAppWebView id (for explicit dispose from Dart). */
+   public platformWebViews: Map<string, FlutterWebView> = new Map<string, FlutterWebView>();
+ 
+-  public controller: web_webview.WebviewController | null = new web_webview.WebviewController();
++  public controller: web_webview.WebviewController | null = null;
++
++  public getController(): web_webview.WebviewController | null {
++    if (this.disposed) {
++      return null;
++    }
++    if (this.controller == null) {
++      this.controller = new web_webview.WebviewController();
++    }
++    return this.controller;
++  }
+ 
+   public windowWebViewMessages: Map<number, ControllerHandler> = new Map<number, ControllerHandler>()
+ 
+@@ -97,7 +107,7 @@ export class InAppWebViewManager extends ChannelDelegateImpl {
+         break;
+       case 'clearClientCertPreferences':
+         try{
+-          this.controller?.clearClientAuthenticationCache();
++          this.getController()?.clearClientAuthenticationCache();
+           result.success(true);
+         } catch (error) {
+           ChannelResultUtil.reportError(LOG_TAG, 'clearClientCertPreferences', result, error as Object);

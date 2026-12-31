@@ -13,6 +13,7 @@ extension StringExt on String {
   }
 
   String get substring1 {
+    if (length < 2) return this;
     return substring(1, length - 1);
   }
 
@@ -33,6 +34,7 @@ extension StringExt on String {
       }
     }
 
+    if (start > end) return this;
     return substring(start, end);
   }
 }

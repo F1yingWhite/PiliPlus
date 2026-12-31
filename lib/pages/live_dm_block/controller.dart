@@ -29,6 +29,7 @@ class LiveDmBlockController extends GetxController
 
   Future<void> queryData() async {
     final res = await LiveHttp.getLiveInfoByUser(roomId);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       _isLoaded = true;
       final shieldInfo = response.shieldInfo;
@@ -45,7 +46,7 @@ class LiveDmBlockController extends GetxController
   }
 
   void _updateLiveRoomRules() {
-    if (_isLoaded && _controller != null) {
+    if (_isLoaded && _controller != null && !_controller!.isClosed) {
       _controller!.updateBlockRules(
         keywordList.rawValue,
         shieldUserList.map((e) => e.uid),
@@ -57,6 +58,7 @@ class LiveDmBlockController extends GetxController
   Future<void> addShieldKeyword(bool isKeyword, String value) async {
     if (isKeyword) {
       final res = await LiveHttp.addShieldKeyword(keyword: value);
+      if (isClosed) return;
       if (res.isSuccess) {
         keywordList.insert(0, value);
       } else {
@@ -68,6 +70,7 @@ class LiveDmBlockController extends GetxController
         roomid: roomId,
         type: 1,
       );
+      if (isClosed) return;
       if (res case Success(:final response)) {
         shieldUserList.insert(0, response);
       } else {
@@ -84,15 +87,17 @@ class LiveDmBlockController extends GetxController
         roomid: roomId,
         type: 0,
       );
+      if (isClosed) return;
       if (res.isSuccess) {
-        shieldUserList.removeAt(index);
+        shieldUserList.remove(item);
       } else {
         res.toast();
       }
     } else {
       final res = await LiveHttp.delShieldKeyword(keyword: item as String);
+      if (isClosed) return;
       if (res.isSuccess) {
-        keywordList.removeAt(index);
+        keywordList.remove(item);
       } else {
         res.toast();
       }

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_audio/statistic.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class SpaceAudioItem {
   int? id;
@@ -24,16 +25,16 @@ class SpaceAudioItem {
   });
 
   factory SpaceAudioItem.fromJson(Map<String, dynamic> json) => SpaceAudioItem(
-    id: json['id'] as int?,
-    uid: json['uid'] as int?,
-    title: json['title'] as String?,
-    cover: json['cover'] as String?,
-    aid: json['aid'] as int?,
-    bvid: json['bvid'] as String?,
-    cid: json['cid'] as int?,
-    ctime: json['ctime'] as int?,
-    statistic: json['statistic'] == null
-        ? null
-        : Statistic.fromJson(json['statistic'] as Map<String, dynamic>),
+    id: safeToInt(json['id']),
+    uid: safeToInt(json['uid']),
+    title: json['title'] is String ? json['title'] as String : null,
+    cover: json['cover'] is String ? json['cover'] as String : null,
+    aid: safeToInt(json['aid']),
+    bvid: json['bvid'] is String ? json['bvid'] as String : null,
+    cid: safeToInt(json['cid']),
+    ctime: safeToInt(json['ctime']),
+    statistic: json['statistic'] is Map<String, dynamic>
+        ? Statistic.fromJson(json['statistic'] as Map<String, dynamic>)
+        : null,
   );
 }

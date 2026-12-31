@@ -22,10 +22,11 @@ class DynamicDetailController extends CommonDynController
   DynamicDetailController({super.count});
 
   @override
-  late int oid;
+  int oid = 0;
   @override
-  late int replyType;
+  int replyType = 0;
   late DynamicItemModel dynItem;
+  Timer? _reloadTimer;
   @override
   MentionItem? get mentionItem => dynItem.modules.moduleAuthor?.mentionItem;
 
@@ -45,19 +46,47 @@ class DynamicDetailController extends CommonDynController
       _init(commentIdStr, commentType);
     } else {
       DynamicsHttp.dynamicDetail(id: dynItem.idStr).then((res) {
+        if (isClosed) return;
         if (res case Success(:final response)) {
-          _init(response.basic!.commentIdStr!, response.basic!.commentType!);
+          final cIdStr = response.basic?.commentIdStr;
+          final cType = response.basic?.commentType;
+          if (cIdStr != null &&
+              cIdStr.isNotEmpty &&
+              cType != null &&
+              cType != 0) {
+            _init(cIdStr, cType);
+          } else {
+            loadingState.value = const Error('获取评论信息失败');
+          }
         } else {
           res.toast();
+          loadingState.value = res is Error ? res : const Error('获取评论信息失败');
         }
       });
     }
   }
 
   void _init(String commentIdStr, int commentType) {
-    oid = int.parse(commentIdStr);
+    final parsedOid = int.tryParse(commentIdStr);
+    if (parsedOid == null || parsedOid == 0 || commentType == 0) {
+      loadingState.value = const Error('无效的评论ID');
+      return;
+    }
+    oid = parsedOid;
     replyType = commentType;
     queryData();
+  }
+
+  @override
+  Future<void> queryData([bool isRefresh = true]) {
+    if (oid == 0 || replyType == 0) return Future.syncValue(null);
+    return super.queryData(isRefresh);
+  }
+
+  @override
+  Future<void> onRefresh() {
+    if (oid == 0 || replyType == 0) return Future.syncValue(null);
+    return super.onRefresh();
   }
 
   Future<LoadingState> onSetPubSetting(bool isPrivate, Object dynId) async {
@@ -65,6 +94,7 @@ class DynamicDetailController extends CommonDynController
       dynId: dynId,
       action: isPrivate ? 'public_pub' : 'private_pub',
     );
+    if (isClosed) return res;
     if (res.isSuccess) {
       dynItem.modules.moduleAuthor?.badgeText = isPrivate ? null : '仅自己可见';
       SmartDialog.showToast('设置成功');
@@ -80,12 +110,21 @@ class DynamicDetailController extends CommonDynController
       type: replyType,
       action: action,
     );
+    if (isClosed) return;
     if (res.isSuccess) {
-      Timer(const Duration(milliseconds: 500), () {
+      _reloadTimer?.cancel();
+      _reloadTimer = Timer(const Duration(milliseconds: 500), () {
         if (!isClosed) {
           onReload();
         }
       });
     }
+  }
+
+  @override
+  void onClose() {
+    _reloadTimer?.cancel();
+    _reloadTimer = null;
+    super.onClose();
   }
 }

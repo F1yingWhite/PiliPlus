@@ -20,6 +20,7 @@ abstract final class DmGrpc {
       ),
       DmSegMobileReply.fromBuffer,
       isolate: true,
+      silent: true,
     );
   }
 
@@ -28,6 +29,7 @@ abstract final class DmGrpc {
       GrpcUrl.dmView,
       DmViewReq(pid: Int64(aid), oid: Int64(cid), type: 1),
       DmViewReply.fromBuffer,
+      silent: true,
     );
   }
 

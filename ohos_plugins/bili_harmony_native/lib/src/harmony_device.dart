@@ -118,6 +118,11 @@ class HarmonyDevice {
     });
   }
 
+  /// Moves the HarmonyOS UIAbility smoothly to the background without terminating it.
+  static Future<bool> moveToBackground() async {
+    return (await _invoke<bool>('moveToBackground')) == true;
+  }
+
   static Future<HarmonyDeviceStatus?> getDeviceStatus() async {
     final map = await _invoke<Map<Object?, Object?>>('getDeviceStatus');
     if (map == null) return null;

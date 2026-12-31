@@ -14,21 +14,21 @@ class SpacePrInfo {
   String? url;
   String? icon;
   String? iconNight;
-  late String textColor;
-  late String bgColor;
-  late String textColorNight;
-  late String bgColorNight;
+  String textColor = '#999999';
+  String bgColor = '#e7e7e7';
+  String textColorNight = '#727272';
+  String bgColorNight = '#2A2A2A';
 
   SpacePrInfo.fromJson(Map<String, dynamic> json) {
-    content = json['content'];
+    content = json['content'] as String?;
     if (content?.isNotEmpty == true) {
-      url = json['url'];
-      icon = json['icon'];
-      iconNight = json['icon_night'];
-      textColor = json['text_color'] ?? "#999999";
-      bgColor = json['bg_color'] ?? "#e7e7e7";
-      textColorNight = json['text_color_night'] ?? "#727272";
-      bgColorNight = json['bg_color_night'] ?? "#2A2A2A";
+      url = json['url'] as String?;
+      icon = json['icon'] as String?;
+      iconNight = json['icon_night'] as String?;
+      textColor = json['text_color'] as String? ?? '#999999';
+      bgColor = json['bg_color'] as String? ?? '#e7e7e7';
+      textColorNight = json['text_color_night'] as String? ?? '#727272';
+      bgColorNight = json['bg_color_night'] as String? ?? '#2A2A2A';
     }
   }
 }

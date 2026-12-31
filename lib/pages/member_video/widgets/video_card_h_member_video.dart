@@ -118,52 +118,33 @@ class VideoCardHMemberVideo extends StatelessWidget {
                               ? PBadgeType.error
                               : PBadgeType.primary,
                         ),
-                      if (videoItem.history != null) ...[
-                        Builder(
-                          builder: (context) {
-                            try {
-                              return Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: VideoProgressIndicator(
-                                  color: theme.colorScheme.primary,
-                                  backgroundColor:
-                                      theme.colorScheme.secondaryContainer,
-                                  progress:
-                                      videoItem.history!.progress! /
-                                      videoItem.history!.duration!,
-                                ),
-                              );
-                            } catch (_) {
-                              return const SizedBox.shrink();
-                            }
-                          },
+                      if (videoItem.history case final history?
+                          when history.duration != null &&
+                              history.duration! > 0 &&
+                              history.progress != null) ...[
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: VideoProgressIndicator(
+                            color: theme.colorScheme.primary,
+                            backgroundColor:
+                                theme.colorScheme.secondaryContainer,
+                            progress: history.progress == -1
+                                ? 1.0
+                                : (history.progress! / history.duration!)
+                                      .clamp(0.0, 1.0),
+                          ),
                         ),
-                        Builder(
-                          builder: (context) {
-                            try {
-                              return PBadge(
-                                text:
-                                    videoItem.history!.progress ==
-                                        videoItem.history!.duration
-                                    ? '已看完'
-                                    : '${DurationUtils.formatDuration(videoItem.history!.progress)}/${DurationUtils.formatDuration(videoItem.history!.duration)}',
-                                right: 6.0,
-                                bottom: 6.0,
-                                type: PBadgeType.gray,
-                              );
-                            } catch (_) {
-                              return PBadge(
-                                text: DurationUtils.formatDuration(
-                                  videoItem.duration,
-                                ),
-                                right: 6.0,
-                                bottom: 6.0,
-                                type: PBadgeType.gray,
-                              );
-                            }
-                          },
+                        PBadge(
+                          text:
+                              history.progress == -1 ||
+                                  history.progress! >= history.duration!
+                              ? '已看完'
+                              : '${DurationUtils.formatDuration(history.progress)}/${DurationUtils.formatDuration(history.duration)}',
+                          right: 6.0,
+                          bottom: 6.0,
+                          type: PBadgeType.gray,
                         ),
                       ] else if (videoItem.duration > 0)
                         PBadge(
@@ -183,9 +164,9 @@ class VideoCardHMemberVideo extends StatelessWidget {
           ),
           Positioned(
             bottom: 0,
-            right: 12,
-            width: 29,
-            height: 29,
+            right: 4,
+            width: 40,
+            height: 40,
             child: VideoPopupMenu(
               iconSize: 17,
               videoItem: videoItem,

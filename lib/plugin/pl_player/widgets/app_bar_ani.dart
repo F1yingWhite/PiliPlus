@@ -1,7 +1,7 @@
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:material_ui/material_ui.dart';
 
-class AppBarAni extends StatelessWidget {
+class AppBarAni extends StatefulWidget {
   const AppBarAni({
     super.key,
     required this.child,
@@ -17,7 +17,12 @@ class AppBarAni extends StatelessWidget {
   final bool isFullScreen;
   final bool removeSafeArea;
 
-  static final _topPos = Tween<Offset>(
+  @override
+  State<AppBarAni> createState() => _AppBarAniState();
+}
+
+class _AppBarAniState extends State<AppBarAni> {
+  static final Tween<Offset> _topTween = Tween<Offset>(
     begin: const Offset(0.0, -1.0),
     end: Offset.zero,
   );
@@ -27,12 +32,13 @@ class AppBarAni extends StatelessWidget {
     end: Alignment.topCenter,
     colors: <Color>[
       Colors.transparent,
-      Color(0xBF000000),
+      Color(0x88000000),
+      Color(0xD9000000),
     ],
-    tileMode: TileMode.mirror,
+    stops: <double>[0.0, 0.55, 1.0],
   );
 
-  static final _bottomPos = Tween<Offset>(
+  static final Tween<Offset> _bottomTween = Tween<Offset>(
     begin: const Offset(0, 1.2),
     end: Offset.zero,
   );
@@ -42,26 +48,69 @@ class AppBarAni extends StatelessWidget {
     end: Alignment.bottomCenter,
     colors: <Color>[
       Colors.transparent,
-      Color(0xBF000000),
+      Color(0x88000000),
+      Color(0xD9000000),
     ],
-    tileMode: TileMode.mirror,
+    stops: <double>[0.0, 0.55, 1.0],
   );
+
+  late CurvedAnimation _curvedAnim;
+  late Animation<Offset> _slideAnim;
+
+  void _initAnimations() {
+    _curvedAnim = CurvedAnimation(
+      parent: widget.toolbarAnimCtr,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _slideAnim = _curvedAnim.drive(widget.isTop ? _topTween : _bottomTween);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _initAnimations();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppBarAni oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.toolbarAnimCtr != widget.toolbarAnimCtr) {
+      _curvedAnim.dispose();
+      _initAnimations();
+    } else if (oldWidget.isTop != widget.isTop) {
+      _slideAnim = _curvedAnim.drive(widget.isTop ? _topTween : _bottomTween);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curvedAnim.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return SlideTransition(
-      position: toolbarAnimCtr.drive(isTop ? _topPos : _bottomPos),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: isTop ? _topDecoration : _bottomDecoration,
+      position: _slideAnim,
+      child: FadeTransition(
+        opacity: _curvedAnim,
+        child: RepaintBoundary(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: widget.isTop ? _topDecoration : _bottomDecoration,
+            ),
+            child: widget.removeSafeArea
+                ? widget.child
+                : ViewSafeArea.only(
+                    left: widget.isFullScreen,
+                    right: widget.isFullScreen,
+                    top: widget.isFullScreen && widget.isTop,
+                    bottom: widget.isFullScreen && !widget.isTop,
+                    child: widget.child,
+                  ),
+          ),
         ),
-        child: removeSafeArea
-            ? child
-            : ViewSafeArea.only(
-                left: isFullScreen,
-                right: isFullScreen,
-                child: child,
-              ),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/models_new/search/search_trending/list.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -62,6 +64,7 @@ class SliverHotKeyword extends StatelessWidget {
                             Padding(
                               padding: const .only(left: 4),
                               child: CachedNetworkImage(
+                                gaplessPlayback: true,
                                 height: 15,
                                 isCacheWidth: false,
                                 imageUrl: ImageUtils.thumbnailUrl(i.icon!),
@@ -170,9 +173,15 @@ class _RenderHotKeywordGrid extends RenderBox
   @override
   void performLayout() {
     final constraints = this.constraints;
-    final childWidth =
-        (constraints.maxWidth - mainAxisSpacing * (crossAxisCount - 1)) /
-        crossAxisCount;
+    if (firstChild == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final childWidth = math.max(
+      0.0,
+      (constraints.maxWidth - mainAxisSpacing * (crossAxisCount - 1)) /
+          crossAxisCount,
+    );
     final c = BoxConstraints(maxWidth: childWidth);
     var child = firstChild;
     double? childHeight;
@@ -191,10 +200,14 @@ class _RenderHotKeywordGrid extends RenderBox
       child = parentData.nextSibling;
       index++;
     }
-    final row = (index / crossAxisCount).ceil();
+    if (childHeight == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final row = math.max(1, (index / crossAxisCount).ceil());
     size = constraints.constrainDimensions(
       constraints.maxWidth,
-      row * childHeight! + crossAxisSpacing * (row - 1),
+      row * childHeight + crossAxisSpacing * (row - 1),
     );
   }
 

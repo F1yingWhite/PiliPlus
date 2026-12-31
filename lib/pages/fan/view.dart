@@ -45,9 +45,12 @@ class _FansPageState extends FollowTypePageState<FansPage> {
   @override
   void initState() {
     super.initState();
+    final args = Get.arguments;
     controller = Get.put(
       FansController(widget.showName),
-      tag: Get.arguments?['mid']?.toString() ?? Utils.generateRandomString(8),
+      tag:
+          (args is Map ? args['mid']?.toString() : null) ??
+          Utils.generateRandomString(8),
     );
   }
 
@@ -68,7 +71,7 @@ class _FansPageState extends FollowTypePageState<FansPage> {
   Widget buildItem(int index, FollowItemModel item) {
     void onRemove() => showConfirmDialog(
       context: context,
-      title: Text('确定移除 ${item.uname} ？'),
+      title: Text('确定移除 ${item.uname ?? ''} ？'),
       onConfirm: () => controller.onRemoveFan(index, item.mid),
     );
 
@@ -79,8 +82,8 @@ class _FansPageState extends FollowTypePageState<FansPage> {
           widget.onSelect!(
             UserModel(
               mid: item.mid,
-              name: item.uname!,
-              avatar: item.face!,
+              name: item.uname ?? '',
+              avatar: item.face ?? '',
               selected: true,
             ),
           );

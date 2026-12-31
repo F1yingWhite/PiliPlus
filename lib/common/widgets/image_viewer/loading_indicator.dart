@@ -81,42 +81,43 @@ class RenderLoadingIndicator extends RenderBox {
     size = constraints.constrainDimensions(_preferredSize, _preferredSize);
   }
 
+  static const double _padding = 8.0;
+  static const double _strokeWidth = 1.4;
+  static const double _startAngle = -pi / 2;
+
+  static final Paint _bgPaint = Paint()
+    ..isAntiAlias = true
+    ..style = .fill
+    ..color = const Color(0x80000000);
+  static final Paint _strokePaint = Paint()
+    ..isAntiAlias = true
+    ..style = .stroke
+    ..strokeWidth = _strokeWidth
+    ..color = Colors.white;
+  static final Paint _arcPaint = Paint()
+    ..isAntiAlias = true
+    ..style = .fill
+    ..color = Colors.white;
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_progress == 0) {
       return;
     }
-    const padding = 8.0;
-    const strokeWidth = 1.4;
-    const startAngle = -pi / 2;
 
-    final paint = Paint()..isAntiAlias = true;
     final size = this.size;
-    final radius = size.width / 2 - strokeWidth;
+    final radius = size.width / 2 - _strokeWidth;
     final center = size.center(.zero);
 
     context.canvas
-      ..drawCircle(
-        center,
-        radius,
-        paint
-          ..style = .fill
-          ..color = const Color(0x80000000),
-      )
-      ..drawCircle(
-        center,
-        radius,
-        paint
-          ..style = .stroke
-          ..strokeWidth = strokeWidth
-          ..color = Colors.white,
-      )
+      ..drawCircle(center, radius, _bgPaint)
+      ..drawCircle(center, radius, _strokePaint)
       ..drawArc(
-        Rect.fromCircle(center: center, radius: radius - padding),
-        startAngle,
+        Rect.fromCircle(center: center, radius: radius - _padding),
+        _startAngle,
         progress * 2 * pi,
         true,
-        paint..style = .fill,
+        _arcPaint,
       );
   }
 

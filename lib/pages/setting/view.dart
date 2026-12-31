@@ -104,7 +104,7 @@ class _SettingPageState extends State<SettingPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
-    _isPortrait = MediaQuery.isPortraitOf(context);
+    _isPortrait = MediaQuery.sizeOf(context).width < 600;
   }
 
   @override
@@ -127,12 +127,6 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
-  @override
-  void dispose() {
-    _noAccount.close();
-    super.dispose();
-  }
-
   void _toPage(SettingType type) {
     if (_isPortrait) {
       Get.to(
@@ -152,7 +146,12 @@ class _SettingPageState extends State<SettingPage> {
     if (_isPortrait) {
       return null;
     } else {
-      return type == _type ? theme.colorScheme.onInverseSurface : null;
+      final colorScheme = theme.colorScheme;
+      return type == _type
+          ? (colorScheme.surface == Colors.black
+                ? colorScheme.surfaceContainerHigh
+                : colorScheme.onInverseSurface)
+          : null;
     }
   }
 
@@ -162,6 +161,7 @@ class _SettingPageState extends State<SettingPage> {
       color: theme.colorScheme.outline,
     );
     return CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         SliverList.list(
           children: [
@@ -169,14 +169,17 @@ class _SettingPageState extends State<SettingPage> {
             ..._items
                 .take(_items.length - 1)
                 .map(
-                  (item) => ListTile(
-                    tileColor: _getTileColor(item.type),
-                    onTap: () => _toPage(item.type),
-                    leading: item.icon,
-                    title: Text(item.type.title, style: titleStyle),
-                    subtitle: item.subtitle == null
-                        ? null
-                        : Text(item.subtitle!, style: subTitleStyle),
+                  (item) => Semantics(
+                    selected: !_isPortrait && item.type == _type,
+                    child: ListTile(
+                      tileColor: _getTileColor(item.type),
+                      onTap: () => _toPage(item.type),
+                      leading: item.icon,
+                      title: Text(item.type.title, style: titleStyle),
+                      subtitle: item.subtitle == null
+                          ? null
+                          : Text(item.subtitle!, style: subTitleStyle),
+                    ),
                   ),
                 ),
             ListTile(
@@ -193,11 +196,14 @@ class _SettingPageState extends State<SettingPage> {
                       title: Text('退出登录', style: titleStyle),
                     ),
             ),
-            ListTile(
-              tileColor: _getTileColor(_items.last.type),
-              onTap: () => _toPage(_items.last.type),
-              leading: _items.last.icon,
-              title: Text(_items.last.type.title, style: titleStyle),
+            Semantics(
+              selected: !_isPortrait && _items.last.type == _type,
+              child: ListTile(
+                tileColor: _getTileColor(_items.last.type),
+                onTap: () => _toPage(_items.last.type),
+                leading: _items.last.icon,
+                title: Text(_items.last.type.title, style: titleStyle),
+              ),
             ),
           ],
         ),
@@ -236,7 +242,7 @@ class _SettingPageState extends State<SettingPage> {
 
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
           title: const Text('提示'),
           content: Text(
@@ -244,7 +250,11 @@ class _SettingPageState extends State<SettingPage> {
           ),
           actions: [
             TextButton(
-              onPressed: Get.back,
+              onPressed: () {
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
               child: Text(
                 '点错了',
                 style: TextStyle(color: theme.colorScheme.outline),
@@ -252,7 +262,9 @@ class _SettingPageState extends State<SettingPage> {
             ),
             TextButton(
               onPressed: () {
-                Get.back();
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
                 _removeAccounts(result);
               },
               child: Text(
@@ -263,13 +275,20 @@ class _SettingPageState extends State<SettingPage> {
             TextButton(
               onPressed: () async {
                 SmartDialog.showLoading();
-                final res = await Future.wait(result.map(_logoutWrapper));
-                SmartDialog.dismiss();
+                final List<LoginAccount?> res;
+                try {
+                  res = await Future.wait(result.map(_logoutWrapper));
+                } finally {
+                  SmartDialog.dismiss();
+                }
+                if (!mounted) return;
                 final logoutAccounts = res.nonNulls.toSet();
                 if (logoutAccounts.isEmpty) {
                   SmartDialog.showToast('所选账号均退出登录失败');
                 } else {
-                  Get.back();
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
                   _removeAccounts(logoutAccounts);
                   if (logoutAccounts.length != result.length) {
                     result.removeWhere(logoutAccounts.contains);
@@ -287,39 +306,66 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
-  Widget _buildSearchItem(ThemeData theme) => Padding(
-    padding: const EdgeInsets.only(
-      left: 16,
-      right: 16,
-      bottom: 8,
-    ),
-    child: Material(
-      color: theme.colorScheme.onInverseSurface,
-      borderRadius: const BorderRadius.all(Radius.circular(50)),
-      child: InkWell(
-        onTap: () => Get.toNamed('/settingsSearch'),
-        borderRadius: const BorderRadius.all(Radius.circular(50)),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  size: 18,
-                  applyTextScaling: true,
-                  Icons.search,
+  Widget _buildSearchItem(ThemeData theme) {
+    const borderRadius = BorderRadius.all(Radius.circular(50));
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isPureBlack = colorScheme.surface == Colors.black;
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: 8,
+      ),
+      child: Material(
+        color: isPureBlack
+            ? colorScheme.surfaceContainerHigh
+            : colorScheme.onInverseSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: borderRadius,
+          side: isPureBlack
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                  width: 0.5,
+                )
+              : isDark
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(
+                    alpha: 0.16,
+                  ),
+                  width: 0.5,
+                )
+              : BorderSide.none,
+        ),
+        child: Semantics(
+          button: true,
+          label: '搜索设置',
+          child: InkWell(
+            onTap: () => Get.toNamed('/settingsSearch'),
+            borderRadius: borderRadius,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 11),
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      size: 18,
+                      applyTextScaling: true,
+                      Icons.search,
+                    ),
+                    Text(
+                      ' 搜索',
+                      style: TextStyle(height: 1),
+                      strutStyle: StrutStyle(height: 1, leading: 0),
+                    ),
+                  ],
                 ),
-                Text(
-                  ' 搜索',
-                  style: TextStyle(height: 1),
-                  strutStyle: StrutStyle(height: 1, leading: 0),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

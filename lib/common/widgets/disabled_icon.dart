@@ -97,34 +97,43 @@ class RenderMaskedIcon extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (!disable) {
-      return super.paint(context, offset);
+  final Paint _linePaint = Paint();
+
+  Size? _cachedSize;
+  double? _cachedIconSize;
+  double? _cachedLineLengthScale;
+  Path? _cachedClipPath;
+  double _cachedStrokeWidth = 0;
+  Offset _cachedLineStart = Offset.zero;
+  Offset _cachedLineEnd = Offset.zero;
+
+  void _ensureGeometryCache() {
+    final currentSize = size;
+    if (_cachedClipPath != null &&
+        _cachedSize == currentSize &&
+        _cachedIconSize == _iconSize &&
+        _cachedLineLengthScale == _lineLengthScale) {
+      return;
     }
 
-    final canvas = context.canvas;
-
-    var rectOffset = offset;
-    Size size = this.size;
-    final exceedWidth = size.width > _iconSize;
-    final exceedHeight = size.height > _iconSize;
+    var rectOffset = Offset.zero;
+    var boxSize = currentSize;
+    final exceedWidth = boxSize.width > _iconSize;
+    final exceedHeight = boxSize.height > _iconSize;
     if (exceedWidth || exceedHeight) {
-      final dx = exceedWidth ? (size.width - _iconSize) / 2.0 : 0.0;
-      final dy = exceedHeight ? (size.height - _iconSize) / 2.0 : 0.0;
-      size = Size.square(_iconSize);
-      rectOffset += Offset(dx, dy);
-    } else if (size.width < _iconSize && size.height < _iconSize) {
-      size = Size.square(_iconSize);
+      final dx = exceedWidth ? (boxSize.width - _iconSize) / 2.0 : 0.0;
+      final dy = exceedHeight ? (boxSize.height - _iconSize) / 2.0 : 0.0;
+      boxSize = Size.square(_iconSize);
+      rectOffset = Offset(dx, dy);
+    } else if (boxSize.width < _iconSize && boxSize.height < _iconSize) {
+      boxSize = Size.square(_iconSize);
     }
 
-    final strokeWidth = size.width / 12;
-
-    var rect = rectOffset & size;
-
+    final strokeWidth = boxSize.width / 12;
+    final rect = rectOffset & boxSize;
     final sqrt2Width = strokeWidth * sqrt2; // rotate pi / 4
 
-    final path = Path.combine(
+    _cachedClipPath = Path.combine(
       PathOperation.union,
       Path() // bottom
         ..moveTo(rect.left, rect.bottom)
@@ -134,29 +143,55 @@ class RenderMaskedIcon extends RenderProxyBox {
       Path() // top
         ..moveTo(rect.right, rect.top)
         ..lineTo(rect.right, rect.bottom - sqrt2Width)
-        ..lineTo(rect.left + sqrt2Width, rect.top),
+        ..lineTo(rect.left + sqrt2Width, rect.top)
+        ..close(),
     );
 
-    canvas
-      ..save()
-      ..clipPath(path, doAntiAlias: false);
-    super.paint(context, offset);
+    final strokeOffset = strokeWidth * sqrt1_2 / 2;
+    final lineRect = rect
+        .translate(-strokeOffset, strokeOffset)
+        .deflate(boxSize.width * _lineLengthScale);
+    _cachedStrokeWidth = strokeWidth;
+    _cachedLineStart = lineRect.topLeft;
+    _cachedLineEnd = lineRect.bottomRight;
+    _cachedSize = currentSize;
+    _cachedIconSize = _iconSize;
+    _cachedLineLengthScale = _lineLengthScale;
+  }
 
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!disable) {
+      return super.paint(context, offset);
+    }
+
+    _ensureGeometryCache();
+
+    final canvas = context.canvas;
+
+    if (offset != Offset.zero) {
+      canvas
+        ..save()
+        ..translate(offset.dx, offset.dy)
+        ..clipPath(_cachedClipPath!, doAntiAlias: false)
+        ..translate(-offset.dx, -offset.dy);
+    } else {
+      canvas
+        ..save()
+        ..clipPath(_cachedClipPath!, doAntiAlias: false);
+    }
+    super.paint(context, offset);
     canvas.restore();
 
-    final linePaint = Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..strokeCap = strokeCap;
+    _linePaint
+      ..color = _color
+      ..strokeWidth = _cachedStrokeWidth
+      ..strokeCap = _strokeCap;
 
-    final strokeOffset = strokeWidth * sqrt1_2 / 2;
-    rect = rect
-        .translate(-strokeOffset, strokeOffset)
-        .deflate(size.width * lineLengthScale);
     canvas.drawLine(
-      rect.topLeft,
-      rect.bottomRight,
-      linePaint,
+      _cachedLineStart + offset,
+      _cachedLineEnd + offset,
+      _linePaint,
     );
   }
 }

@@ -33,6 +33,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
               sliver: Obx(() => _buildBody(_controller.loadingState.value)),
@@ -44,8 +45,9 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
         minRight: kFloatingActionButtonMargin,
         minBottom: kFloatingActionButtonMargin,
         child: Obx(() {
-          if (_controller.loadingState.value case Success(:final response)) {
-            return playAllBtn(() => toVideoPage(response!.first));
+          if (_controller.loadingState.value case Success(:final response)
+              when response != null && response.isNotEmpty) {
+            return playAllBtn(() => toVideoPage(response.first));
           }
           return const SizedBox.shrink();
         }),
@@ -58,9 +60,11 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
     int index = 0,
     bool isPlayAll = true,
   }) {
+    final cid = item.cid;
+    if (cid == null) return;
     PageUtils.toVideoPage(
       bvid: item.bvid,
-      cid: item.cid!,
+      cid: cid,
       dimension: item.dimension,
       title: item.title,
       cover: item.cover,
@@ -82,21 +86,25 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
       case Loading _:
         return gridSkeleton;
       case Success<List<HotVideoItemModel>?>(:final response):
-        return SliverGrid.builder(
-          gridDelegate: gridDelegate,
-          itemCount: response!.length,
-          itemBuilder: (context, index) {
-            final item = response[index];
-            return VideoCardH(
-              videoItem: item,
-              onTap: () => toVideoPage(
-                item,
-                index: index,
-                isPlayAll: isPlayAll.value,
-              ),
-            );
-          },
-        );
+        if (response != null && response.isNotEmpty) {
+          return SliverGrid.builder(
+            addAutomaticKeepAlives: false,
+            gridDelegate: gridDelegate,
+            itemCount: response.length,
+            itemBuilder: (context, index) {
+              final item = response[index];
+              return VideoCardH(
+                videoItem: item,
+                onTap: () => toVideoPage(
+                  item,
+                  index: index,
+                  isPlayAll: isPlayAll.value,
+                ),
+              );
+            },
+          );
+        }
+        return HttpError(onReload: _controller.onReload);
       case Error(:final errMsg):
         return HttpError(
           errMsg: errMsg,

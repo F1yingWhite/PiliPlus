@@ -27,6 +27,7 @@ import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/utils/colors.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -59,7 +60,7 @@ class PayCoinsPage extends StatefulWidget {
     required bool hasCoin,
     required bool hasCopyright,
   }) {
-    Get.key.currentState!.push(
+    Get.key.currentState?.push(
       PublishRoute(
         pageBuilder: (buildContext, animation, secondaryAnimation) {
           return PayCoinsPage(
@@ -71,7 +72,7 @@ class PayCoinsPage extends StatefulWidget {
         transitionDuration: const Duration(milliseconds: 225),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
-            opacity: animation,
+            opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
             child: child,
           );
         },
@@ -85,8 +86,10 @@ class _PayCoinsPageState extends State<PayCoinsPage>
   late final _hasCopyright = widget.hasCopyright;
   late bool _isPaying = false;
   PageController? _controller;
-  late final RxBool _coinWithLike = Pref.coinWithLike.obs;
-  late final RxInt _pageIndex = 0.obs;
+  late final ValueNotifier<bool> _coinWithLike = ValueNotifier(
+    Pref.coinWithLike,
+  );
+  late final ValueNotifier<int> _pageIndex = ValueNotifier(0);
 
   late final AnimationController _slide22Controller;
   late final Animation<Offset> _slide22Anim;
@@ -98,7 +101,7 @@ class _PayCoinsPageState extends State<PayCoinsPage>
   late final Animation<Offset> _boxAnim;
 
   Timer? _timer;
-  late final RxInt _thunderIndex = (-1).obs;
+  late final ValueNotifier<int> _thunderIndex = ValueNotifier(-1);
   static const List<String> _thunderImages = [
     Assets.thunder1,
     Assets.thunder2,
@@ -146,7 +149,7 @@ class _PayCoinsPageState extends State<PayCoinsPage>
       Tween<Offset>(
         begin: Offset.zero,
         end: const Offset(0.0, -0.2),
-      ),
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
     );
     _scale22Controller = AnimationController(
       vsync: this,
@@ -162,13 +165,19 @@ class _PayCoinsPageState extends State<PayCoinsPage>
       Tween<Offset>(
         begin: Offset.zero,
         end: const Offset(0.0, -2.0),
-      ).chain(CurveTween(curve: const Interval(0.0, 2 / 3))),
+      ).chain(
+        CurveTween(
+          curve: const Interval(0.0, 2 / 3, curve: Curves.easeOutCubic),
+        ),
+      ),
     );
     _coinFadeAnim = _coinController.drive(
       Tween<double>(
         begin: 1.0,
         end: 0.0,
-      ).chain(CurveTween(curve: const Interval(2 / 3, 1.0))),
+      ).chain(
+        CurveTween(curve: const Interval(2 / 3, 1.0, curve: Curves.easeIn)),
+      ),
     );
     _boxAnimController = AnimationController(
       vsync: this,
@@ -178,7 +187,7 @@ class _PayCoinsPageState extends State<PayCoinsPage>
       Tween<Offset>(
         begin: Offset.zero,
         end: const Offset(0.0, -0.2),
-      ),
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
     );
 
     WidgetsBinding.instance.addPostFrameCallback(_scale);
@@ -192,14 +201,22 @@ class _PayCoinsPageState extends State<PayCoinsPage>
     _coinController.dispose();
     _boxAnimController.dispose();
     _controller?.dispose();
+    _coinWithLike.dispose();
+    _pageIndex.dispose();
+    _thunderIndex.dispose();
     super.dispose();
   }
 
   void _scale([_]) {
-    _scale22Controller.forward().whenComplete(_scale22Controller.reverse);
+    if (!mounted) return;
+    _scale22Controller.forward().whenComplete(() {
+      if (!mounted) return;
+      _scale22Controller.reverse();
+    });
   }
 
   void _onScroll(int index) {
+    if (_isPaying) return;
     _controller?.animateToPage(
       index,
       duration: const Duration(milliseconds: 200),
@@ -224,9 +241,13 @@ class _PayCoinsPageState extends State<PayCoinsPage>
                 child: SizedBox(
                   height: 100,
                   child: PageView(
-                    physics: tabBarScrollPhysics,
+                    physics: _isPaying
+                        ? const NeverScrollableScrollPhysics()
+                        : tabBarScrollPhysics,
                     controller: _controller,
                     onPageChanged: (index) {
+                      if (_isPaying) return;
+                      feedBackSelection();
                       _scale();
                       _pageIndex.value = index;
                     },
@@ -237,12 +258,14 @@ class _PayCoinsPageState extends State<PayCoinsPage>
                           listenable: _controller!,
                           builder: (context, child) {
                             double factor = index == 0 ? 1 : 0;
-                            if (_controller!.position.hasContentDimensions) {
+                            if (_controller!.hasClients &&
+                                _controller!.position.hasContentDimensions) {
                               factor = 1 - (_controller!.page! - index).abs();
                             }
-                            return Obx(
-                              () {
-                                if (_pageIndex.value != index && _isPaying) {
+                            return ValueListenableBuilder<int>(
+                              valueListenable: _pageIndex,
+                              builder: (context, pageIndex, child) {
+                                if (pageIndex != index && _isPaying) {
                                   return const SizedBox.shrink();
                                 }
                                 return _buildCoinWidget(index, factor);
@@ -257,22 +280,39 @@ class _PayCoinsPageState extends State<PayCoinsPage>
               ),
               Align(
                 alignment: .centerLeft,
-                child: Obx(
-                  () {
-                    final index = _pageIndex.value;
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _pageIndex,
+                  builder: (context, index, child) {
                     if (_isPaying) {
                       return const SizedBox.shrink();
                     }
-                    return GestureDetector(
-                      onTap: index == 0 ? null : () => _onScroll(0),
-                      behavior: .opaque,
-                      child: Padding(
-                        padding: const .only(left: 12),
-                        child: Image.asset(
-                          width: 16,
-                          height: 28,
-                          index == 0 ? Assets.leftDisable : Assets.left,
-                          cacheWidth: 16.cacheSize(context),
+                    return Semantics(
+                      button: true,
+                      label: '减少硬币',
+                      enabled: index != 0,
+                      child: Tooltip(
+                        message: '减少硬币',
+                        child: GestureDetector(
+                          onTap: index == 0 ? null : () => _onScroll(0),
+                          behavior: .opaque,
+                          child: SizedBox(
+                            width: 40,
+                            height: 44,
+                            child: Align(
+                              alignment: .centerLeft,
+                              child: Padding(
+                                padding: const .only(left: 12),
+                                child: Image.asset(
+                                  width: 16,
+                                  height: 28,
+                                  index == 0
+                                      ? Assets.leftDisable
+                                      : Assets.left,
+                                  cacheWidth: 16.cacheSize(context),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     );
@@ -281,25 +321,44 @@ class _PayCoinsPageState extends State<PayCoinsPage>
               ),
               Align(
                 alignment: .centerRight,
-                child: Obx(() {
-                  final index = _pageIndex.value;
-                  if (_isPaying) {
-                    return const SizedBox.shrink();
-                  }
-                  return GestureDetector(
-                    behavior: .opaque,
-                    onTap: index == 1 ? null : () => _onScroll(1),
-                    child: Padding(
-                      padding: const .only(right: 12),
-                      child: Image.asset(
-                        width: 16,
-                        height: 28,
-                        index == 1 ? Assets.rightDisable : Assets.right,
-                        cacheWidth: 16.cacheSize(context),
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _pageIndex,
+                  builder: (context, index, child) {
+                    if (_isPaying) {
+                      return const SizedBox.shrink();
+                    }
+                    return Semantics(
+                      button: true,
+                      label: '增加硬币',
+                      enabled: index != 1,
+                      child: Tooltip(
+                        message: '增加硬币',
+                        child: GestureDetector(
+                          behavior: .opaque,
+                          onTap: index == 1 ? null : () => _onScroll(1),
+                          child: SizedBox(
+                            width: 40,
+                            height: 44,
+                            child: Align(
+                              alignment: .centerRight,
+                              child: Padding(
+                                padding: const .only(right: 12),
+                                child: Image.asset(
+                                  width: 16,
+                                  height: 28,
+                                  index == 1
+                                      ? Assets.rightDisable
+                                      : Assets.right,
+                                  cacheWidth: 16.cacheSize(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                    );
+                  },
+                ),
               ),
             ],
           )
@@ -321,10 +380,15 @@ class _PayCoinsPageState extends State<PayCoinsPage>
             onHorizontalDragUpdate: _onDragUpdate,
             onHorizontalDragEnd: _onDragEnd,
             onHorizontalDragCancel: _onDragEnd,
-            child: Center(child: Obx(_build22)),
+            child: Center(
+              child: ValueListenableBuilder<int>(
+                valueListenable: _pageIndex,
+                builder: (context, index, child) => _build22(index),
+              ),
+            ),
           )
         else
-          Center(child: _build22()),
+          Center(child: _build22(_pageIndex.value)),
         if (_coins != null || widget.hasCoin) ...[
           const SizedBox(height: 10),
           Center(
@@ -342,47 +406,66 @@ class _PayCoinsPageState extends State<PayCoinsPage>
           clipBehavior: .none,
           alignment: .centerLeft,
           children: [
-            GestureDetector(
-              onTap: () {
-                final newVal = !_coinWithLike.value;
-                _coinWithLike.value = newVal;
-                GStorage.setting.put(
-                  SettingBoxKey.coinWithLike,
-                  newVal,
-                );
-              },
-              behavior: .opaque,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  const SizedBox(width: 12),
-                  Obx(
-                    () => Icon(
-                      _coinWithLike.value
-                          ? Icons.check_box_outlined
-                          : Icons.check_box_outline_blank,
-                      size: 20,
-                      color: Colors.white,
+            ValueListenableBuilder<bool>(
+              valueListenable: _coinWithLike,
+              builder: (context, coinWithLike, child) => Semantics(
+                checked: coinWithLike,
+                label: '同时点赞',
+                child: GestureDetector(
+                  onTap: () {
+                    final newVal = !coinWithLike;
+                    _coinWithLike.value = newVal;
+                    GStorage.setting.put(
+                      SettingBoxKey.coinWithLike,
+                      newVal,
+                    );
+                  },
+                  behavior: .opaque,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
+                    child: Padding(
+                      padding: const .symmetric(horizontal: 12, vertical: 8),
+                      child: Row(
+                        mainAxisSize: .min,
+                        children: [
+                          Icon(
+                            coinWithLike
+                                ? Icons.check_box_outlined
+                                : Icons.check_box_outline_blank,
+                            size: 20,
+                            color: Colors.white,
+                          ),
+                          const Text(
+                            ' 同时点赞',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const Text(
-                    ' 同时点赞',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ],
+                ),
               ),
             ),
             Center(
-              child: GestureDetector(
-                onTap: Get.back,
-                behavior: .opaque,
-                child: SizedBox.square(
-                  dimension: 30,
-                  child: Image.asset(
-                    Assets.panelClose,
-                    width: 30,
-                    height: 30,
-                    cacheWidth: 30.cacheSize(context),
+              child: Semantics(
+                button: true,
+                label: '关闭',
+                child: Tooltip(
+                  message: '关闭',
+                  child: GestureDetector(
+                    onTap: Get.back,
+                    behavior: .opaque,
+                    child: SizedBox.square(
+                      dimension: 40,
+                      child: Center(
+                        child: Image.asset(
+                          Assets.panelClose,
+                          width: 30,
+                          height: 30,
+                          cacheWidth: 30.cacheSize(context),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -397,13 +480,21 @@ class _PayCoinsPageState extends State<PayCoinsPage>
         clipBehavior: .none,
         alignment: .bottomCenter,
         children: [
-          Obx(() {
-            final index = _thunderIndex.value;
-            return SimpleVisibility(
-              visible: index != -1 && index != 3,
-              child: Image.asset(_thunderImages[index.clamp(0, 2)]),
-            );
-          }),
+          ValueListenableBuilder<int>(
+            valueListenable: _thunderIndex,
+            builder: (context, index, child) {
+              return SimpleVisibility(
+                visible: index != -1 && index != 3,
+                child: Image.asset(
+                  _thunderImages[index.clamp(0, 2)],
+                  cacheWidth: math
+                      .min(525.0, MediaQuery.widthOf(context))
+                      .cacheSize(context),
+                  gaplessPlayback: true,
+                ),
+              );
+            },
+          ),
           child,
         ],
       );
@@ -448,8 +539,7 @@ class _PayCoinsPageState extends State<PayCoinsPage>
     );
   }
 
-  Widget _build22() {
-    final index = _pageIndex.value;
+  Widget _build22(int index) {
     final canPay = _canPay(index);
     final payImg = _getPayImage(index, canPay);
     return GestureDetector(
@@ -488,7 +578,7 @@ class _PayCoinsPageState extends State<PayCoinsPage>
   void _onDragDown(DragStartDetails detail) => _downPos = detail;
   void _onDragEnd([_]) => _downPos = null;
   void _onDragUpdate(DragUpdateDetails e) {
-    if (_downPos == null) {
+    if (_isPaying || _downPos == null) {
       return;
     }
     final offset = _isHorizontal
@@ -516,14 +606,23 @@ class _PayCoinsPageState extends State<PayCoinsPage>
   }
 
   void _onPayCoin() {
-    if (_isPaying) return;
-    _isPaying = true;
-    _pageIndex.refresh();
+    if (_isPaying || !mounted) return;
+    final coin = _pageIndex.value + 1;
+    feedBackMedium();
+    setState(() {
+      _isPaying = true;
+    });
     _slide22Controller.forward().whenComplete(() {
+      if (!mounted) return;
       _slide22Controller.reverse().whenComplete(() {
-        if (_pageIndex.value == 1) {
+        if (!mounted) return;
+        if (coin == 2) {
           _thunderIndex.value += 1;
           _timer ??= Timer.periodic(const Duration(milliseconds: 50 ~/ 3), (_) {
+            if (!mounted) {
+              _cancelTimer();
+              return;
+            }
             final index = _thunderIndex.value;
             if (index == _thunderImages.length) {
               _cancelTimer();
@@ -532,10 +631,14 @@ class _PayCoinsPageState extends State<PayCoinsPage>
             }
           });
         }
-        _boxAnimController.forward().whenComplete(_boxAnimController.reverse);
+        _boxAnimController.forward().whenComplete(() {
+          if (!mounted) return;
+          _boxAnimController.reverse();
+        });
         _coinController.forward().whenComplete(() {
+          if (!mounted) return;
           Get.back();
-          widget.onPayCoin(_pageIndex.value + 1, _coinWithLike.value);
+          widget.onPayCoin(coin, _coinWithLike.value);
         });
       });
     });

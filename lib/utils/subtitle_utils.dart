@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/common/constants.dart';
@@ -6,7 +7,6 @@ import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
-import 'package:collection/collection.dart' show IterableExtension;
 import 'package:dio/dio.dart' show Options;
 
 enum SubtitleFormat implements EnumWithLabel {
@@ -22,68 +22,79 @@ enum SubtitleFormat implements EnumWithLabel {
 abstract final class SubtitleUtils {
   static const String _json = '.json';
   static const String _bcc = '.bcc';
-  static bool isJson(String fileName) =>
-      fileName.endsWith(_json) ||
-      fileName.endsWith(_bcc) ||
-      fileName.endsWith(PathUtils.subtitleExt);
-
-  static const exts = [_json, 'vtt', 'srt', 'ass', _bcc, PathUtils.subtitleExt];
-
-  static String _vttTimecode(num seconds) {
-    final h = (seconds ~/ 3600).toString().padLeft(2, '0');
-    seconds %= 3600;
-    final m = (seconds ~/ 60).toString().padLeft(2, '0');
-    seconds %= 60;
-    final sms = seconds.toStringAsFixed(3).padLeft(6, '0');
-    return "$h:$m:$sms";
+  static bool isJson(String fileName) {
+    final lower = fileName.toLowerCase();
+    return lower.endsWith(_json) ||
+        lower.endsWith(_bcc) ||
+        lower.endsWith(PathUtils.subtitleExt);
   }
 
+  static const exts = ['json', 'vtt', 'srt', 'ass', 'bcc', 'subtitle'];
+
+  static String _formatTimecode(num seconds, String msSeparator) {
+    final totalMs = seconds.isFinite
+        ? math.max(0, (seconds * 1000).round())
+        : 0;
+    final h = (totalMs ~/ 3600000).toString().padLeft(2, '0');
+    final m = ((totalMs ~/ 60000) % 60).toString().padLeft(2, '0');
+    final s = ((totalMs ~/ 1000) % 60).toString().padLeft(2, '0');
+    final ms = (totalMs % 1000).toString().padLeft(3, '0');
+    return '$h:$m:$s$msSeparator$ms';
+  }
+
+  static String _vttTimecode(num seconds) => _formatTimecode(seconds, '.');
+
   static String json2Vtt(List list) {
-    final sb = StringBuffer('WEBVTT\n\n')
-      ..writeAll(
-        list.map(
-          (item) =>
-              '${_vttTimecode(item['from'])} --> ${_vttTimecode(item['to'])}\n${item['content'].trim()}',
-        ),
-        '\n\n',
-      );
+    final sb = StringBuffer('WEBVTT\n\n');
+    var first = true;
+    for (final item in list) {
+      if (item is! Map) continue;
+      final from = item['from'];
+      final to = item['to'];
+      if (from is! num || to is! num) continue;
+      final content = (item['content']?.toString() ?? '').trim();
+      if (!first) sb.write('\n\n');
+      first = false;
+      sb.write('${_vttTimecode(from)} --> ${_vttTimecode(to)}\n$content');
+    }
     return sb.toString();
   }
 
-  static String _srtTimecode(num seconds) {
-    final h = (seconds ~/ 3600).toString().padLeft(2, '0');
-    seconds %= 3600;
-    final m = (seconds ~/ 60).toString().padLeft(2, '0');
-    seconds %= 60;
-    final s = seconds.toInt();
-    final ms = ((seconds - s) * 1000).round().toString().padLeft(3, '0');
-    return '$h:$m:${s.toString().padLeft(2, '0')},$ms';
-  }
+  static String _srtTimecode(num seconds) => _formatTimecode(seconds, ',');
 
   static String json2Srt(List list) {
-    final sb = StringBuffer()
-      ..writeAll(
-        list.mapIndexed(
-          (i, e) =>
-              '${i + 1}\n${_srtTimecode(e['from'])} --> ${_srtTimecode(e['to'])}\n${e['content'].trim()}',
-        ),
-        '\n\n',
-      );
+    final sb = StringBuffer();
+    var index = 0;
+    for (final item in list) {
+      if (item is! Map) continue;
+      final from = item['from'];
+      final to = item['to'];
+      if (from is! num || to is! num) continue;
+      final content = (item['content']?.toString() ?? '').trim();
+      if (index > 0) sb.write('\n\n');
+      index++;
+      sb.write('$index\n${_srtTimecode(from)} --> ${_srtTimecode(to)}\n$content');
+    }
     return sb.toString();
   }
 
   static Future<Uint8List?> getSubtitle(String url) async {
-    final res = await Request.dio.get<Uint8List>(
-      url.http2https,
-      options: Options(
-        responseType: .bytes,
-        headers: Constants.baseHeaders,
-        extra: {'account': const NoAccount()},
-      ),
-    );
-    if (res.statusCode != 200) return null;
-    return Uint8List.fromList(
-      Request.responseBytesDecoder(res.data!, res.headers.map),
-    );
+    try {
+      final res = await Request.dio.get<Uint8List>(
+        url.http2https,
+        options: Options(
+          responseType: .bytes,
+          headers: Constants.baseHeaders,
+          extra: {'account': const NoAccount()},
+        ),
+      );
+      final data = res.data;
+      if (res.statusCode != 200 || data == null) return null;
+      return Uint8List.fromList(
+        Request.responseBytesDecoder(data, res.headers.map),
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/fav/fav_pgc/new_ep.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class FavPgcItemModel with MultiSelectData {
   int? seasonId;
@@ -25,15 +26,19 @@ class FavPgcItemModel with MultiSelectData {
   factory FavPgcItemModel.fromJson(
     Map<String, dynamic> json,
   ) => FavPgcItemModel(
-    seasonId: json['season_id'] as int?,
-    title: json['title'] as String?,
-    cover: json['cover'] as String?,
-    isFinish: json['is_finish'] as int?,
-    badge: json['badge'] as String?,
-    newEp: json['new_ep'] == null
-        ? null
-        : NewEp.fromJson(json['new_ep'] as Map<String, dynamic>),
-    renewalTime: json['renewal_time'] as String?,
-    progress: json['progress'] == '' ? null : json['progress'],
+    seasonId: safeToInt(json['season_id']),
+    title: json['title'] is String ? json['title'] as String : null,
+    cover: json['cover'] is String ? json['cover'] as String : null,
+    isFinish: safeToInt(json['is_finish']),
+    badge: json['badge'] is String ? json['badge'] as String : null,
+    newEp: json['new_ep'] is Map<String, dynamic>
+        ? NewEp.fromJson(json['new_ep'] as Map<String, dynamic>)
+        : null,
+    renewalTime: json['renewal_time'] is String
+        ? json['renewal_time'] as String
+        : null,
+    progress: json['progress'] is String && (json['progress'] as String).isNotEmpty
+        ? json['progress'] as String
+        : null,
   );
 }

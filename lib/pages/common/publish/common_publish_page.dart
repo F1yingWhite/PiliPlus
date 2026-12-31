@@ -30,6 +30,7 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
     extends State<T>
     with WidgetsBindingObserver {
   late bool _paused = false;
+  Timer? _focusTimer;
   late final FocusNode focusNode;
   late final ChatBottomPanelContainerController<PanelType> controller;
   TextEditingController get editController;
@@ -83,6 +84,7 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
 
   @override
   void dispose() {
+    _focusTimer?.cancel();
     if (!hasPub) {
       onSave();
     }
@@ -100,8 +102,9 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
     }
   }
 
-  void _requestFocus({Duration duration = const Duration(microseconds: 200)}) {
-    Timer(duration, _safeRequestFocus);
+  void _requestFocus({Duration duration = const Duration(milliseconds: 200)}) {
+    _focusTimer?.cancel();
+    _focusTimer = Timer(duration, _safeRequestFocus);
   }
 
   @override
@@ -112,6 +115,7 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
         final panelType = this.panelType.value;
         if (panelType == .keyboard || panelType == .none) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
             if (focusNode.hasFocus) {
               focusNode.unfocus();
               _requestFocus();

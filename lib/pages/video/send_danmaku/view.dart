@@ -140,18 +140,30 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
     return ViewSafeArea.horizontal(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 450),
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            color: theme.colorScheme.surface,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildInputView(),
-              buildPanelContainer(Colors.transparent),
-            ],
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 450),
+            decoration: BoxDecoration(
+              color:
+                  theme.bottomSheetTheme.backgroundColor ??
+                  theme.colorScheme.surface,
+              border: Border(
+                top: BorderSide(
+                  width: 0.6,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.2,
+                  ),
+                ),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildInputView(),
+                Flexible(child: buildPanelContainer(Colors.transparent)),
+              ],
+            ),
           ),
         ),
       ),
@@ -249,6 +261,10 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
           decoration: BoxDecoration(
             color: color,
             borderRadius: const BorderRadius.all(Radius.circular(6)),
+            border: Border.all(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+              width: 0.7,
+            ),
           ),
           child: color == Colors.transparent
               ? Stack(
@@ -282,58 +298,90 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
   }
 
   Widget _buildPositionItem(int mode, String title) {
-    return Obx(
-      () => Expanded(
-        child: GestureDetector(
-          onTap: () => _mode.value = mode,
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _mode.value == mode
-                  ? theme.colorScheme.secondaryContainer
-                  : theme.colorScheme.onInverseSurface,
-              borderRadius: const BorderRadius.all(Radius.circular(8)),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Text(
-              title,
-              style: TextStyle(
-                color: _mode.value == mode
-                    ? theme.colorScheme.onSecondaryContainer
-                    : theme.colorScheme.outline,
+    return Expanded(
+      child: Obx(() {
+        final isSelected = _mode.value == mode;
+        return Semantics(
+          button: true,
+          selected: isSelected,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Ink(
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? theme.colorScheme.secondaryContainer
+                    : theme.colorScheme.surface == Colors.black
+                    ? theme.colorScheme.surfaceContainerHigh
+                    : theme.colorScheme.onInverseSurface,
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
+              ),
+              child: InkWell(
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
+                onTap: () => _mode.value = mode,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: isSelected
+                            ? theme.colorScheme.onSecondaryContainer
+                            : theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
   Widget _buildFontSizeItem(int fontSize, String title) {
-    return Obx(
-      () => Expanded(
-        child: GestureDetector(
-          onTap: () => _fontSize.value = fontSize,
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _fontSize.value == fontSize
-                  ? theme.colorScheme.secondaryContainer
-                  : theme.colorScheme.onInverseSurface,
-              borderRadius: const BorderRadius.all(Radius.circular(8)),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Text(
-              title,
-              style: TextStyle(
-                color: _fontSize.value == fontSize
-                    ? theme.colorScheme.onSecondaryContainer
-                    : theme.colorScheme.outline,
+    return Expanded(
+      child: Obx(() {
+        final isSelected = _fontSize.value == fontSize;
+        return Semantics(
+          button: true,
+          selected: isSelected,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Ink(
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? theme.colorScheme.secondaryContainer
+                    : theme.colorScheme.surface == Colors.black
+                    ? theme.colorScheme.surfaceContainerHigh
+                    : theme.colorScheme.onInverseSurface,
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
+              ),
+              child: InkWell(
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
+                onTap: () => _fontSize.value = fontSize,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: isSelected
+                            ? theme.colorScheme.onSecondaryContainer
+                            : theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
@@ -382,6 +430,7 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
           Obx(
             () => enablePublish.value
                 ? iconButton(
+                    tooltip: '清空',
                     iconSize: 22,
                     iconColor: theme.colorScheme.onSurfaceVariant,
                     onPressed: () {
@@ -419,7 +468,7 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
         content: SlideColorPicker(
           color: _color.value,
           onChanged: (Color? color) {
-            if (color != null) {
+            if (color != null && mounted) {
               _color.value = color;
             }
           },
@@ -431,45 +480,56 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
   @override
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading(msg: '发送中...');
-    bool isColorful = _color.value == Colors.transparent;
-    final res = await DanmakuHttp.shootDanmaku(
-      oid: widget.cid,
-      bvid: widget.bvid,
-      progress: widget.progress,
-      msg: editController.text,
-      mode: _mode.value,
-      fontSize: _fontSize.value,
-      color: isColorful ? null : _color.value.toARGB32() & 0xFFFFFF,
-      colorful: isColorful,
-    );
-    SmartDialog.dismiss();
-    if (res case Success(:final response)) {
-      hasPub = true;
-      Get.back();
-      SmartDialog.showToast('发送成功');
-      VideoDanmaku? extra;
-      if (response.dmid case final dmid?) {
-        extra = VideoDanmaku(
-          id: dmid,
-          mid: PlPlayerController.instance!.midHash,
-        );
-      }
-      widget.onSuccess(
-        DanmakuContentItem(
-          editController.text,
-          color: isColorful ? Colors.white : _color.value,
-          type: switch (_mode.value) {
-            5 => DanmakuItemType.top,
-            4 => DanmakuItemType.bottom,
-            _ => DanmakuItemType.scroll,
-          },
-          selfSend: true,
-          isColorful: isColorful,
-          extra: extra,
-        ),
+    try {
+      final msg = editController.text;
+      final color = _color.value;
+      final mode = _mode.value;
+      final fontSize = _fontSize.value;
+      final isColorful = color == Colors.transparent;
+      final res = await DanmakuHttp.shootDanmaku(
+        oid: widget.cid,
+        bvid: widget.bvid,
+        progress: widget.progress,
+        msg: msg,
+        mode: mode,
+        fontSize: fontSize,
+        color: isColorful ? null : color.toARGB32() & 0xFFFFFF,
+        colorful: isColorful,
       );
-    } else {
-      res.toast();
+      SmartDialog.dismiss(status: SmartStatus.loading);
+      if (res case Success(:final response)) {
+        hasPub = true;
+        if (mounted) {
+          Get.back();
+        }
+        SmartDialog.showToast('发送成功');
+        VideoDanmaku? extra;
+        final midHash = PlPlayerController.instance?.midHash;
+        if (response.dmid case final dmid? when midHash != null) {
+          extra = VideoDanmaku(
+            id: dmid,
+            mid: midHash,
+          );
+        }
+        widget.onSuccess(
+          DanmakuContentItem(
+            msg,
+            color: isColorful ? Colors.white : color,
+            type: switch (mode) {
+              5 => DanmakuItemType.top,
+              4 => DanmakuItemType.bottom,
+              _ => DanmakuItemType.scroll,
+            },
+            selfSend: true,
+            isColorful: isColorful,
+            extra: extra,
+          ),
+        );
+      } else {
+        res.toast();
+      }
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
   }
 }

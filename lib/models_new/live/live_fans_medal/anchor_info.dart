@@ -3,6 +3,7 @@ class AnchorInfo {
 
   AnchorInfo({required this.nickName});
 
-  factory AnchorInfo.fromJson(Map<String, dynamic> json) =>
-      AnchorInfo(nickName: json['nick_name']);
+  factory AnchorInfo.fromJson(Map<String, dynamic> json) => AnchorInfo(
+    nickName: json['nick_name'] is String ? json['nick_name'] as String : '',
+  );
 }

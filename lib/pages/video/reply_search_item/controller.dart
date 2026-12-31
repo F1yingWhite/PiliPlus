@@ -15,13 +15,16 @@ class ReplySearchController extends GetxController
   late final TabController tabController;
   late final TextEditingController editingController;
 
+  final _videoTag = Utils.generateRandomString(8);
+  final _articleTag = Utils.generateRandomString(8);
+
   late final videoCtr = Get.put(
     ReplySearchChildController(this, ReplySearchType.video),
-    tag: Utils.generateRandomString(8),
+    tag: _videoTag,
   );
   late final articleCtr = Get.put(
     ReplySearchChildController(this, ReplySearchType.article),
-    tag: Utils.generateRandomString(8),
+    tag: _articleTag,
   );
 
   void onClear() {
@@ -53,6 +56,9 @@ class ReplySearchController extends GetxController
 
   @override
   void onClose() {
+    Get
+      ..delete<ReplySearchChildController>(tag: _videoTag)
+      ..delete<ReplySearchChildController>(tag: _articleTag);
     focusNode.dispose();
     tabController.dispose();
     editingController.dispose();

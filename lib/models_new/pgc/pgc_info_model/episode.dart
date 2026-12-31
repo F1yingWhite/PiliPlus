@@ -1,6 +1,7 @@
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart'
     show BaseEpisodeItem;
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class EpisodeItem extends BaseEpisodeItem {
   Dimension? dimension;
@@ -35,26 +36,37 @@ class EpisodeItem extends BaseEpisodeItem {
     this.play,
   });
 
-  factory EpisodeItem.fromJson(Map<String, dynamic> json) => EpisodeItem(
-    aid: json['aid'] as int?,
-    badge: json['badge'] as String?,
-    bvid: json['bvid'] as String?,
-    cid: json['cid'] as int?,
-    cover: json['cover'] as String?,
-    dimension: json['dimension'] == null
-        ? null
-        : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
-    duration: json['duration'] as int?,
-    epId: json['ep_id'] as int?,
-    from: json['from'] as String?,
-    id: json['id'] as int?,
-    link: json['link'] as String?,
-    longTitle: json['long_title'] as String?,
-    pubTime: json['pub_time'] ?? json['release_date'],
-    shareCopy: json['share_copy'] as String?,
-    shareUrl: json['share_url'] as String?,
-    showTitle: json['show_title'] as String?,
-    title: json['title'] as String?,
-    play: json['play'] as int?,
-  );
+  factory EpisodeItem.fromJson(Map<String, dynamic> json) {
+    final dimension = json['dimension'];
+    return EpisodeItem(
+      aid: safeToInt(json['aid']),
+      badge: json['badge'] is String ? json['badge'] as String : null,
+      bvid: json['bvid'] is String ? json['bvid'] as String : null,
+      cid: safeToInt(json['cid']),
+      cover: json['cover'] is String ? json['cover'] as String : null,
+      dimension: dimension is Map<String, dynamic>
+          ? Dimension.fromJson(dimension)
+          : null,
+      duration: safeToInt(json['duration']),
+      epId: safeToInt(json['ep_id']),
+      from: json['from'] is String ? json['from'] as String : null,
+      id: safeToInt(json['id']),
+      link: json['link'] is String ? json['link'] as String : null,
+      longTitle: json['long_title'] is String
+          ? json['long_title'] as String
+          : null,
+      pubTime: safeToInt(json['pub_time']) ?? safeToInt(json['release_date']),
+      shareCopy: json['share_copy'] is String
+          ? json['share_copy'] as String
+          : null,
+      shareUrl: json['share_url'] is String
+          ? json['share_url'] as String
+          : null,
+      showTitle: json['show_title'] is String
+          ? json['show_title'] as String
+          : null,
+      title: json['title'] is String ? json['title'] as String : null,
+      play: safeToInt(json['play']),
+    );
+  }
 }

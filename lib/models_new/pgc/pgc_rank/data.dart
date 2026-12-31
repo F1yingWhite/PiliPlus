@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/pgc/pgc_rank/pgc_rank_item_model.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class Data {
   List<PgcRankItemModel>? list;
@@ -8,10 +9,13 @@ class Data {
   Data({this.list, this.note, this.seasonType});
 
   factory Data.fromJson(Map<String, dynamic> json) => Data(
-    list: (json['list'] as List<dynamic>?)
-        ?.map((e) => PgcRankItemModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    note: json['note'] as String?,
-    seasonType: json['season_type'] as int?,
+    list: json['list'] is List
+        ? (json['list'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(PgcRankItemModel.fromJson)
+              .toList()
+        : null,
+    note: json['note'] is String ? json['note'] as String : null,
+    seasonType: safeToInt(json['season_type']),
   );
 }

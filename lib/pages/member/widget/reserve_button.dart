@@ -91,26 +91,36 @@ class RenderReserveBtn extends RenderProxyBox {
     );
   }
 
+  Path? _clipPath;
+  Size? _clipPathSize;
+
+  Path _getClipPath(Size size) {
+    if (_clipPath != null && _clipPathSize == size) {
+      return _clipPath!;
+    }
+    _clipPathSize = size;
+    return _clipPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(13.0, 0)
+      ..lineTo(13.0, 14.0)
+      ..lineTo(size.width, 14.0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
-    final size = this.size;
-    final dx = offset.dx;
-    final dy = offset.dy;
-    final width = dx + size.width;
-    final height = dy + size.height;
-    final offsetDx = dx + 13.0;
-    final offsetDy = dy + 14.0;
-    final path = Path()
-      ..moveTo(dx, dy)
-      ..lineTo(offsetDx, dy)
-      ..lineTo(offsetDx, offsetDy)
-      ..lineTo(width, offsetDy)
-      ..lineTo(width, height)
-      ..lineTo(dx, height)
-      ..close();
-    final canvas = context.canvas
-      ..save()
-      ..clipPath(path);
+    final path = _getClipPath(size);
+    final canvas = context.canvas..save();
+    if (offset != Offset.zero) {
+      canvas
+        ..translate(offset.dx, offset.dy)
+        ..clipPath(path)
+        ..translate(-offset.dx, -offset.dy);
+    } else {
+      canvas.clipPath(path);
+    }
     context.paintChild(child!, offset);
     canvas.restore();
 

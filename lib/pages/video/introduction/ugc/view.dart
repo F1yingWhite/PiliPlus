@@ -81,6 +81,31 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   late final UgcIntroController introController;
   late final videoDetailCtr = introController.videoDetailCtr;
 
+  final List<NoDeadlineTapGestureRecognizer> _descRecognizers = [];
+  List<DescV2>? _cachedDescV2;
+  Color? _cachedDescPrimaryColor;
+  TextSpan? _cachedDescSpan;
+
+  void _disposeDescRecognizers() {
+    for (final recognizer in _descRecognizers) {
+      recognizer.dispose();
+    }
+    _descRecognizers.clear();
+  }
+
+  void _clearDescCache() {
+    _disposeDescRecognizers();
+    _cachedDescV2 = null;
+    _cachedDescPrimaryColor = null;
+    _cachedDescSpan = null;
+  }
+
+  NoDeadlineTapGestureRecognizer _createDescRecognizer(VoidCallback onTap) {
+    final recognizer = NoDeadlineTapGestureRecognizer()..onTap = onTap;
+    _descRecognizers.add(recognizer);
+    return recognizer;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -88,7 +113,17 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
       UgcIntroController.new,
       tag: widget.heroTag,
     );
-    _listener = introController.videoDetail.listen((_) => setState(() {}));
+    _listener = introController.videoDetail.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didUpdateWidget(UgcIntroPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.heroTag != widget.heroTag) {
+      _clearDescCache();
+    }
   }
 
   @override
@@ -100,6 +135,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   @override
   void dispose() {
     _listener.cancel();
+    _clearDescCache();
     super.dispose();
   }
 
@@ -115,7 +151,13 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
 
     Widget stat = _buildInfo(videoDetail.stat, videoDetail.pubdate);
     if (introController.enableAi) {
-      stat = Stack(clipBehavior: .none, children: [stat, _aiBtn]);
+      stat = Row(
+        crossAxisAlignment: .center,
+        children: [
+          Expanded(child: stat),
+          _aiBtn,
+        ],
+      );
     }
 
     final body = GestureDetector(
@@ -127,7 +169,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
         children: [
           const SizedBox(height: 8),
           _buildTitle(isLoading, expandable, videoDetail),
-          const SizedBox(height: 8),
+          SizedBox(height: introController.enableAi ? 4 : 8),
           stat,
           if (introController.showArgueMsg)
             if (videoDetail.argueInfo?.argueMsg case final argueMsg?
@@ -138,17 +180,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
           if (!expandable && PlatformUtils.isDesktop)
             ..._infos(videoDetail)
           else
-            Obx(
-              () => AnimatedHeightWidgetExt(
-                expand: introController.expand.value,
-                duration: const Duration(milliseconds: 300),
-                child: TranslucentColumn(
-                  mainAxisSize: .min,
-                  crossAxisAlignment: .start,
-                  children: _infos(videoDetail),
-                ),
-              ),
-            ),
+            _buildExpandableInfos(videoDetail),
           Obx(
             () => introController.status.value
                 ? const SizedBox.shrink()
@@ -240,11 +272,28 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     } else if (!expandable && PlatformUtils.isDesktop) {
       return _buildVideoTitle(videoDetail, isSelectable: true);
     }
+    final collapsed = _gestureVideoTitle(videoDetail);
+    final expanded = _gestureVideoTitle(videoDetail, isExpand: true);
     return Obx(
       () => ExpandablePanel(
-        collapsed: _gestureVideoTitle(videoDetail),
-        expanded: _gestureVideoTitle(videoDetail, isExpand: true),
+        collapsed: collapsed,
+        expanded: expanded,
         expand: introController.expand.value,
+      ),
+    );
+  }
+
+  Widget _buildExpandableInfos(VideoDetailData videoDetail) {
+    final child = TranslucentColumn(
+      mainAxisSize: .min,
+      crossAxisAlignment: .start,
+      children: _infos(videoDetail),
+    );
+    return Obx(
+      () => AnimatedHeightWidgetExt(
+        expand: introController.expand.value,
+        duration: const Duration(milliseconds: 300),
+        child: child,
       ),
     );
   }
@@ -262,45 +311,52 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     );
   }
 
-  List<Widget> _infos(VideoDetailData videoDetail) => [
-    const SizedBox(height: 8, width: .infinity),
-    Row(
-      spacing: 12,
-      mainAxisSize: .min,
-      children: [
-        GestureDetector(
-          onTap: () => Utils.copyText(introController.bvid),
-          child: Text(
-            introController.bvid,
-            style: TextStyle(fontSize: 14, color: colorScheme.secondary),
+  List<Widget> _infos(VideoDetailData videoDetail) {
+    final descV2 = videoDetail.descV2;
+    final hasDesc = descV2 != null && descV2.isNotEmpty;
+    if (!hasDesc && _cachedDescSpan != null) {
+      _clearDescCache();
+    }
+    return [
+      const SizedBox(height: 8, width: .infinity),
+      Row(
+        spacing: 12,
+        mainAxisSize: .min,
+        children: [
+          GestureDetector(
+            onTap: () => Utils.copyText(introController.bvid),
+            child: Text(
+              introController.bvid,
+              style: TextStyle(fontSize: 14, color: colorScheme.secondary),
+            ),
           ),
-        ),
-        GestureDetector(
-          onTap: () => Utils.copyText('av${introController.aid}'),
-          child: Text(
-            'av${introController.aid}',
-            style: TextStyle(fontSize: 14, color: colorScheme.secondary),
+          GestureDetector(
+            onTap: () => Utils.copyText('av${introController.aid}'),
+            child: Text(
+              'av${introController.aid}',
+              style: TextStyle(fontSize: 14, color: colorScheme.secondary),
+            ),
           ),
+        ],
+      ),
+      if (hasDesc) ...[
+        const SizedBox(height: 8),
+        SelectionText.rich(
+          buildDesc(descV2),
+          style: const TextStyle(height: 1.4),
         ),
       ],
-    ),
-    if (videoDetail.descV2 case final descV2? when descV2.isNotEmpty) ...[
-      const SizedBox(height: 8),
-      SelectionText.rich(
-        buildDesc(descV2),
-        style: const TextStyle(height: 1.4),
+      NoTranslucentArea(
+        child: Obx(() {
+          final videoTags = introController.videoTags.value;
+          if (videoTags == null || videoTags.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return _buildTags(videoTags);
+        }),
       ),
-    ],
-    NoTranslucentArea(
-      child: Obx(() {
-        final videoTags = introController.videoTags.value;
-        if (videoTags == null || videoTags.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        return _buildTags(videoTags);
-      }),
-    ),
-  ];
+    ];
+  }
 
   WidgetSpan _labelWidget(String text, Color bgColor, Color textColor) {
     return WidgetSpan(
@@ -442,7 +498,9 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 ? colorScheme.outline
                 : colorScheme.onSecondaryContainer,
             backgroundColor: attr != 0
-                ? colorScheme.onInverseSurface
+                ? (colorScheme.surface == Colors.black
+                      ? colorScheme.surfaceContainerHigh
+                      : colorScheme.onInverseSurface)
                 : colorScheme.secondaryContainer,
           ),
           child: Text(
@@ -462,10 +520,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   }
 
   Widget actionGrid(bool isLoading, VideoStat? stat) {
-    return SizedBox(
-      height: 48,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: Row(
-        crossAxisAlignment: .start,
+        crossAxisAlignment: .center,
         children: [
           Obx(
             () => ActionItem(
@@ -474,7 +532,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
-              text: !isLoading ? NumUtils.numFormat(stat!.like) : null,
+              text: !isLoading ? NumUtils.numFormat(stat?.like) : null,
               onStartTriple: introController.onStartTriple,
               onCancelTriple: introController.onCancelTriple,
             ),
@@ -499,7 +557,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               onTap: introController.actionCoinVideo,
               selectStatus: introController.hasCoin,
               semanticsLabel: '投币',
-              text: !isLoading ? NumUtils.numFormat(stat!.coin) : null,
+              text: !isLoading ? NumUtils.numFormat(stat?.coin) : null,
             ),
           ),
           Obx(
@@ -514,7 +572,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               ),
               selectStatus: introController.hasFav.value,
               semanticsLabel: '收藏',
-              text: !isLoading ? NumUtils.numFormat(stat!.favorite) : null,
+              text: !isLoading ? NumUtils.numFormat(stat?.favorite) : null,
             ),
           ),
           ActionItem(
@@ -539,7 +597,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             onTap: () => introController.actionShareVideo(context),
             selectStatus: false,
             semanticsLabel: '分享',
-            text: !isLoading ? NumUtils.numFormat(stat!.share!) : null,
+            text: !isLoading ? NumUtils.numFormat(stat?.share) : null,
           ),
         ],
       ),
@@ -557,6 +615,13 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   );
 
   TextSpan buildDesc(List<DescV2> descV2) {
+    final primaryColor = colorScheme.primary;
+    if (identical(descV2, _cachedDescV2) &&
+        primaryColor == _cachedDescPrimaryColor &&
+        _cachedDescSpan != null) {
+      return _cachedDescSpan!;
+    }
+    _disposeDescRecognizers();
     // type
     // 1 普通文本
     // 2 @用户
@@ -573,59 +638,63 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 spanChildren.add(
                   TextSpan(
                     text: matchStr,
-                    style: TextStyle(color: colorScheme.primary),
-                    recognizer: NoDeadlineTapGestureRecognizer()
-                      ..onTap = () async {
-                        if (videoDetailCtr
-                            .plPlayerController
-                            .enableSponsorBlock) {
-                          final duration =
-                              videoDetailCtr.data.timeLength ??
-                              videoDetailCtr
-                                  .plPlayerController
-                                  .durationInMilliseconds;
-                          if (duration > 0) {
-                            final ytbId = youtubeRegExp
-                                .firstMatch(matchStr)
-                                ?.group(1);
-                            if (ytbId != null) {
-                              final bvid = videoDetailCtr.bvid;
-                              final cid = videoDetailCtr.cid.value;
+                    style: TextStyle(color: primaryColor),
+                    recognizer: _createDescRecognizer(() async {
+                      if (videoDetailCtr
+                          .plPlayerController
+                          .enableSponsorBlock) {
+                        final duration =
+                            videoDetailCtr.data.timeLength ??
+                            videoDetailCtr
+                                .plPlayerController
+                                .durationInMilliseconds;
+                        if (duration > 0) {
+                          final ytbId = youtubeRegExp
+                              .firstMatch(matchStr)
+                              ?.group(1);
+                          if (ytbId != null) {
+                            final bvid = videoDetailCtr.bvid;
+                            final cid = videoDetailCtr.cid.value;
 
-                              SmartDialog.showLoading();
-                              final hasPortVideo =
+                            SmartDialog.showLoading();
+                            final bool hasPortVideo;
+                            try {
+                              hasPortVideo =
                                   (await SponsorBlock.getPortVideo(
                                     bvid: bvid,
                                     cid: cid,
                                   )).dataOrNull ==
                                   ytbId;
-                              SmartDialog.dismiss();
+                            } finally {
+                              SmartDialog.dismiss(status: SmartStatus.loading);
+                            }
 
-                              if (!mounted) return;
-                              final confirmed = await showConfirmDialog(
-                                context: context,
-                                title: const Text('空降助手：搬运视频同步'),
-                                content: Text(
-                                  '${hasPortVideo ? "" : "是否将"}该视频${hasPortVideo ? "已" : ""}绑定到此YouTube视频($ytbId)',
-                                ),
+                            if (!mounted) return;
+                            final confirmed = await showConfirmDialog(
+                              context: context,
+                              title: const Text('空降助手：搬运视频同步'),
+                              content: Text(
+                                '${hasPortVideo ? "" : "是否将"}该视频${hasPortVideo ? "已" : ""}绑定到此YouTube视频($ytbId)',
+                              ),
+                            );
+                            if (!mounted) return;
+                            if (!hasPortVideo && confirmed) {
+                              final res = await SponsorBlock.postPortVideo(
+                                bvid: bvid,
+                                cid: cid,
+                                ytbId: ytbId,
+                                videoDuration: (duration / 1000).round(),
                               );
-                              if (!hasPortVideo && confirmed) {
-                                final res = await SponsorBlock.postPortVideo(
-                                  bvid: bvid,
-                                  cid: cid,
-                                  ytbId: ytbId,
-                                  videoDuration: (duration / 1000).round(),
-                                );
-                                SmartDialog.showToast(
-                                  '提交搬运视频${res.isSuccess ? "成功" : "失败: $res"}',
-                                );
-                                return;
-                              }
+                              SmartDialog.showToast(
+                                '提交搬运视频${res.isSuccess ? "成功" : "失败: $res"}',
+                              );
+                              return;
                             }
                           }
                         }
-                        PageUtils.handleWebview(matchStr);
-                      },
+                      }
+                      PageUtils.handleWebview(matchStr);
+                    }),
                   ),
                 );
               } else if (matchStrLowerCase.startsWith('av')) {
@@ -635,9 +704,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   spanChildren.add(
                     TextSpan(
                       text: matchStr,
-                      style: TextStyle(color: colorScheme.primary),
-                      recognizer: NoDeadlineTapGestureRecognizer()
-                        ..onTap = () => PiliScheme.videoPush(aid, null),
+                      style: TextStyle(color: primaryColor),
+                      recognizer: _createDescRecognizer(
+                        () => PiliScheme.videoPush(aid, null),
+                      ),
                     ),
                   );
                 } catch (e) {
@@ -649,9 +719,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   spanChildren.add(
                     TextSpan(
                       text: matchStr,
-                      style: TextStyle(color: colorScheme.primary),
-                      recognizer: NoDeadlineTapGestureRecognizer()
-                        ..onTap = () => PiliScheme.videoPush(null, matchStr),
+                      style: TextStyle(color: primaryColor),
+                      recognizer: _createDescRecognizer(
+                        () => PiliScheme.videoPush(null, matchStr),
+                      ),
                     ),
                   );
                 } catch (e) {
@@ -661,19 +732,18 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 spanChildren.add(
                   TextSpan(
                     text: matchStr,
-                    style: TextStyle(color: colorScheme.primary),
-                    recognizer: NoDeadlineTapGestureRecognizer()
-                      ..onTap = () {
-                        try {
-                          Get.find<VideoDetailController>(
-                            tag: widget.heroTag,
-                          ).plPlayerController.seekTo(
-                            Duration(
-                              seconds: DurationUtils.parseDuration(matchStr),
-                            ),
-                          );
-                        } catch (_) {}
-                      },
+                    style: TextStyle(color: primaryColor),
+                    recognizer: _createDescRecognizer(() {
+                      try {
+                        Get.find<VideoDetailController>(
+                          tag: widget.heroTag,
+                        ).plPlayerController.seekTo(
+                          Duration(
+                            seconds: DurationUtils.parseDuration(matchStr),
+                          ),
+                        );
+                      } catch (_) {}
+                    }),
                   ),
                 );
               }
@@ -686,18 +756,20 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
           );
           return TextSpan(children: spanChildren);
         case 2:
-          final Color colorSchemePrimary = colorScheme.primary;
           return TextSpan(
             text: '@${currentDesc.rawText}',
-            style: TextStyle(color: colorSchemePrimary),
-            recognizer: NoDeadlineTapGestureRecognizer()
-              ..onTap = () => Get.toNamed('/member?mid=${currentDesc.bizId}'),
+            style: TextStyle(color: primaryColor),
+            recognizer: _createDescRecognizer(
+              () => Get.toNamed('/member?mid=${currentDesc.bizId}'),
+            ),
           );
         default:
           return const TextSpan();
       }
     }).toList();
-    return TextSpan(children: spanChildren);
+    _cachedDescV2 = descV2;
+    _cachedDescPrimaryColor = primaryColor;
+    return _cachedDescSpan = TextSpan(children: spanChildren);
   }
 
   Widget _buildOwnerInfo(
@@ -749,10 +821,11 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     return GestureDetector(
       behavior: .opaque,
       onTap: () {
-        if (item.mid == ownerMid &&
+        if (ownerMid != null &&
+            item.mid == ownerMid &&
             !isPortrait &&
             introController.horizontalMemberPage) {
-          widget.onShowMemberPage(ownerMid!);
+          widget.onShowMemberPage(ownerMid);
         } else {
           onTap();
         }
@@ -795,41 +868,6 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                           ),
                   ),
                 ),
-              Positioned(
-                top: 0,
-                right: -6,
-                child: Obx(
-                  () {
-                    if (introController.staffRelations['status'] == true &&
-                        introController.staffRelations['${item.mid}'] == null) {
-                      return Material(
-                        type: .circle,
-                        color: colorScheme.secondaryContainer,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => RequestUtils.actionRelationMod(
-                            context: context,
-                            mid: item.mid,
-                            isFollow: false,
-                            afterMod: (val) =>
-                                introController.staffRelations['${item.mid}'] =
-                                    true,
-                          ),
-                          child: Padding(
-                            padding: const .all(2),
-                            child: Icon(
-                              MdiIcons.plus,
-                              size: 16,
-                              color: colorScheme.onSecondaryContainer,
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-              ),
             ],
           ),
           const SizedBox(width: 8),
@@ -838,7 +876,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             crossAxisAlignment: .start,
             children: [
               Text(
-                item.name!,
+                item.name ?? '',
                 maxLines: 1,
                 overflow: .ellipsis,
                 style: TextStyle(
@@ -849,10 +887,51 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 ),
               ),
               Text(
-                item.title!,
+                item.title ?? '',
                 style: TextStyle(fontSize: 12, color: colorScheme.outline),
               ),
             ],
+          ),
+          Obx(
+            () {
+              if (introController.staffRelations['status'] == true &&
+                  introController.staffRelations['${item.mid}'] == null) {
+                return IconButton(
+                  tooltip: '关注',
+                  padding: .zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
+                  ),
+                  style: IconButton.styleFrom(tapTargetSize: .shrinkWrap),
+                  onPressed: () => RequestUtils.actionRelationMod(
+                    context: context,
+                    mid: item.mid,
+                    isFollow: false,
+                    afterMod: (val) {
+                      if (!mounted || introController.isClosed) return;
+                      introController.staffRelations['${item.mid}'] = true;
+                    },
+                  ),
+                  icon: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: .circle,
+                      color: colorScheme.secondaryContainer,
+                    ),
+                    child: Padding(
+                      padding: const .all(4),
+                      child: Icon(
+                        MdiIcons.plus,
+                        size: 16,
+                        semanticLabel: '关注',
+                        color: colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
           ),
         ],
       ),
@@ -885,25 +964,29 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               vipStatus: userStat.card?.vip?.status,
               officialType: userStat.card?.official?.type,
             ),
-            Column(
-              crossAxisAlignment: .start,
-              children: [
-                Text(
-                  userStat.card?.name ?? "",
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isVip && userStat.card?.vip?.type == 2
-                        ? colorScheme.vipColor
-                        : null,
+            Flexible(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Text(
+                    userStat.card?.name ?? "",
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isVip && userStat.card?.vip?.type == 2
+                          ? colorScheme.vipColor
+                          : null,
+                    ),
                   ),
-                ),
-                Text(
-                  '${NumUtils.numFormat(userStat.follower)}粉丝    ${'${NumUtils.numFormat(userStat.archiveCount)}视频'}',
-                  style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                ),
-              ],
+                  Text(
+                    '${NumUtils.numFormat(userStat.follower)}粉丝    ${'${NumUtils.numFormat(userStat.archiveCount)}视频'}',
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                  ),
+                ],
+              ),
             ),
           ],
         );
@@ -912,72 +995,76 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   );
 
   Widget _buildInfo(VideoStat? stat, int? pubdate) {
-    return Row(
-      spacing: 10,
-      children: [
-        StatWidget(
-          type: .play,
-          value: stat?.view,
-          color: colorScheme.outline,
-        ),
-        StatWidget(
-          type: .danmaku,
-          value: stat?.danmaku,
-          color: colorScheme.outline,
-        ),
-        Text(
-          DateFormatUtils.format(pubdate),
-          style: TextStyle(
-            fontSize: 12,
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          StatWidget(
+            type: .play,
+            value: stat?.view,
             color: colorScheme.outline,
           ),
-        ),
-        if (MineController.anonymity.value)
-          Icon(
-            MdiIcons.incognito,
-            size: 15,
+          StatWidget(
+            type: .danmaku,
+            value: stat?.danmaku,
             color: colorScheme.outline,
-            semanticLabel: '无痕',
           ),
-        if (introController.isShowOnlineTotal)
-          Obx(
-            () => Text(
-              '${introController.total.value}人在看',
-              style: TextStyle(fontSize: 12, color: colorScheme.outline),
+          Text(
+            DateFormatUtils.format(pubdate),
+            style: TextStyle(
+              fontSize: 12,
+              color: colorScheme.outline,
             ),
           ),
-      ],
+          if (MineController.anonymity.value)
+            Icon(
+              MdiIcons.incognito,
+              size: 15,
+              color: colorScheme.outline,
+              semanticLabel: '无痕',
+            ),
+          if (introController.isShowOnlineTotal)
+            Obx(
+              () => Text(
+                '${introController.total.value}人在看',
+                style: TextStyle(fontSize: 12, color: colorScheme.outline),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget get _aiBtn => Positioned(
-    right: 8,
-    child: Center(
-      child: GestureDetector(
-        behavior: .opaque,
-        onTap: () async {
-          if (introController.aiConclusionResult == null) {
-            await introController.aiConclusion();
-          }
-          if (introController.aiConclusionResult case AiConclusionResult(
-            :final summary,
-            :final outline,
-          )) {
-            if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
-              widget.showAiBottomSheet();
-            } else {
-              SmartDialog.showToast("当前视频不支持AI视频总结");
-            }
-          }
-        },
-        child: Image.asset(
-          semanticLabel: 'AI总结',
-          Assets.ai,
-          height: 18,
-          width: 18,
-          cacheHeight: 18.cacheSize(context),
-        ),
-      ),
+  Widget get _aiBtn => IconButton(
+    tooltip: 'AI总结',
+    padding: .zero,
+    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+    style: IconButton.styleFrom(tapTargetSize: .shrinkWrap),
+    onPressed: () async {
+      if (introController.aiConclusionResult == null) {
+        await introController.aiConclusion();
+      }
+      if (!mounted) return;
+      if (introController.aiConclusionResult case AiConclusionResult(
+        :final summary,
+        :final outline,
+      )) {
+        if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
+          widget.showAiBottomSheet();
+        } else {
+          SmartDialog.showToast("当前视频不支持AI视频总结");
+        }
+      }
+    },
+    icon: Image.asset(
+      semanticLabel: 'AI总结',
+      Assets.ai,
+      height: 18,
+      width: 18,
+      cacheHeight: 18.cacheSize(context),
     ),
   );
 
@@ -987,33 +1074,40 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
-        children: tags
-            .map(
-              (item) => SearchText(
-                fontSize: 13,
-                text: switch (item.tagType) {
-                  'bgm' => item.tagName!.replaceFirst('发现', '♫ BGM：'),
-                  'topic' => '#${item.tagName}',
-                  _ => item.tagName!,
-                },
-                onTap: switch (item.tagType) {
-                  'bgm' => (_) => Get.toNamed(
+        children: tags.map((item) {
+          final tagName = item.tagName ?? '';
+          return SearchText(
+            fontSize: 13,
+            text: switch (item.tagType) {
+              'bgm' => tagName.replaceFirst('发现', '♫ BGM：'),
+              'topic' => '#$tagName',
+              _ => tagName,
+            },
+            onTap: switch (item.tagType) {
+              'bgm' => (_) {
+                if (item.musicId case final musicId?) {
+                  Get.toNamed(
                     '/musicDetail',
-                    parameters: {'musicId': item.musicId!},
-                  ),
-                  'topic' => (_) => Get.toNamed(
+                    parameters: {'musicId': musicId},
+                  );
+                }
+              },
+              'topic' => (_) {
+                if (item.tagId case final tagId?) {
+                  Get.toNamed(
                     '/dynTopic',
-                    parameters: {'id': item.tagId!.toString()},
-                  ),
-                  _ => (tagName) => Get.toNamed(
-                    '/searchResult',
-                    parameters: {'keyword': tagName},
-                  ),
-                },
-                onLongPress: Utils.copyText,
+                    parameters: {'id': tagId.toString()},
+                  );
+                }
+              },
+              _ => (tagName) => Get.toNamed(
+                '/searchResult',
+                parameters: {'keyword': tagName},
               ),
-            )
-            .toList(),
+            },
+            onLongPress: Utils.copyText,
+          );
+        }).toList(),
       ),
     );
   }

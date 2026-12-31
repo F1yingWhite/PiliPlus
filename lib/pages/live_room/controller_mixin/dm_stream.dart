@@ -9,6 +9,11 @@ mixin _LiveDMStreamMixin
         _LiveBlockMixin {
   LiveMessageStream? _msgStream;
   LiveMessageStream? get msgStream => _msgStream;
+  bool _dmRunning = false;
+  bool _fetchingToken = false;
+  bool _hasPrefetched = false;
+  Timer? _reconnectTimer;
+  int _reconnectAttempt = 0;
 
   late final RxString title = ''.obs;
   late final RxnString onlineCount = RxnString();
@@ -26,27 +31,47 @@ mixin _LiveDMStreamMixin
     return const SizedBox.shrink();
   });
 
-  void startLiveMsgStream() {
-    if (messages.isEmpty) {
+  void startLiveMsgStream({bool isReconnect = false}) {
+    if (!isReconnect && _reconnectTimer == null) {
+      _reconnectAttempt = 0;
+    }
+    _dmRunning = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    if (!_hasPrefetched && messages.isEmpty) {
+      _hasPrefetched = true;
       prefetchDM();
       if (showSuperChat) getSuperChatMsg();
     }
-    if (_msgStream != null) {
+    if (_msgStream != null || _fetchingToken) {
       return;
     }
     if (dmInfo != null) {
       initDm(dmInfo!);
       return;
     }
+    _fetchingToken = true;
     LiveHttp.liveRoomGetDanmakuToken(roomId: roomId).then((res) {
+      _fetchingToken = false;
+      if (isClosed || !_dmRunning || _msgStream != null) {
+        return;
+      }
       if (res case Success(:final response)) {
         initDm(dmInfo = response);
+      } else {
+        _scheduleReconnect();
+      }
+    }).catchError((_) {
+      _fetchingToken = false;
+      if (!isClosed && _dmRunning) {
+        _scheduleReconnect();
       }
     });
   }
 
   Future<void> initDm(LiveDmInfoData info) async {
-    if (info.hostList.isEmpty) return;
+    if (info.hostList.isEmpty || isClosed || !_dmRunning) return;
+    _msgStream?.close();
     _msgStream =
         LiveMessageStream(
             streamToken: info.token,
@@ -55,9 +80,26 @@ mixin _LiveDMStreamMixin
             servers: info.hostList
                 .map((host) => 'wss://${host.host}:${host.wssPort}/sub')
                 .toList(),
+            onDisconnect: _scheduleReconnect,
           )
           ..addEventListener(_danmakuListener)
           ..init();
+  }
+
+  void _scheduleReconnect() {
+    _msgStream = null;
+    dmInfo = null;
+    if (isClosed || !_dmRunning || _reconnectAttempt >= 5) {
+      return;
+    }
+    _reconnectTimer?.cancel();
+    final delaySec = math.min(30, 1 << (_reconnectAttempt + 1));
+    _reconnectAttempt++;
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () {
+      _reconnectTimer = null;
+      if (isClosed || !_dmRunning || _msgStream != null) return;
+      startLiveMsgStream(isReconnect: true);
+    });
   }
 
   void addDm(dynamic msg, [DanmakuContentItem<DanmakuExtra>? item]) {
@@ -79,6 +121,8 @@ mixin _LiveDMStreamMixin
 
   @pragma('vm:notify-debugger-on-exception')
   void _danmakuListener(dynamic obj) {
+    if (isClosed || !_dmRunning) return;
+    _reconnectAttempt = 0;
     try {
       // logger.i(' 原始弹幕消息 ======> ${jsonEncode(obj)}');
       switch (obj['cmd']) {
@@ -143,10 +187,16 @@ mixin _LiveDMStreamMixin
           break;
         case 'SUPER_CHAT_MESSAGE' when showSuperChat:
           final item = SuperChatItem.fromJson(obj['data'], roomId);
+          if (superChatMsg.length >= 200) {
+            superChatMsg.removeRange(150, superChatMsg.length);
+          }
           superChatMsg.insert(0, item);
           addDm(item);
           if (!enableFSSC) return;
-          if (Platform.isAndroid && AndroidHelper.isPipMode) return;
+          if ((Platform.isAndroid && AndroidHelper.isPipMode) ||
+              (PlatformUtils.isOhos && OhosPipHelper.isActive)) {
+            return;
+          }
           if (plPlayerController.showDanmaku &&
               (isFullScreen || plPlayerController.isDesktopPip)) {
             fsSC.value = item.copyWith(
@@ -210,6 +260,10 @@ mixin _LiveDMStreamMixin
   }
 
   void stopLiveMsgStream() {
+    _dmRunning = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempt = 0;
     _msgStream?.close();
     _msgStream = null;
   }

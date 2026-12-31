@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/space/space_fav/list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class MediaListResponse {
   int? count;
@@ -8,10 +9,13 @@ class MediaListResponse {
 
   factory MediaListResponse.fromJson(Map<String, dynamic> json) {
     return MediaListResponse(
-      count: json['count'] as int?,
-      list: (json['list'] as List<dynamic>?)
-          ?.map((e) => SpaceFavItemModel.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      count: safeToInt(json['count']),
+      list: json['list'] is List
+          ? (json['list'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(SpaceFavItemModel.fromJson)
+                .toList()
+          : null,
     );
   }
 }

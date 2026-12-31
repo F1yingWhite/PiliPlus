@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/dialog/report_member.dart';
 import 'package:PiliPlus/common/widgets/dynamic_sliver_app_bar/dynamic_sliver_app_bar.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
@@ -43,7 +44,6 @@ import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -78,7 +78,7 @@ class _MemberPageState extends State<MemberPage> {
   @override
   void initState() {
     super.initState();
-    _mid = int.tryParse(Get.parameters['mid']!) ?? -1;
+    _mid = int.tryParse(Get.parameters['mid'] ?? '') ?? -1;
     _heroTag = Utils.makeHeroTag(_mid);
     _userController = Get.put(
       MemberController(mid: _mid),
@@ -101,7 +101,9 @@ class _MemberPageState extends State<MemberPage> {
   }
 
   List<Widget> _headerSliverBuilder(SpaceData? response) {
-    if (response != null) {
+    final card = response?.card;
+    final images = response?.images;
+    if (card != null && images != null) {
       return [
         DynamicSliverAppBar.medium(
           actions: _actions(),
@@ -112,8 +114,8 @@ class _MemberPageState extends State<MemberPage> {
             () => UserInfoCard(
               isOwner: _userController.mid == _userController.account.mid,
               relation: _userController.relation.value,
-              card: response.card!,
-              images: response.images!,
+              card: card,
+              images: images,
               onFollow: () => _userController.onFollow(context),
               live: _userController.live,
               silence: _userController.silence,
@@ -239,17 +241,20 @@ class _MemberPageState extends State<MemberPage> {
                   builder: (context) {
                     Widget trailing = FilledButton.tonal(
                       onPressed: () async {
+                        final sid = e.sid;
+                        if (sid == null) return;
                         final isFollow = e.isFollow;
                         final res = await UserHttp.spaceReserve(
-                          sid: e.sid!,
+                          sid: sid,
                           isFollow: isFollow,
                         );
                         if (res.isSuccess) {
                           e
                             ..total += isFollow ? -1 : 1
                             ..isFollow = !isFollow;
-                          // ignore: use_build_context_synchronously
-                          context.refresh();
+                          if (context.mounted) {
+                            context.refresh();
+                          }
                         } else {
                           res.toast();
                         }
@@ -272,7 +277,11 @@ class _MemberPageState extends State<MemberPage> {
                             ? WidgetStatePropertyAll(scheme.outline)
                             : null,
                         backgroundColor: e.isFollow
-                            ? WidgetStatePropertyAll(scheme.onInverseSurface)
+                            ? WidgetStatePropertyAll(
+                                scheme.surface == Colors.black
+                                    ? scheme.surfaceContainerHigh
+                                    : scheme.onInverseSurface,
+                              )
                             : null,
                         minimumSize: const WidgetStatePropertyAll(Size(68, 40)),
                       ),
@@ -288,7 +297,7 @@ class _MemberPageState extends State<MemberPage> {
                         children: [
                           iconButton(
                             tooltip: '预约动态',
-                            size: 32,
+                            size: 40,
                             iconSize: 20,
                             iconColor: scheme.outline,
                             icon: const Icon(Icons.open_in_browser),
@@ -303,12 +312,12 @@ class _MemberPageState extends State<MemberPage> {
                     return ListTile(
                       dense: true,
                       title: Text(
-                        e.name!,
+                        e.name ?? '',
                         style: const TextStyle(fontSize: 14),
                       ),
                       subtitle: Padding(
                         padding: const .only(top: 2.0),
-                        child: Text.rich(
+                        child: ManagedRichText(
                           style: TextStyle(fontSize: 12, color: scheme.outline),
                           TextSpan(
                             children: [
@@ -368,7 +377,12 @@ class _MemberPageState extends State<MemberPage> {
     IconButton(
       tooltip: '搜索',
       onPressed: () => Get.toNamed(
-        '/memberSearch?mid=$_mid&uname=${_userController.username}',
+        '/memberSearch',
+        parameters: {
+          'mid': '$_mid',
+          if (_userController.username != null)
+            'uname': _userController.username!,
+        },
       ),
       icon: const Icon(Icons.search_outlined),
     ),
@@ -416,7 +430,7 @@ class _MemberPageState extends State<MemberPage> {
             ],
           ),
         ),
-        if (PlatformUtils.isMobile)
+        if (Platform.isAndroid || Platform.isIOS)
           PopupMenuItem(
             onTap: _createShortcut,
             child: const Row(
@@ -583,7 +597,7 @@ class _MemberPageState extends State<MemberPage> {
     hitTestBehavior: .translucent,
     controller: _userController.tabController,
     children: _userController.tab2!.map((item) {
-      return switch (item.param!) {
+      return switch (item.param) {
         'home' => MemberHome(heroTag: _heroTag),
         'dynamic' => MemberDynamicsPage(mid: _mid),
         'contribute' => Obx(
@@ -666,8 +680,12 @@ class _MemberPageState extends State<MemberPage> {
       return;
     }
     SmartDialog.showLoading();
-    final res = await LiveHttp.liveMedalWall(mid: _mid);
-    SmartDialog.dismiss();
+    final LoadingState<MedalWallData> res;
+    try {
+      res = await LiveHttp.liveMedalWall(mid: _mid);
+    } finally {
+      SmartDialog.dismiss();
+    }
     if (res case Success(:final response)) {
       _cacheMedalData = response;
       onShow();
@@ -712,17 +730,30 @@ class _MemberPageState extends State<MemberPage> {
   }
 
   Future<void> _createShortcutAndroid() async {
+    final userAvatar = _userController.userAvatar;
+    final username = _userController.username;
+    if (userAvatar == null ||
+        userAvatar.isEmpty ||
+        username == null ||
+        username.isEmpty) {
+      return;
+    }
     try {
       SmartDialog.showLoading();
-      final file = (await CacheManager.manager.getSingleFile(
-        '${_userController.userAvatar!}@200w_200h.webp'.http2https,
-      ));
-      SmartDialog.dismiss();
+      final String path;
+      try {
+        final file = await CacheManager.manager.getSingleFile(
+          '$userAvatar@200w_200h.webp'.http2https,
+        );
+        path = file.path;
+      } finally {
+        SmartDialog.dismiss();
+      }
       PiliAndroidHelper.createShortcut(
         _userController.mid.toString(),
         'bilibili://space/${_userController.mid}',
-        _userController.username!,
-        file.path,
+        username,
+        path,
       );
     } catch (e) {
       SmartDialog.showToast(e.toString());
