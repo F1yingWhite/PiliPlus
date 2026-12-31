@@ -302,6 +302,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
   private cachedDisplayLandscape: boolean = false;
   private displayChangeCallback: ((displayId: number) => void) | null = null;
   private foldDisplayModeCallback: ((mode: display.FoldDisplayMode) => void) | null = null;
+  private foregroundRefreshTimer: number = -1;
   private mainWindow: window.Window | null = null;
   private windowSizeChangeCallback: ((size: window.Size) => void) | null = null;
   private cachedWindowWidth: number = 0;
@@ -342,6 +343,39 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   public trimMemory(): void {
     this.clearPreloader();
+  }
+
+  public onAppForeground(): void {
+    if (this.detached) return;
+    if (this.foregroundRefreshTimer !== -1) {
+      clearTimeout(this.foregroundRefreshTimer);
+      this.foregroundRefreshTimer = -1;
+    }
+    // Wait briefly for Flutter's GpuReclaim onscreen EGL surface restore to settle,
+    // then gently poke active mpv sessions via VOCTRL_EXTERNAL_RESIZE so the
+    // NativeWindow swapchain refreshes immediately after background / lockscreen.
+    this.foregroundRefreshTimer = setTimeout((): void => {
+      this.foregroundRefreshTimer = -1;
+      if (this.detached) return;
+      this.sessions.forEach((session: OhosPlayerSession): void => {
+        if (
+          session.released ||
+          session.stopped ||
+          !session.useMpv ||
+          session.mpvHandle <= 0 ||
+          !session.mpvOpened ||
+          session.audioOnly
+        ) {
+          return;
+        }
+        if (session.surfaceWidth > 0 && session.surfaceHeight > 0) {
+          try {
+            bilimpv.resize(session.mpvHandle, session.surfaceWidth, session.surfaceHeight);
+            this.touchSessionPoll(session, 1000);
+          } catch (_) {}
+        }
+      });
+    }, 120);
   }
 
   public setMainWindow(win: window.Window | null): void {
@@ -524,6 +558,10 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.detached = true;
+    if (this.foregroundRefreshTimer !== -1) {
+      clearTimeout(this.foregroundRefreshTimer);
+      this.foregroundRefreshTimer = -1;
+    }
     this.stopTicker();
     this.cleanupWindowListener();
     this.cachedWindowWidth = 0;
@@ -2380,8 +2418,20 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           session.paused = true;
         }
       } else if (ev.kind === 'audio-mode') {
+        const wasAudioOnly: boolean = session.audioOnly;
         session.audioOnly = ev.request === 1;
         session.mpvSentAudioOnly = session.audioOnly;
+        if (
+          wasAudioOnly &&
+          !session.audioOnly &&
+          session.mpvHandle > 0 &&
+          session.surfaceWidth > 0 &&
+          session.surfaceHeight > 0
+        ) {
+          try {
+            bilimpv.resize(session.mpvHandle, session.surfaceWidth, session.surfaceHeight);
+          } catch (_) {}
+        }
       } else if (ev.kind === 'end-file') {
         if (ev.errorCode < 0) {
           if (this.handleMpvError(session, ev.errorCode, '播放内核读取媒体结束失败')) {

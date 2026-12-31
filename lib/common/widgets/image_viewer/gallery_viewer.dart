@@ -29,7 +29,7 @@ import 'package:PiliPlus/common/widgets/image_viewer/viewer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/main.dart'
-    show ensureMediaKitInitialized, tmpPadding;
+    show ensureMediaKitInitialized, lockTmpPadding, unlockTmpPadding;
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/simple_video_texture.dart';
@@ -230,7 +230,7 @@ class _GalleryViewerState extends State<GalleryViewer>
       _padding = padding;
       _initHideSystemBar();
       if (_hideSystemBar) {
-        tmpPadding = padding;
+        lockTmpPadding(padding, MediaQuery.orientationOf(context));
         hideSystemBar();
       }
     }
@@ -342,6 +342,7 @@ class _GalleryViewerState extends State<GalleryViewer>
     super.dispose();
     if (_hideSystemBar) {
       showSystemBar();
+      unlockTmpPadding();
     }
   }
 

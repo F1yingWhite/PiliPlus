@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -107,6 +107,39 @@ void ensureMediaKitInitialized() {
 }
 
 EdgeInsets? tmpPadding;
+Orientation? _tmpPaddingOrientation;
+int _tmpPaddingLockCount = 0;
+Timer? _tmpPaddingReleaseTimer;
+
+/// Holds [tmpPadding] across all `MyApp._builder` rebuilds while a translucent
+/// overlay (such as `GalleryViewer`) hides system bars, preventing the visible
+/// underlying route from shifting when system bar insets collapse to zero.
+void lockTmpPadding(EdgeInsets viewPadding, Orientation orientation) {
+  _tmpPaddingReleaseTimer?.cancel();
+  _tmpPaddingReleaseTimer = null;
+  _tmpPaddingLockCount++;
+  tmpPadding = viewPadding;
+  _tmpPaddingOrientation = orientation;
+}
+
+/// Releases the [tmpPadding] hold after `showSystemBar()` is invoked, keeping
+/// it briefly until native insets return (or a short safety timeout expires)
+/// so closing the overlay does not flash-shift the background either.
+void unlockTmpPadding() {
+  if (_tmpPaddingLockCount > 0) {
+    _tmpPaddingLockCount--;
+  }
+  if (_tmpPaddingLockCount == 0) {
+    _tmpPaddingReleaseTimer?.cancel();
+    _tmpPaddingReleaseTimer = Timer(const Duration(milliseconds: 240), () {
+      _tmpPaddingReleaseTimer = null;
+      if (_tmpPaddingLockCount == 0) {
+        tmpPadding = null;
+        _tmpPaddingOrientation = null;
+      }
+    });
+  }
+}
 
 final ValueNotifier<EdgeInsets> _ohosCutoutPx = ValueNotifier<EdgeInsets>(
   EdgeInsets.zero,
@@ -405,25 +438,55 @@ class MyApp extends StatelessWidget {
     final uiScale = Pref.uiScale;
     final mediaQuery = MediaQuery.of(context);
     final textScaler = TextScaler.linear(Pref.defaultTextScale);
-    final savedTmpPadding = tmpPadding;
-    tmpPadding = null;
+    EdgeInsets? savedTmpPadding = tmpPadding;
+    if (savedTmpPadding != null) {
+      if (_tmpPaddingOrientation != null &&
+          mediaQuery.orientation != _tmpPaddingOrientation) {
+        _tmpPaddingReleaseTimer?.cancel();
+        _tmpPaddingReleaseTimer = null;
+        tmpPadding = null;
+        _tmpPaddingOrientation = null;
+        savedTmpPadding = null;
+      } else if (_tmpPaddingLockCount == 0) {
+        if (_tmpPaddingReleaseTimer == null ||
+            mediaQuery.padding.top > 0 ||
+            mediaQuery.padding.bottom > 0) {
+          _tmpPaddingReleaseTimer?.cancel();
+          _tmpPaddingReleaseTimer = null;
+          tmpPadding = null;
+          _tmpPaddingOrientation = null;
+          if (mediaQuery.padding.top > 0 || mediaQuery.padding.bottom > 0) {
+            savedTmpPadding = null;
+          }
+        }
+      }
+    }
 
     Widget buildWithCutout(EdgeInsets cutoutPx) {
       final effectiveDpr = mediaQuery.devicePixelRatio * uiScale;
       final cutoutDp = effectiveDpr > 0 && cutoutPx != EdgeInsets.zero
           ? cutoutPx / effectiveDpr
           : EdgeInsets.zero;
-      final basePadding = savedTmpPadding ??
-          (uiScale != 1.0 ? mediaQuery.padding / uiScale : mediaQuery.padding);
+      final scaledViewInsetsBottom = uiScale != 1.0
+          ? mediaQuery.viewInsets.bottom / uiScale
+          : mediaQuery.viewInsets.bottom;
+      final basePadding = savedTmpPadding != null
+          ? EdgeInsets.only(
+              left: savedTmpPadding.left,
+              top: savedTmpPadding.top,
+              right: savedTmpPadding.right,
+              bottom: math.max(
+                0.0,
+                savedTmpPadding.bottom - scaledViewInsetsBottom,
+              ),
+            )
+          : (uiScale != 1.0 ? mediaQuery.padding / uiScale : mediaQuery.padding);
       final baseViewPadding = savedTmpPadding ??
           (uiScale != 1.0
               ? mediaQuery.viewPadding / uiScale
               : mediaQuery.viewPadding);
-      final scaledViewInsetsBottom = uiScale != 1.0
-          ? mediaQuery.viewInsets.bottom / uiScale
-          : mediaQuery.viewInsets.bottom;
       final mergedPadding = cutoutDp == EdgeInsets.zero
-          ? (uiScale != 1.0 ? basePadding : savedTmpPadding)
+          ? (uiScale != 1.0 ? basePadding : (savedTmpPadding != null ? basePadding : null))
           : EdgeInsets.only(
               left: math.max(basePadding.left, cutoutDp.left),
               top: math.max(basePadding.top, cutoutDp.top),

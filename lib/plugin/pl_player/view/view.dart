@@ -372,22 +372,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       return;
     }
     if (state == .resumed) {
-      final wasBgAudioOnly =
-          _bgAudioOnlyEntered || plPlayerController.isBackgroundAudioOnly;
       _bgLifecycleEntered = false;
       _bgAudioOnlyEntered = false;
       plPlayerController.isBackgroundAudioOnly = false;
-      if (PlatformUtils.isOhos &&
-          wasBgAudioOnly &&
-          !plPlayerController.onlyPlayAudio.value) {
-        final player = plPlayerController.videoPlayerController;
-        if (player != null && !player.disposed) {
-          (player.platform as dynamic)?.setProperty(
-            'file-local-options/vid',
-            'auto',
-          );
-        }
-      }
       plPlayerController.syncWakeLock();
     }
     final route = ModalRoute.of(context);
@@ -425,18 +412,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     } else if (state == .paused || state == .detached) {
       _bgLifecycleEntered = true;
       plPlayerController.isBackgroundAudioOnly = true;
-      if (PlatformUtils.isOhos &&
-          !OhosPipHelper.isActive &&
-          !plPlayerController.onlyPlayAudio.value) {
-        final player = plPlayerController.videoPlayerController;
-        if (player != null && !player.disposed && !_bgAudioOnlyEntered) {
-          _bgAudioOnlyEntered = true;
-          (player.platform as dynamic)?.setProperty(
-            'file-local-options/vid',
-            'no',
-          );
-        }
-      }
       plPlayerController.syncWakeLock();
     }
   }
@@ -579,7 +554,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   void dispose() {
     if (_bgLifecycleEntered || _bgAudioOnlyEntered) {
       _bgLifecycleEntered = false;
-      final wasBgAudioOnly = _bgAudioOnlyEntered;
       _bgAudioOnlyEntered = false;
       final lifecycleState = WidgetsBinding.instance.lifecycleState;
       final isAppBackgrounded =
@@ -587,17 +561,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           lifecycleState == AppLifecycleState.detached;
       if (!isAppBackgrounded) {
         plPlayerController.isBackgroundAudioOnly = false;
-        if (PlatformUtils.isOhos &&
-            wasBgAudioOnly &&
-            !plPlayerController.onlyPlayAudio.value) {
-          final player = plPlayerController.videoPlayerController;
-          if (player != null && !player.disposed) {
-            (player.platform as dynamic)?.setProperty(
-              'file-local-options/vid',
-              'auto',
-            );
-          }
-        }
         plPlayerController.syncWakeLock();
       }
     }

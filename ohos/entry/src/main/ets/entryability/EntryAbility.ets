@@ -37,6 +37,11 @@ export default class EntryAbility extends FlutterAbility {
     } catch (_) {}
   }
 
+  onForeground(): void {
+    super.onForeground();
+    this.playerPlugin?.onAppForeground();
+  }
+
   onWindowStageDestroy(): void {
     this.windowStageGen++;
     this.hostMainWindow = null;

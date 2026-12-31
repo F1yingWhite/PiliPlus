@@ -1139,4 +1139,43 @@ void main() {
       },
     );
   });
+
+  group('Post-R37 Real-Device Hotfixes (Background Video Resume & Gallery Padding Lock)', () {
+    test(
+      'Background/lockscreen does not tear down video track (no file-local-options/vid=no on background) and refreshes VO on foreground',
+      () {
+        final viewSrc = _resolveRepoFile('lib/plugin/pl_player/view/view.dart').readAsStringSync();
+        expect(viewSrc, isNot(contains("'file-local-options/vid'")));
+
+        final ctrlSrc = _resolveRepoFile('lib/plugin/pl_player/controller.dart').readAsStringSync();
+        expect(ctrlSrc, isNot(contains('onlyPlayAudio.value || isBackgroundAudioOnly')));
+
+        final mpvSrc = _resolveRepoFile('ohos/entry/src/main/cpp/mpv_session.cpp').readAsStringSync();
+        expect(mpvSrc, contains('s.lastSurfaceWidth > 0 && s.lastSurfaceHeight > 0'));
+        expect(mpvSrc, contains('mpv_get_property(s.handle, "audio-pts"'));
+
+        final abilitySrc = _resolveRepoFile('ohos/entry/src/main/ets/entryability/EntryAbility.ets').readAsStringSync();
+        expect(abilitySrc, contains('this.playerPlugin?.onAppForeground()'));
+
+        final pluginSrc = _resolveRepoFile('ohos/entry/src/main/ets/bili_plugins/BiliPlayerPlugin.ets').readAsStringSync();
+        expect(pluginSrc, contains('public onAppForeground(): void'));
+        expect(pluginSrc, contains('wasAudioOnly &&'));
+      },
+    );
+
+    test(
+      'GalleryViewer holds tmpPadding via lockTmpPadding/unlockTmpPadding so underlying page does not shift on open/close',
+      () {
+        final mainSrc = _resolveRepoFile('lib/main.dart').readAsStringSync();
+        expect(mainSrc, contains('void lockTmpPadding('));
+        expect(mainSrc, contains('void unlockTmpPadding()'));
+        expect(mainSrc, contains('_tmpPaddingLockCount'));
+        expect(mainSrc, isNot(contains('final savedTmpPadding = tmpPadding;\n    tmpPadding = null;')));
+
+        final gallerySrc = _resolveRepoFile('lib/common/widgets/image_viewer/gallery_viewer.dart').readAsStringSync();
+        expect(gallerySrc, contains('lockTmpPadding(padding, MediaQuery.orientationOf(context));'));
+        expect(gallerySrc, contains('unlockTmpPadding();'));
+      },
+    );
+  });
 }

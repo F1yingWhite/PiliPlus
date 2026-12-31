@@ -1095,7 +1095,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
       extras['bili-is-live'] = isLive ? '1' : '0';
       extras['bili-exact-start'] = exactStart ? '1' : '0';
-      if (onlyPlayAudio.value || isBackgroundAudioOnly) {
+      if (onlyPlayAudio.value) {
         extras['vid'] = 'no';
       }
     }

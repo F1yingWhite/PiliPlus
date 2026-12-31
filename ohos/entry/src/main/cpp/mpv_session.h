@@ -159,6 +159,8 @@ struct Session {
     bool audioOnlyRequested = false;
     bool audioOnlyActive = false;
     int64_t videoTrackBeforeAudioOnly = -1;
+    int64_t lastSurfaceWidth = 0;
+    int64_t lastSurfaceHeight = 0;
     // Event-thread-owned. 0 = no override; -1 = failed update/reset to retry.
     double configuredDisplayFps = 0;
     std::chrono::steady_clock::time_point nextDisplayRefresh;

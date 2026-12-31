@@ -660,6 +660,34 @@ int ApplyAudioOnly(Session &s)
     if (enable ? (selected.video || !selected.audio) : !selected.video)
         return MPV_ERROR_VO_INIT_FAILED;
     s.audioOnlyActive = enable;
+    if (!enable) {
+        // Re-apply the last known EGL surface size to the newly re-initialized VO.
+        if (s.lastSurfaceWidth > 0 && s.lastSurfaceHeight > 0) {
+            const std::string size =
+                std::to_string(s.lastSurfaceWidth) + "x" + std::to_string(s.lastSurfaceHeight);
+            char *sizeVal = const_cast<char *>(size.c_str());
+            mpv_set_property_async(s.handle, 0, "ohos-surface-size", MPV_FORMAT_STRING, &sizeVal);
+        }
+        // On DASH streams with a separate external audio demuxer (`audio-files`),
+        // switching vid no -> 1 leaves the video demuxer parked at the old PTS
+        // while external audio advanced. Seek video+audio to current audio PTS
+        // so video resumes decoding immediately in sync.
+        if (s.seekable) {
+            double targetPos = -1;
+            if (mpv_get_property(s.handle, "audio-pts", MPV_FORMAT_DOUBLE, &targetPos) < 0 ||
+                !std::isfinite(targetPos) || targetPos < 0) {
+                if (mpv_get_property(s.handle, "time-pos", MPV_FORMAT_DOUBLE, &targetPos) < 0 ||
+                    !std::isfinite(targetPos) || targetPos < 0) {
+                    targetPos = -1;
+                }
+            }
+            if (targetPos >= 0) {
+                const std::string posStr = std::to_string(targetPos);
+                const char *args[] = {"seek", posStr.c_str(), "absolute+exact", nullptr};
+                mpv_command_async(s.handle, 0, args);
+            }
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(s.stateMutex);
         s.state.audioOnly = enable;
@@ -1178,6 +1206,10 @@ void ProcessControl(Session &s, const Control &control)
     }
     case ControlKind::Resize: {
         RefreshDisplayTiming(s, true);
+        if (control.width > 0 && control.height > 0) {
+            s.lastSurfaceWidth = control.width;
+            s.lastSurfaceHeight = control.height;
+        }
         const std::string size = std::to_string(control.width) + "x" + std::to_string(control.height);
         char *value = const_cast<char *>(size.c_str());
         // The OHOS fork routes this option to VOCTRL_EXTERNAL_RESIZE. No media
