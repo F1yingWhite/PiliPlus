@@ -10,10 +10,10 @@ import 'package:material_ui/material_ui.dart' show TabController;
 
 class BubbleController extends CommonListController<BubbleData, DynList>
     with GetSingleTickerProviderStateMixin {
-  BubbleController(this.categoryId);
+  BubbleController(this.categoryId, {this.tribeId});
   final Object? categoryId;
 
-  late final Object tribeId;
+  Object? tribeId;
   int? sortType;
 
   final Rxn<SortInfo> sortInfo = Rxn<SortInfo>();
@@ -24,7 +24,14 @@ class BubbleController extends CommonListController<BubbleData, DynList>
   @override
   void onInit() {
     super.onInit();
-    tribeId = Get.arguments['id'];
+    if (tribeId == null) {
+      final args = Get.arguments;
+      tribeId = args is Map ? args['id'] : null;
+    }
+    if (tribeId == null) {
+      loadingState.value = const Error('参数错误');
+      return;
+    }
     queryData();
   }
 
@@ -56,12 +63,18 @@ class BubbleController extends CommonListController<BubbleData, DynList>
   }
 
   @override
-  Future<LoadingState<BubbleData>> customGetData() => DynamicsHttp.bubble(
-    tribeId: tribeId,
-    categoryId: categoryId,
-    sortType: sortType,
-    page: page,
-  );
+  Future<LoadingState<BubbleData>> customGetData() {
+    final id = tribeId;
+    if (id == null) {
+      return Future.value(const Error('参数错误'));
+    }
+    return DynamicsHttp.bubble(
+      tribeId: id,
+      categoryId: categoryId,
+      sortType: sortType,
+      page: page,
+    );
+  }
 
   @override
   void onClose() {

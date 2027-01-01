@@ -16,7 +16,7 @@ class HistorySearchController
   @override
   Future<LoadingState<HistoryData>> customGetData() => UserHttp.searchHistory(
     pn: page,
-    keyword: editController.value.text,
+    keyword: submittedKeyword,
     account: account,
   );
 

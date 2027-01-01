@@ -1,9 +1,11 @@
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space_setting/privacy.dart';
 import 'package:PiliPlus/pages/space_setting/controller.dart';
+import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,7 +24,11 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
     final theme = Theme.of(context);
     return SimpleScaffold(
       appBar: AppBar(title: const Text('空间设置')),
-      body: Obx(() => _buildBody(theme, _controller.loadingState.value)),
+      body: ViewSafeArea.horizontal(
+        child: Obx(
+          () => _buildBody(theme, _controller.loadingState.value),
+        ).constraintWidth(),
+      ),
     );
   }
 
@@ -34,7 +40,7 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
 
   Widget _buildBody(ThemeData theme, LoadingState<Privacy?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success<Privacy?>(:final response) =>
         response == null
             ? scrollErrorWidget(onReload: _controller.onReload)
@@ -56,6 +62,7 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
                     slivers: [
                       dividerL,
                       SliverList.separated(
+                        addAutomaticKeepAlives: false,
                         itemCount: response.list1.length,
                         itemBuilder: (context, index) {
                           return _item(response.list1[index]);
@@ -64,6 +71,7 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
                       ),
                       dividerL,
                       SliverList.separated(
+                        addAutomaticKeepAlives: false,
                         itemCount: response.list2.length,
                         itemBuilder: (context, index) {
                           return _item(response.list2[index]);
@@ -72,6 +80,7 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
                       ),
                       dividerL,
                       SliverList.separated(
+                        addAutomaticKeepAlives: false,
                         itemCount: response.list3.length,
                         itemBuilder: (context, index) {
                           return _item(response.list3[index]);

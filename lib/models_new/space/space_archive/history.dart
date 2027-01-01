@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class History {
   int? progress;
   int? duration;
@@ -5,7 +7,7 @@ class History {
   History({this.progress, this.duration});
 
   factory History.fromJson(Map<String, dynamic> json) => History(
-    progress: json['progress'] as int?,
-    duration: json['duration'] as int?,
+    progress: safeToInt(json['progress']),
+    duration: safeToInt(json['duration']),
   );
 }

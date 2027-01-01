@@ -106,9 +106,15 @@ class _MemberShopState extends State<MemberShop>
                     child: FilledButton.tonal(
                       onPressed: () {
                         if (_controller.clickUrl case final clickUrl?) {
-                          final url = Uri.tryParse(
-                            clickUrl,
-                          )?.queryParameters['url'];
+                          final uri = Uri.tryParse(clickUrl);
+                          final queryUrl = uri?.queryParameters['url'];
+                          final url = (queryUrl != null && queryUrl.isNotEmpty)
+                              ? queryUrl
+                              : (uri != null &&
+                                        (uri.scheme == 'http' ||
+                                            uri.scheme == 'https')
+                                    ? clickUrl
+                                    : null);
                           if (url case final url?) {
                             Get.toNamed(
                               '/webview',

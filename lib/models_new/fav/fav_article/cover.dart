@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Cover {
   String? url;
   num? width;
@@ -13,8 +16,8 @@ class Cover {
   });
 
   factory Cover.fromJson(Map<String, dynamic> json) => Cover(
-    url: json['url'] as String?,
-    width: json['width'] as num?,
-    height: json['height'] as num?,
+    url: safeToString(json['url']),
+    width: safeToNum(json['width']),
+    height: safeToNum(json['height']),
   );
 }

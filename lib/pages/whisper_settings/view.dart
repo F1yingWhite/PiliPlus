@@ -98,25 +98,27 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
               }
               return DialogOption(
                 onPressed: () async {
-                  if (!e.selected) {
-                    if (_controller.isPending(key)) return;
+                  if (e.selected) {
                     Get.back();
+                    return;
+                  }
+                  if (_controller.isPending(key)) return;
+                  Get.back();
+                  for (final j in item.redirect.windowSelect.item) {
+                    j.selected = false;
+                  }
+                  item.redirect.selectedSummary = e.text;
+                  e.selected = true;
+                  _controller.loadingState.refresh();
+                  final settings = {key: item};
+                  final res = await _controller.onSet(settings);
+                  if (!mounted) return;
+                  if (!res) {
                     for (final j in item.redirect.windowSelect.item) {
-                      j.selected = false;
+                      j.selected = j.text == selected;
                     }
-                    item.redirect.selectedSummary = e.text;
-                    e.selected = true;
+                    item.redirect.selectedSummary = selected ?? '';
                     _controller.loadingState.refresh();
-                    final settings = {key: item};
-                    final res = await _controller.onSet(settings);
-                    if (!mounted) return;
-                    if (!res) {
-                      for (final j in item.redirect.windowSelect.item) {
-                        j.selected = j.text == selected;
-                      }
-                      item.redirect.selectedSummary = selected ?? '';
-                      _controller.loadingState.refresh();
-                    }
                   }
                 },
                 child: Text(
@@ -162,7 +164,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
   ) {
     switch (loadingState) {
       case Loading():
-        return const SizedBox.shrink();
+        return m3eLoading;
       case Success<PbMap<int, Setting>>(:final response):
         final divider = Divider(
           height: 1,
@@ -176,6 +178,7 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
               slivers: [
                 ViewSliverSafeArea.bottom(
                   sliver: SliverList.separated(
+                    addAutomaticKeepAlives: false,
                     itemCount: keys.length,
                     itemBuilder: (context, index) {
                       final key = keys[index];

@@ -102,6 +102,7 @@ class _WhisperPageState extends State<WhisperPage> {
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          controller: _controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
@@ -131,7 +132,9 @@ class _WhisperPageState extends State<WhisperPage> {
             indent: 72,
             endIndent: 20,
             height: 0,
-            color: Colors.grey.withValues(alpha: 0.1),
+            color: theme.colorScheme.outlineVariant.withValues(
+              alpha: theme.colorScheme.surface == Colors.black ? 0.35 : 0.25,
+            ),
           );
           return SliverList.separated(
             addAutomaticKeepAlives: false,

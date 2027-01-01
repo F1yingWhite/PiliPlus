@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
@@ -91,15 +93,16 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
 
   @override
   void initState() {
-    final args = Get.arguments as Map?;
-    final type = args?['type'] as ArticleType? ?? .opus;
-    final id = args?['id']?.toString() ?? '';
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    final type = args['type'] is ArticleType
+        ? args['type'] as ArticleType
+        : ArticleType.opus;
+    final id = args['id']?.toString() ?? '';
     controller = Get.putOrFind(
       ArticleController.new,
       tag: '${type.name}$id',
     );
-    if (args?.containsKey('viewComment') == true ||
-        controller.rootRpId != null) {
+    if (args.containsKey('viewComment') || controller.rootRpId != null) {
       _centerKey = UniqueKey();
     }
     super.initState();
@@ -135,7 +138,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                 child: SliverToBoxAdapter(
                   child: Divider(
                     thickness: 8,
-                    color: colorScheme.outline.withValues(alpha: 0.05),
+                    color: colorScheme.dividerBorderColor,
                   ),
                 ),
               ),
@@ -432,7 +435,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       tapTargetSize: .padded,
       overlayColor: overlayColor(outline),
       foregroundColor: WidgetStatePropertyAll(outline),
-      padding: const WidgetStatePropertyAll(.symmetric(horizontal: 15)),
+      padding: const WidgetStatePropertyAll(.symmetric(horizontal: 6)),
     );
 
     return Builder(
@@ -479,7 +482,15 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
               return TextButton.icon(
                 style: btnStyle,
                 onPressed: onPressed,
-                label: Text(count, style: TextStyle(color: color)),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    count,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: color),
+                  ),
+                ),
                 icon: Icon(
                   status ? (activatedIcon ?? icon) : icon,
                   size: 16,
@@ -498,7 +509,9 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                     color: colorScheme.surface,
                     border: Border(
                       top: BorderSide(
-                        color: colorScheme.outline.withValues(alpha: 0.08),
+                        color: colorScheme.surface == Colors.black
+                            ? colorScheme.outlineVariant.withValues(alpha: 0.22)
+                            : colorScheme.outline.withValues(alpha: 0.08),
                       ),
                     ),
                   ),
@@ -595,6 +608,9 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
     );
   }
 
+  static const int _kMaxLongPicPixels = 1048576; // Hard 4.0 MB RGBA ceiling
+  static const double _kOhosMaxImageDpr = 2.25;
+
   Widget _buildImageGallery(List<Pic> pics) {
     final validPics = pics.where((e) => e.url?.isNotEmpty == true).toList();
     if (validPics.isEmpty) return const SizedBox.shrink();
@@ -611,22 +627,79 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
           itemBuilder: (context, index) {
             final pic = validPics[index];
             final url = pic.url!;
-            Widget child = CachedNetworkImage(
-              gaplessPlayback: true,
-              fit: pic.isLongPic == true ? .cover : null,
-              imageUrl: ImageUtils.thumbnailUrl(url, quality: 60),
-              fadeInDuration: const Duration(milliseconds: 120),
-              fadeOutDuration: const Duration(milliseconds: 120),
-              placeholder: (_, _) => Image.asset(
-                Assets.loading,
+            final isLongPic = pic.isLongPic == true;
+            final picW = pic.width;
+            final picH = pic.height;
+            final rawDpr = MediaQuery.devicePixelRatioOf(context);
+            final capOhosDpr =
+                PlatformUtils.isOhos && rawDpr > _kOhosMaxImageDpr;
+            final effectiveDpr = capOhosDpr ? _kOhosMaxImageDpr : rawDpr;
+            Widget child;
+            if (isLongPic &&
+                picW != null &&
+                picW > 0 &&
+                picH != null &&
+                picH > 0) {
+              final displayW = math.min(
+                MediaQuery.sizeOf(context).width,
+                picW,
+              );
+              final reqW = math
+                  .min((displayW * effectiveDpr).ceil(), picW.ceil())
+                  .clamp(64, 720);
+              final minW = math.min(120, reqW);
+              final cappedW = math.min(
+                reqW,
+                math
+                    .sqrt(_kMaxLongPicPixels * picW / picH)
+                    .floor()
+                    .clamp(minW, reqW),
+              );
+              child = Image(
+                image: ResizeImage(
+                  CachedNetworkImageProvider(
+                    ImageUtils.thumbnailUrl(url, quality: 60),
+                  ),
+                  width: cappedW,
+                ),
+                fit: .cover,
                 gaplessPlayback: true,
-                cacheWidth: 160,
-              ),
-            );
-            if (PlatformUtils.isOhos &&
-                MediaQuery.devicePixelRatioOf(context) > 2.25) {
+                filterQuality: .low,
+                frameBuilder: (_, imageChild, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded || frame != null) {
+                    return imageChild;
+                  }
+                  return Image.asset(
+                    Assets.loading,
+                    gaplessPlayback: true,
+                    cacheWidth: 160,
+                  );
+                },
+                errorBuilder: (_, _, _) => Image.asset(
+                  Assets.loading,
+                  gaplessPlayback: true,
+                  cacheWidth: 160,
+                ),
+              );
+            } else {
+              child = CachedNetworkImage(
+                gaplessPlayback: true,
+                fit: isLongPic ? .cover : null,
+                imageUrl: ImageUtils.thumbnailUrl(url, quality: 60),
+                fadeInDuration: const Duration(milliseconds: 120),
+                fadeOutDuration: const Duration(milliseconds: 120),
+                placeholder: (_, _) => Image.asset(
+                  Assets.loading,
+                  gaplessPlayback: true,
+                  cacheWidth: 160,
+                ),
+              );
+            }
+            if (capOhosDpr) {
               child = MediaQuery(
-                data: const MediaQueryData(devicePixelRatio: 2.25),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(devicePixelRatio: _kOhosMaxImageDpr),
                 child: child,
               );
             }

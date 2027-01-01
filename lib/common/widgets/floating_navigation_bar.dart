@@ -347,9 +347,13 @@ class _NavigationDestinationInfo extends InheritedWidget {
   @override
   bool updateShouldNotify(_NavigationDestinationInfo oldWidget) {
     return index != oldWidget.index ||
+        selectedIndex != oldWidget.selectedIndex ||
         totalNumberOfDestinations != oldWidget.totalNumberOfDestinations ||
         selectedAnimation != oldWidget.selectedAnimation ||
         labelBehavior != oldWidget.labelBehavior ||
+        indicatorColor != oldWidget.indicatorColor ||
+        labelTextStyle != oldWidget.labelTextStyle ||
+        labelPadding != oldWidget.labelPadding ||
         onTap != oldWidget.onTap;
   }
 }
@@ -408,9 +412,9 @@ class NavigationIndicator extends StatelessWidget {
                       shape: _kNavigationShape,
                       color: color ?? Theme.of(context).colorScheme.secondary,
                     ),
-                    child: const SizedBox(
-                      width: _kIndicatorWidth,
-                      height: _kIndicatorHeight,
+                    child: SizedBox(
+                      width: width,
+                      height: height,
                     ),
                   ),
                 );

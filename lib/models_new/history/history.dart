@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class History {
   int? oid;
   int? epid;
@@ -15,12 +18,15 @@ class History {
     this.business,
   });
 
-  factory History.fromJson(Map<String, dynamic> json) => History(
-    oid: json['oid'],
-    epid: json['epid'],
-    bvid: json['bvid'],
-    page: json['page'],
-    cid: json['cid'] == 0 ? null : json['cid'],
-    business: json['business'],
-  );
+  factory History.fromJson(Map<String, dynamic> json) {
+    final cid = safeToInt(json['cid']);
+    return History(
+      oid: safeToInt(json['oid']),
+      epid: safeToInt(json['epid']),
+      bvid: safeToString(json['bvid']),
+      page: safeToInt(json['page']),
+      cid: cid == 0 ? null : cid,
+      business: safeToString(json['business']),
+    );
+  }
 }

@@ -1,5 +1,4 @@
 import 'dart:async' show StreamSubscription, Timer;
-import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
@@ -42,6 +41,10 @@ mixin BlockMixin on GetxController {
   StreamSubscription<Duration>? get blockListener => _blockListener;
   late final List<SegmentModel> _segmentList = <SegmentModel>[];
   late final RxList<Segment> segmentProgressList = <Segment>[].obs;
+  List<SegmentModel>? _pendingSBList;
+  bool _isSkipping = false;
+  String? _lastSkipUuid;
+  DateTime? _lastSkipAt;
 
   Timer? _skipTimer;
   late final listKey = GlobalKey<AnimatedListState>();
@@ -85,18 +88,38 @@ mixin BlockMixin on GetxController {
 
   Future<void> initSkip() async {
     if (isClosed) return;
+    final pending = _pendingSBList;
+    final duration = timeLength;
+    if (pending != null &&
+        pending.isNotEmpty &&
+        duration != null &&
+        duration > 0) {
+      _pendingSBList = null;
+      _applyParsedSegments(pending, duration);
+    }
     if (_segmentList.isNotEmpty) {
+      final p = player;
+      if (p == null) return;
       final token = ++_initSkipToken;
       _blockListener?.cancel();
       _blockListener = null;
-      try {
-        await player?.stream.buffer.first;
-      } catch (_) {
-        return;
+      if (!isFileSource &&
+          p.state.buffer <= Duration.zero &&
+          p.state.position <= Duration.zero) {
+        try {
+          await p.stream.buffer.first.timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => Duration.zero,
+          );
+        } catch (_) {
+          return;
+        }
       }
       if (isClosed || token != _initSkipToken) return;
+      final currentPlayer = player;
+      if (currentPlayer == null) return;
       _blockListener?.cancel();
-      _blockListener = player?.stream.position.listen(_onPosChanged);
+      _blockListener = currentPlayer.stream.position.listen(_onPosChanged);
     }
   }
 
@@ -105,19 +128,32 @@ mixin BlockMixin on GetxController {
     if (currentPos != _lastBlockPos) {
       _lastBlockPos = currentPos;
       final msPos = position.inMilliseconds;
+      var skipped = false;
       for (SegmentModel item in _segmentList) {
         // if (kDebugMode) {
         //   debugPrint(
         //       '${position.inSeconds},,${item.segment.first},,${item.segment.second},,${item.skipType.name},,${item.hasSkipped}');
         // }
         if (msPos >= item.segment.$1 && msPos < item.segment.$2) {
+          if (skipped) continue;
           switch (item.skipType) {
             case SkipType.alwaysSkip:
-              onSkip(item);
+              final now = DateTime.now();
+              if (!_isSkipping &&
+                  (_lastSkipUuid != item.uuid ||
+                      _lastSkipAt == null ||
+                      now.difference(_lastSkipAt!) >=
+                          const Duration(seconds: 2))) {
+                _lastSkipUuid = item.uuid;
+                _lastSkipAt = now;
+                skipped = true;
+                onSkip(item);
+              }
               break;
             case SkipType.skipOnce:
               if (!item.hasSkipped) {
                 item.hasSkipped = true;
+                skipped = true;
                 onSkip(item);
               }
               break;
@@ -130,7 +166,6 @@ mixin BlockMixin on GetxController {
             default:
               break;
           }
-          break;
         } else {
           switch (item.skipType) {
             case .skipManually:
@@ -142,50 +177,60 @@ mixin BlockMixin on GetxController {
     }
   }
 
+  void _applyParsedSegments(List<SegmentModel> segments, num duration) {
+    for (final segmentModel in segments) {
+      if (segmentModel.segment == const (0, 0)) {
+        videoLabel?.value +=
+            '${videoLabel!.value.isNotEmpty ? '/' : ''}${segmentModel.segmentType.title}';
+      }
+    }
+
+    _segmentList.addAll(segments);
+
+    // _segmentProgressList
+    segmentProgressList.addAll(
+      segments.map((e) {
+        double start = (e.segment.$1 / duration).clamp(0.0, 1.0);
+        double end = (e.segment.$2 / duration).clamp(0.0, 1.0);
+        return Segment(
+          start: start,
+          end: end,
+          color: blockConfig._getColor(e.segmentType),
+        );
+      }),
+    );
+  }
+
   void handleSBData(List<SegmentItemModel> list) {
     if (isClosed) return;
 
     if (list.isNotEmpty) {
       try {
         final duration = list.first.videoDuration ?? timeLength;
-        if (duration == null || duration <= 0) return;
         // segmentList
-        _segmentList.addAll(
-          list
-              .where(
-                (item) =>
-                    blockConfig.enableList.contains(item.category) &&
-                    item.segment.length >= 2 &&
-                    item.segment[1] >= item.segment[0],
-              )
-              .map(
-                (item) {
-                  final segmentModel = SegmentModel.fromItemModel(
-                    item,
-                    isBlock ? blockConfig : null,
-                  );
-                  if (segmentModel.segment == const (0, 0)) {
-                    videoLabel?.value +=
-                        '${videoLabel!.value.isNotEmpty ? '/' : ''}${segmentModel.segmentType.title}';
-                  }
-
-                  return segmentModel;
-                },
+        final parsed = list
+            .where(
+              (item) =>
+                  blockConfig.enableList.contains(item.category) &&
+                  item.segment.length >= 2 &&
+                  item.segment[1] >= item.segment[0],
+            )
+            .map(
+              (item) => SegmentModel.fromItemModel(
+                item,
+                isBlock ? blockConfig : null,
               ),
-        );
+            )
+            .toList();
 
-        // _segmentProgressList
-        segmentProgressList.addAll(
-          _segmentList.map((e) {
-            double start = (e.segment.$1 / duration).clamp(0.0, 1.0);
-            double end = (e.segment.$2 / duration).clamp(0.0, 1.0);
-            return Segment(
-              start: start,
-              end: end,
-              color: blockConfig._getColor(e.segmentType),
-            );
-          }),
-        );
+        if (parsed.isEmpty) return;
+
+        if (duration == null || duration <= 0) {
+          (_pendingSBList ??= <SegmentModel>[]).addAll(parsed);
+          return;
+        }
+
+        _applyParsedSegments(parsed, duration);
 
         if (_blockListener == null && (autoPlay || preInitPlayer)) {
           initSkip();
@@ -251,7 +296,10 @@ mixin BlockMixin on GetxController {
 
   Future<void> onSkip(SegmentModel item, {bool isSkip = true}) async {
     try {
-      await onSeek(Duration(milliseconds: item.segment.$2));
+      _isSkipping = true;
+      await onSeek(
+        Duration(milliseconds: isSkip ? item.segment.$2 : item.segment.$1),
+      );
       if (isClosed) return;
       if (isSkip) {
         _skipToast(item);
@@ -266,6 +314,8 @@ mixin BlockMixin on GetxController {
       } else {
         _showBlockToast('跳转失败');
       }
+    } finally {
+      _isSkipping = false;
     }
   }
 
@@ -489,34 +539,37 @@ mixin BlockMixin on GetxController {
       listData.clear();
     }
     _lastBlockPos = null;
+    _pendingSBList = null;
+    _isSkipping = false;
+    _lastSkipUuid = null;
+    _lastSkipAt = null;
     videoLabel?.value = '';
     _segmentList.clear();
     segmentProgressList.clear();
   }
 
   Duration? getFirstSegment([int pos = 0]) {
+    final initialPos = pos;
     for (var i in _segmentList..sort()) {
       final (start, end) = i.segment;
-      if (start == end) {
+      if (end <= start) {
         continue;
       } else if (start - pos < 100) {
-        if (switch (i.skipType) {
-          .alwaysSkip => true,
-          .skipOnce => !i.hasSkipped,
-          _ => false,
-        }) {
+        if (end > pos &&
+            switch (i.skipType) {
+              .alwaysSkip => true,
+              .skipOnce => !i.hasSkipped,
+              _ => false,
+            }) {
           _skipToast(i);
           i.hasSkipped = true;
-          pos = math.max(pos, i.segment.$2);
+          pos = end;
         }
       } else {
         break;
       }
     }
-    if (pos != 0) {
-      return Duration(milliseconds: pos);
-    }
-    return null;
+    return pos > initialPos ? Duration(milliseconds: pos) : null;
   }
 
   @override

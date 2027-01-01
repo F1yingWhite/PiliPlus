@@ -9,9 +9,9 @@ import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/scroll_offset_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:collection/collection.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart'
     show ExtendedNestedScrollController;
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:get/get.dart';
 
@@ -93,7 +93,9 @@ class LocalIntroController extends CommonIntroController {
       if (playCtr.playRepeat == .listCycle) {
         if (list.length == 1) {
           if (playCtr.videoPlayerController case final ctr?) {
-            ctr.seek(Duration.zero).whenComplete(ctr.play);
+            ctr.seek(Duration.zero).whenComplete(() {
+              if (!isClosed && !ctr.disposed) ctr.play();
+            });
           }
         } else {
           playIndex(0);
@@ -117,8 +119,12 @@ class LocalIntroController extends CommonIntroController {
   void playIndex(
     int index, {
     BiliDownloadEntryInfo? entry,
+    bool autoPlay = true,
   }) {
     entry ??= list[index];
+    if (autoPlay) {
+      videoDetailCtr.autoPlay = true;
+    }
     videoDetailCtr
       ..onReset()
       ..cover.value = entry.cover
@@ -137,10 +143,11 @@ class LocalIntroController extends CommonIntroController {
   }
 
   void onVideoDetailChange(BiliDownloadEntryInfo entry) {
-    videoPlayerServiceHandler?.onVideoDetailChange(entry, entry.cid, heroTag);
+    notifyVideoDetailChange(entry, entry.cid, heroTag);
   }
 
   void jumpToCurr([_]) {
+    if (isClosed) return;
     final (double offset, double remain) = calcFixedItemOffset(
       index: index.rawValue,
       itemCount: list.length,
@@ -161,7 +168,8 @@ class LocalIntroController extends CommonIntroController {
           final position =
               (state.innerController as ExtendedNestedScrollController)
                   .nestedPositions
-                  .first;
+                  .firstOrNull;
+          if (position == null) return;
           final adjustOffset = adjustScrollOffset(
             offset: offset,
             remain: remain,
@@ -170,8 +178,6 @@ class LocalIntroController extends CommonIntroController {
           position.localJumpTo(adjustOffset);
         }
       }
-    } catch (_) {
-      if (kDebugMode) rethrow;
-    }
+    } catch (_) {}
   }
 }

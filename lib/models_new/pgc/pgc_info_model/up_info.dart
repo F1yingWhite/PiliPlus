@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class UpInfo {
   String? avatar;
   int? mid;
@@ -10,8 +13,8 @@ class UpInfo {
   });
 
   factory UpInfo.fromJson(Map<String, dynamic> json) => UpInfo(
-    avatar: json['avatar'] as String?,
-    mid: json['mid'] as int?,
-    uname: json['uname'] as String?,
+    avatar: safeToString(json['avatar']),
+    mid: safeToInt(json['mid']),
+    uname: safeToString(json['uname']),
   );
 }

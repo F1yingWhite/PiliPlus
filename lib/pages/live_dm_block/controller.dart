@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 class LiveDmBlockController extends GetxController
     with GetSingleTickerProviderStateMixin {
-  final roomId = Get.parameters['roomId']!;
+  final roomId = Get.parameters['roomId'] ?? '';
   LiveRoomController? _controller;
 
   @override
@@ -24,10 +24,13 @@ class LiveDmBlockController extends GetxController
   late final TabController tabController;
 
   bool _isLoaded = false;
+  bool _isAdding = false;
+  final Set<Object> _removingItems = <Object>{};
   final RxList<String> keywordList = <String>[].obs;
   final RxList<ShieldUserList> shieldUserList = <ShieldUserList>[].obs;
 
   Future<void> queryData() async {
+    if (roomId.isEmpty) return;
     final res = await LiveHttp.getLiveInfoByUser(roomId);
     if (isClosed) return;
     if (res case Success(:final response)) {
@@ -56,51 +59,74 @@ class LiveDmBlockController extends GetxController
   }
 
   Future<void> addShieldKeyword(bool isKeyword, String value) async {
+    if (roomId.isEmpty || _isAdding) return;
     if (isKeyword) {
-      final res = await LiveHttp.addShieldKeyword(keyword: value);
-      if (isClosed) return;
-      if (res.isSuccess) {
-        keywordList.insert(0, value);
-      } else {
-        res.toast();
-      }
+      if (keywordList.contains(value)) return;
     } else {
-      final res = await LiveHttp.liveShieldUser(
-        uid: value,
-        roomid: roomId,
-        type: 1,
-      );
-      if (isClosed) return;
-      if (res case Success(:final response)) {
-        shieldUserList.insert(0, response);
+      final uid = int.tryParse(value);
+      if (uid != null && shieldUserList.any((e) => e.uid == uid)) return;
+    }
+    _isAdding = true;
+    try {
+      if (isKeyword) {
+        final res = await LiveHttp.addShieldKeyword(keyword: value);
+        if (isClosed) return;
+        if (res.isSuccess) {
+          if (!keywordList.contains(value)) {
+            keywordList.insert(0, value);
+          }
+        } else {
+          res.toast();
+        }
       } else {
-        res.toast();
+        final res = await LiveHttp.liveShieldUser(
+          uid: value,
+          roomid: roomId,
+          type: 1,
+        );
+        if (isClosed) return;
+        if (res case Success(:final response)) {
+          if (!shieldUserList.any((e) => e.uid == response.uid)) {
+            shieldUserList.insert(0, response);
+          }
+        } else {
+          res.toast();
+        }
       }
+    } finally {
+      _isAdding = false;
     }
   }
 
   Future<void> onRemove(int index, Object item) async {
     assert(item is ShieldUserList || item is String);
-    if (item is ShieldUserList) {
-      final res = await LiveHttp.liveShieldUser(
-        uid: item.uid,
-        roomid: roomId,
-        type: 0,
-      );
-      if (isClosed) return;
-      if (res.isSuccess) {
-        shieldUserList.remove(item);
+    if (roomId.isEmpty) return;
+    final Object key = item is ShieldUserList ? item.uid : item;
+    if (!_removingItems.add(key)) return;
+    try {
+      if (item is ShieldUserList) {
+        final res = await LiveHttp.liveShieldUser(
+          uid: item.uid,
+          roomid: roomId,
+          type: 0,
+        );
+        if (isClosed) return;
+        if (res.isSuccess) {
+          shieldUserList.remove(item);
+        } else {
+          res.toast();
+        }
       } else {
-        res.toast();
+        final res = await LiveHttp.delShieldKeyword(keyword: item as String);
+        if (isClosed) return;
+        if (res.isSuccess) {
+          keywordList.remove(item);
+        } else {
+          res.toast();
+        }
       }
-    } else {
-      final res = await LiveHttp.delShieldKeyword(keyword: item as String);
-      if (isClosed) return;
-      if (res.isSuccess) {
-        keywordList.remove(item);
-      } else {
-        res.toast();
-      }
+    } finally {
+      _removingItems.remove(key);
     }
   }
 

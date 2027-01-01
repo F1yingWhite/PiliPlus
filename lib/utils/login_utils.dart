@@ -30,7 +30,8 @@ abstract final class LoginUtils {
       PlatformUtils.isOhos || Platform.isWindows;
 
   static bool _webViewActivated = false;
-  static bool _webCookieDirty = false;
+  static bool _webCookieDirty = Platform.isAndroid;
+  static bool _needsClearBeforeSet = false;
   static Future<void>? _webViewReadyInFlight;
 
   static bool get isWebViewActivated => _webViewActivated;
@@ -45,6 +46,10 @@ abstract final class LoginUtils {
       return !_webViewActivated ||
           _webViewReadyInFlight != null ||
           (_webCookieDirty && Accounts.main.isLogin);
+    }
+    if (Platform.isAndroid) {
+      return Accounts.main.isLogin &&
+          (_webCookieDirty || _webViewReadyInFlight != null);
     }
     return needsOhosWebCookieSync;
   }
@@ -61,18 +66,21 @@ abstract final class LoginUtils {
   }
 
   static Future<void> ensureWebViewReady() async {
-    if (!_isLazyWebViewPlatform) return;
+    if (!_isLazyWebViewPlatform && !Platform.isAndroid) return;
     if (Platform.isWindows) {
       final env = await ensureWebViewEnvironment();
       if (env == null) {
         if (isWebViewEnvironmentInitialized) {
           _webViewActivated = true;
           _webCookieDirty = false;
+          _needsClearBeforeSet = false;
         }
         return;
       }
     }
-    _webViewActivated = true;
+    if (_isLazyWebViewPlatform) {
+      _webViewActivated = true;
+    }
     for (var pass = 0; pass < 3; pass++) {
       final existing = _webViewReadyInFlight;
       if (existing != null) {
@@ -84,28 +92,47 @@ abstract final class LoginUtils {
       }
       if (!_webCookieDirty || !Accounts.main.isLogin) return;
       try {
-        await setWebCookie(Accounts.main, true);
+        await setWebCookie(
+          account: Accounts.main,
+          force: true,
+          clearBeforeSet: _needsClearBeforeSet,
+        );
       } catch (_) {}
       if (!_webCookieDirty || !Accounts.main.isLogin) return;
     }
   }
 
-  static FutureOr setWebCookie([Account? account, bool force = false]) {
+  static FutureOr setWebCookie({
+    Account? account,
+    bool force = false,
+    bool clearBeforeSet = false,
+  }) {
     if (Platform.isLinux) return null;
     if (_isLazyWebViewPlatform && !force && !_webViewActivated) {
       _webCookieDirty = true;
+      if (clearBeforeSet) {
+        _needsClearBeforeSet = true;
+      }
       return null;
     }
+    final shouldClear = clearBeforeSet || _needsClearBeforeSet;
+    _needsClearBeforeSet = false;
     if (_isLazyWebViewPlatform) {
       if (!Platform.isWindows) {
         _webViewActivated = true;
       }
       _webCookieDirty = false;
     }
-    return _applyWebCookie(account);
+    return _applyWebCookie(
+      account: account,
+      clearBeforeSet: shouldClear,
+    );
   }
 
-  static Future<void> _applyWebCookie([Account? account]) {
+  static Future<void> _applyWebCookie({
+    Account? account,
+    bool clearBeforeSet = false,
+  }) {
     final prev = _webViewReadyInFlight;
     late final Future<void> tracked;
     tracked = Future<void>.sync(() async {
@@ -115,10 +142,17 @@ abstract final class LoginUtils {
         } catch (_) {}
       }
       try {
-        await _applyWebCookieImpl(account);
+        await _applyWebCookieImpl(
+          account: account,
+          clearBeforeSet: clearBeforeSet,
+        );
       } catch (_) {
-        if (_isLazyWebViewPlatform && Accounts.main.isLogin) {
+        if ((_isLazyWebViewPlatform || Platform.isAndroid) &&
+            Accounts.main.isLogin) {
           _webCookieDirty = true;
+          if (clearBeforeSet) {
+            _needsClearBeforeSet = true;
+          }
         }
         rethrow;
       }
@@ -131,7 +165,10 @@ abstract final class LoginUtils {
     return tracked;
   }
 
-  static Future<void> _applyWebCookieImpl([Account? account]) async {
+  static Future<void> _applyWebCookieImpl({
+    Account? account,
+    bool clearBeforeSet = false,
+  }) async {
     if (Platform.isWindows) {
       final env = await ensureWebViewEnvironment();
       if (env == null) {
@@ -139,6 +176,9 @@ abstract final class LoginUtils {
           _webViewActivated = true;
         } else if (Accounts.main.isLogin) {
           _webCookieDirty = true;
+          if (clearBeforeSet) {
+            _needsClearBeforeSet = true;
+          }
         }
         return;
       }
@@ -148,16 +188,14 @@ abstract final class LoginUtils {
     final webManager = web.CookieManager.instance(
       webViewEnvironment: webViewEnvironment,
     );
+    if (clearBeforeSet) {
+      await webManager.deleteAllCookies().catchError((_) => false);
+    }
     await Future.wait(
       cookies.map((cookie) async {
         final rawDomain = (cookie.domain ?? '').trim();
-        final String cookieUrl;
-        if (PlatformUtils.isOhos || Platform.isWindows) {
-          final host = rawDomain.replaceFirst(_leadingDotsRe, '');
-          cookieUrl = 'https://${host.isNotEmpty ? host : 'bilibili.com'}';
-        } else {
-          cookieUrl = rawDomain;
-        }
+        final host = rawDomain.replaceFirst(_leadingDotsRe, '');
+        final cookieUrl = 'https://${host.isNotEmpty ? host : 'bilibili.com'}';
         try {
           await webManager.setCookie(
             url: web.WebUri(cookieUrl),
@@ -171,18 +209,41 @@ abstract final class LoginUtils {
         } catch (_) {}
       }),
     );
+    if (Platform.isAndroid) {
+      _webCookieDirty = false;
+    }
   }
 
   static Future<void> onLoginMain() async {
     final account = Accounts.main;
-    final res = await UserHttp.userInfo();
-    if (res case Success(:final response)) {
-      final cookieSync = setWebCookie(account);
-      if (cookieSync is Future) {
-        unawaited(cookieSync.catchError((_) {}));
+    if (!account.isLogin) return;
+    var res = await UserHttp.userInfo();
+    if (!identical(Accounts.main, account)) return;
+    final isUnauth = switch (res) {
+      Success(:final response) => response.isLogin != true,
+      _ => res.toString() == '账号未登录',
+    };
+    if (isUnauth &&
+        account is LoginAccount &&
+        account.accessKey != null &&
+        account.refresh != null) {
+      final refreshed = await account.refreshTokenIfNeeded(force: true);
+      if (!identical(Accounts.main, account)) return;
+      if (refreshed) {
+        res = await UserHttp.userInfo();
+        if (!identical(Accounts.main, account)) return;
       }
-      RequestUtils.syncHistoryStatus();
+    }
+    if (res case Success(:final response)) {
       if (response.isLogin == true) {
+        RequestUtils.syncHistoryStatus();
+        final cookieSync = setWebCookie(
+          account: account,
+          clearBeforeSet: true,
+        );
+        if (cookieSync is Future) {
+          unawaited(cookieSync.catchError((_) {}));
+        }
         final accountService = Get.find<AccountService>()
           ..face.value = response.face ?? '';
 
@@ -196,16 +257,24 @@ abstract final class LoginUtils {
         if (response != Pref.userInfoCache) {
           await GStorage.userInfo.put('userInfoCache', response);
         }
+      } else if (identical(Accounts.main, account)) {
+        await Accounts.deleteAll({account});
+        SmartDialog.showNotify(
+          msg: '登录失败，请检查cookie是否正确，账号未登录',
+          notifyType: .warning,
+        );
       }
     } else {
       // 获取用户信息失败
       final errMsg = res.toString();
       if (errMsg == '账号未登录') {
-        await Accounts.deleteAll({account});
-        SmartDialog.showNotify(
-          msg: '登录失败，请检查cookie是否正确，$errMsg',
-          notifyType: .warning,
-        );
+        if (identical(Accounts.main, account)) {
+          await Accounts.deleteAll({account});
+          SmartDialog.showNotify(
+            msg: '登录失败，请检查cookie是否正确，$errMsg',
+            notifyType: .warning,
+          );
+        }
       } else {
         SmartDialog.showToast(errMsg);
       }
@@ -238,6 +307,7 @@ abstract final class LoginUtils {
 
   static Future<void> onLogoutMain() async {
     _webCookieDirty = false;
+    _needsClearBeforeSet = false;
     Get.find<AccountService>()
       ..face.value = ''
       ..isLogin.value = false;

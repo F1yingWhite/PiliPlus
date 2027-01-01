@@ -70,8 +70,7 @@ class RenderSliverPinnedDynamicHeader extends RenderSliverSingleBoxAdapter {
   double _maxExtent;
   double get maxExtent => _maxExtent;
   set maxExtent(double value) {
-    // removed
-    // if (_maxExtent == value) return;
+    if (_maxExtent == value) return;
     _maxExtent = value;
     markNeedsLayout();
   }
@@ -88,24 +87,26 @@ class RenderSliverPinnedDynamicHeader extends RenderSliverSingleBoxAdapter {
     );
     final double childExtent = child!.size.height;
     final double effectiveRemainingPaintExtent = math.max(
-      0,
-      constraints.remainingPaintExtent - constraints.overlap,
+      0.0,
+      constraints.remainingPaintExtent - math.max(0.0, constraints.overlap),
+    );
+    final double paintExtent = math.min(
+      childExtent,
+      effectiveRemainingPaintExtent,
     );
     final double layoutExtent = clampDouble(
       maxExtent - constraints.scrollOffset,
       0.0,
-      effectiveRemainingPaintExtent,
+      paintExtent,
     );
     geometry = SliverGeometry(
       scrollExtent: maxExtent,
       paintOrigin: constraints.overlap,
-      paintExtent: math.min(childExtent, effectiveRemainingPaintExtent),
+      paintExtent: paintExtent,
       layoutExtent: layoutExtent,
-      maxPaintExtent: maxExtent,
+      maxPaintExtent: math.max(maxExtent, minExtent),
       maxScrollObstructionExtent: minExtent,
-      cacheExtent: layoutExtent > 0.0
-          ? -constraints.cacheOrigin + layoutExtent
-          : layoutExtent,
+      cacheExtent: calculateCacheOffset(constraints, from: 0.0, to: maxExtent),
       hasVisualOverflow: false,
     );
   }

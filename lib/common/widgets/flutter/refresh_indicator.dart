@@ -227,6 +227,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
   late Animation<Color?> _valueColor;
 
   RefreshIndicatorStatus? _status;
+  Completer<void>? _pendingRefreshCompleter;
   late Future<void> _pendingRefreshFuture;
   double? _dragOffset;
   late Color _effectiveValueColor;
@@ -280,6 +281,11 @@ class RefreshIndicatorState extends State<RefreshIndicator>
   @protected
   @override
   void dispose() {
+    if (_pendingRefreshCompleter case final completer?
+        when !completer.isCompleted) {
+      completer.complete();
+    }
+    _pendingRefreshCompleter = null;
     _positionController.dispose();
     _scaleController.dispose();
     super.dispose();
@@ -312,6 +318,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
     // user dragging. It may be a result of ScrollController.jumpTo or ballistic scroll.
     // In this case, we don't want to trigger the refresh indicator.
     return _status == null &&
+        notification.metrics.axis == Axis.vertical &&
         notification.metrics.extentBefore == 0.0 &&
         ((notification is OverscrollNotification &&
                 notification.dragDetails != null &&
@@ -342,8 +349,11 @@ class RefreshIndicatorState extends State<RefreshIndicator>
           _show();
           return false;
         }
-        _dragOffset = _dragOffset! - notification.scrollDelta!;
-        _checkDragOffset();
+        final delta = notification.scrollDelta;
+        if (delta != null) {
+          _dragOffset = _dragOffset! - delta;
+          _checkDragOffset();
+        }
 
         if (notification.dragDetails == null &&
             _valueColor.value!.a == _effectiveValueColor.a) {
@@ -451,6 +461,7 @@ class RefreshIndicatorState extends State<RefreshIndicator>
     assert(_status != RefreshIndicatorStatus.refresh);
     assert(_status != RefreshIndicatorStatus.snap);
     final Completer<void> completer = Completer<void>();
+    _pendingRefreshCompleter = completer;
     _pendingRefreshFuture = completer.future;
     _status = RefreshIndicatorStatus.snap;
     _positionController
@@ -467,11 +478,17 @@ class RefreshIndicatorState extends State<RefreshIndicator>
             });
 
             widget.onRefresh().whenComplete(() {
-              if (mounted && _status == RefreshIndicatorStatus.refresh) {
+              if (!completer.isCompleted) {
                 completer.complete();
+              }
+              if (mounted && _status == RefreshIndicatorStatus.refresh) {
                 _dismiss(RefreshIndicatorStatus.done);
               }
             });
+          } else {
+            if (!completer.isCompleted) {
+              completer.complete();
+            }
           }
         });
   }

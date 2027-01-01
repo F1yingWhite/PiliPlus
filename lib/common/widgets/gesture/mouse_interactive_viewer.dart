@@ -93,7 +93,7 @@ class MouseInteractiveViewer extends StatefulWidget {
 }
 
 class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late TransformationController _transformer;
 
   final GlobalKey _parentKey = GlobalKey();
@@ -286,15 +286,56 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     }
   }
 
+  final Set<int> _activePointerIds = <int>{};
+  bool _hadMultiPointer = false;
   bool _isSinglePointer = false;
+  bool _ignoreSinglePointer = false;
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _activePointerIds.add(event.pointer);
+    if (_activePointerIds.length >= 2) {
+      _hadMultiPointer = true;
+    }
+    widget.onPointerDown(event);
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    _activePointerIds.remove(event.pointer);
+    if (_activePointerIds.isEmpty) {
+      _hadMultiPointer = false;
+    }
+    widget.onPointerUp?.call(event);
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    _activePointerIds.remove(event.pointer);
+    if (_activePointerIds.isEmpty) {
+      _hadMultiPointer = false;
+    }
+    widget.onPointerCancel?.call(event);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _activePointerIds.clear();
+      _hadMultiPointer = false;
+      _ignoreSinglePointer = false;
+    }
+  }
 
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
     if (_isSinglePointer = details.pointerCount == 1) {
-      widget.onPanStart(details);
+      _ignoreSinglePointer = _hadMultiPointer;
+      if (!_ignoreSinglePointer) {
+        widget.onPanStart(details);
+      }
       return;
     }
+    _ignoreSinglePointer = false;
 
     if (_controller.isAnimating) {
       _controller
@@ -322,7 +363,9 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
   // handled with GestureDetector's scale gesture.
   void _onScaleUpdate(ScaleUpdateDetails details) {
     if (_isSinglePointer) {
-      widget.onPanUpdate(details);
+      if (!_ignoreSinglePointer && !_hadMultiPointer) {
+        widget.onPanUpdate(details);
+      }
       return;
     }
 
@@ -331,6 +374,14 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     final Offset focalPointScene = _transformer.toScene(
       details.localFocalPoint,
     );
+
+    if (_scaleStart == null ||
+        _referenceFocalPoint == null ||
+        _rotationStart == null) {
+      _scaleStart = scale;
+      _referenceFocalPoint = focalPointScene;
+      _rotationStart = _currentRotation;
+    }
 
     if (_gestureType == _GestureType.pan) {
       // When a gesture first starts, it sometimes has no change in scale and
@@ -416,7 +467,11 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
   // are handled with GestureDetector's scale gesture.
   void _onScaleEnd(ScaleEndDetails details) {
     if (_isSinglePointer) {
-      widget.onPanEnd(details);
+      final ignored = _ignoreSinglePointer;
+      _ignoreSinglePointer = false;
+      if (!ignored) {
+        widget.onPanEnd(details);
+      }
       return;
     }
 
@@ -660,6 +715,7 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scaleGestureRecognizer = widget.scaleGestureRecognizer
       ..gestureSettings = const _PlayerGestureSettings()
       ..onStart = _onScaleStart
@@ -687,6 +743,7 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_scaleGestureRecognizer.onStart == _onScaleStart) {
       _scaleGestureRecognizer.onStart = null;
     }
@@ -714,9 +771,9 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
       key: _parentKey,
       behavior: HitTestBehavior.opaque,
       onPointerSignal: _receivedPointerSignal,
-      onPointerDown: widget.onPointerDown,
-      onPointerUp: widget.onPointerUp,
-      onPointerCancel: widget.onPointerCancel,
+      onPointerDown: _handlePointerDown,
+      onPointerUp: _handlePointerUp,
+      onPointerCancel: _handlePointerCancel,
       onPointerPanZoomStart: _scaleGestureRecognizer.addPointerPanZoom,
       onPointerPanZoomUpdate: widget.onPointerPanZoomUpdate,
       onPointerPanZoomEnd: widget.onPointerPanZoomEnd,

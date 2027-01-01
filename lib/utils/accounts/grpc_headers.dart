@@ -21,7 +21,7 @@ abstract final class GrpcHeaders {
 
   static final Map<String, String> _base = {
     'grpc-encoding': 'gzip',
-    'gzip-accept-encoding': 'gzip,identity',
+    'grpc-accept-encoding': 'gzip,identity',
     'user-agent': Constants.userAgent,
     'x-bili-gaia-vtoken': '',
     'x-bili-aurora-zone': '',

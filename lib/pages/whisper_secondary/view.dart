@@ -40,6 +40,7 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return SimpleScaffold(
       appBar: AppBar(
         title: Text(widget.name),
@@ -80,7 +81,9 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.bottom(
-              sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+              sliver: Obx(
+                () => _buildBody(theme, _controller.loadingState.value),
+              ),
             ),
           ],
         ),
@@ -88,7 +91,10 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
     );
   }
 
-  Widget _buildBody(LoadingState<List<Session>?> loadingState) {
+  Widget _buildBody(
+    ThemeData theme,
+    LoadingState<List<Session>?> loadingState,
+  ) {
     switch (loadingState) {
       case Loading():
         return const SliverPrototypeExtentList(
@@ -104,7 +110,9 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
             indent: 72,
             endIndent: 20,
             height: 0,
-            color: Colors.grey.withValues(alpha: 0.1),
+            color: theme.colorScheme.outlineVariant.withValues(
+              alpha: theme.colorScheme.surface == Colors.black ? 0.35 : 0.25,
+            ),
           );
           return SliverList.separated(
             addAutomaticKeepAlives: false,

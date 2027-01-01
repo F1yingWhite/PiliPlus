@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class ReplyFolder {
   bool? hasFolded;
   bool? isFolded;
@@ -6,8 +9,8 @@ class ReplyFolder {
   ReplyFolder({this.hasFolded, this.isFolded, this.rule});
 
   factory ReplyFolder.fromJson(Map<String, dynamic> json) => ReplyFolder(
-    hasFolded: json['has_folded'] as bool?,
-    isFolded: json['is_folded'] as bool?,
-    rule: json['rule'] as String?,
+    hasFolded: safeToBool(json['has_folded']),
+    isFolded: safeToBool(json['is_folded']),
+    rule: safeToString(json['rule']),
   );
 }

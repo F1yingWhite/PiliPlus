@@ -1,3 +1,7 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class CoinLikeArcItem {
   String? title;
   String? cover;
@@ -27,16 +31,16 @@ class CoinLikeArcItem {
 
   factory CoinLikeArcItem.fromJson(Map<String, dynamic> json) =>
       CoinLikeArcItem(
-        title: json['title'] as String?,
-        cover: json['cover'] as String?,
-        uri: json['uri'] as String?,
-        param: json['param'] as String?,
-        duration: json['duration'] as int?,
-        isSteins: json['is_steins'] as bool?,
-        isCooperation: json['is_cooperation'] as bool?,
-        isPgc: json['is_pgc'] as bool?,
-        play: json['play'] as int?,
-        danmaku: json['danmaku'] as int?,
-        ctime: json['ctime'] as int?,
+        title: safeToString(json['title']),
+        cover: safeToString(json['cover']),
+        uri: safeToString(json['uri']),
+        param: safeToString(json['param']),
+        duration: safeToInt(json['duration']),
+        isSteins: safeToBool(json['is_steins']),
+        isCooperation: safeToBool(json['is_cooperation']),
+        isPgc: safeToBool(json['is_pgc']),
+        play: safeToInt(json['play']),
+        danmaku: safeToInt(json['danmaku']),
+        ctime: safeToInt(json['ctime']),
       );
 }

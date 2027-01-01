@@ -118,15 +118,19 @@ abstract final class ShareUtils {
   }) async {
     if (bytes.isEmpty) return;
     if (PlatformUtils.isOhos) {
-      await _ohosExportChannel.invokeMethod<bool>(
-        'shareImageBytes',
-        <String, Object>{
-          'bytes': bytes,
-          'ext': ext,
-          'title': title,
-          'description': description,
-        },
-      );
+      try {
+        await _ohosExportChannel.invokeMethod<bool>(
+          'shareImageBytes',
+          <String, Object>{
+            'bytes': bytes,
+            'ext': ext,
+            'title': title,
+            'description': description,
+          },
+        );
+      } catch (e) {
+        SmartDialog.showToast(e.toString());
+      }
     }
   }
 }

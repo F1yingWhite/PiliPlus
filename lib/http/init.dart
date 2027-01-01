@@ -15,6 +15,7 @@ import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:brotli/brotli.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -33,15 +34,18 @@ class Request {
   static final _enableHttp2 = Pref.enableHttp2;
   static late final Dio dio;
   static Dio? _http11Dio;
-  static Dio get http11Dio =>
-      _http11Dio ??= _enableHttp2 ? _cloneHttp11Dio() : dio;
+  static Dio get http11Dio {
+    Request();
+    return _http11Dio ??= _enableHttp2 ? _cloneHttp11Dio() : dio;
+  }
   factory Request() => _instance;
 
   /// 设置cookie
   static void setCookie({bool deferWebCookie = false}) {
     accountManager = AccountManager();
     dio.interceptors.add(accountManager);
-    Accounts.refresh();
+    _http11Dio = null;
+    Accounts.refresh(activateNetwork: !deferWebCookie);
     if (!deferWebCookie && Accounts.main.isLogin) {
       final res = LoginUtils.setWebCookie();
       if (res is Future) {
@@ -61,11 +65,14 @@ class Request {
     }
   }
 
+  static Timer? _webCookieSyncTimer;
+
   /// Post-first-frame auth sync: fetches uncached coin count and delays
   /// WebView cookie sync (on OHOS/Windows, defers native web engine cookie sync
   /// lazily until the first WebView opens) so cold start avoids spinning up
   /// the ~10MB+ native web engine before the first screen settles.
   static void syncPostFrameAuth() {
+    unawaited(Accounts.activatePendingAccounts());
     if (!Accounts.main.isLogin) return;
     if (Pref.userInfoCache?.money == null) {
       setCoin();
@@ -78,12 +85,17 @@ class Request {
       LoginUtils.setWebCookie();
       return;
     }
-    Timer(const Duration(seconds: 2), () {
-      if (Accounts.main.isLogin) {
-        final res = LoginUtils.setWebCookie();
-        if (res is Future) {
-          unawaited(res.catchError((_) {}));
-        }
+    _webCookieSyncTimer?.cancel();
+    _webCookieSyncTimer = Timer(const Duration(seconds: 2), () {
+      _webCookieSyncTimer = null;
+      if (!Accounts.main.isLogin) return;
+      if (!LoginUtils.needsLazyWebViewInit &&
+          (Platform.isAndroid || LoginUtils.isWebViewActivated)) {
+        return;
+      }
+      final res = LoginUtils.setWebCookie();
+      if (res is Future) {
+        unawaited(res.catchError((_) {}));
       }
     });
   }
@@ -160,12 +172,13 @@ class Request {
 
   static Timer? _networkChangeDebounce;
   static DateTime? _lastFailureResetAt;
-  static _OhosLifecycleObserver? _ohosLifecycleObserver;
+  static _MobileLifecycleObserver? _mobileLifecycleObserver;
 
   static void _onConnectivityChanged(List<ConnectivityResult> result) {
     if (listEquals(result, const [ConnectivityResult.none])) {
       return;
     }
+    WbiSign.clearFailureCooldown();
     _networkChangeDebounce?.cancel();
     _networkChangeDebounce = Timer(
       const Duration(milliseconds: 500),
@@ -182,19 +195,19 @@ class Request {
     } catch (_) {}
   }
 
-  static void _watchOhosLifecycle() {
-    if (_ohosLifecycleObserver != null) return;
+  static void _watchMobileLifecycle() {
+    if (_mobileLifecycleObserver != null) return;
     try {
-      final observer = _OhosLifecycleObserver();
+      final observer = _MobileLifecycleObserver();
       WidgetsBinding.instance.addObserver(observer);
-      _ohosLifecycleObserver = observer;
+      _mobileLifecycleObserver = observer;
     } catch (_) {}
   }
 
-  /// Recycles idle pooled sockets on OHOS after a transport/socket error so
-  /// retries establish fresh connections instead of reusing stale sockets.
+  /// Recycles idle pooled sockets on mobile platforms after a transport/socket
+  /// error so retries establish fresh connections instead of reusing stale sockets.
   static void resetAdaptersOnConnectionFailure() {
-    if (!PlatformUtils.isOhos) return;
+    if (!PlatformUtils.isMobile) return;
     final now = DateTime.now();
     final last = _lastFailureResetAt;
     if (last != null && now.difference(last).inMilliseconds < 2000) {
@@ -313,19 +326,18 @@ class Request {
           ? Http2Adapter(connectionManager, fallbackAdapter: h11)
           : h11;
 
-    // 先于其他Interceptor
-    if (Pref.retryCount != 0) {
-      dio.interceptors.add(
-        RetryInterceptor(
-          dio,
-          Pref.retryCount,
-          Pref.retryDelay,
-          onResetConnection: PlatformUtils.isOhos
-              ? resetAdaptersOnConnectionFailure
-              : null,
-        ),
-      );
-    }
+    // 先于其他Interceptor（即使 retryCount == 0 也保留，用于处理 3xx 重定向与连接池重置）
+    dio.interceptors.add(
+      RetryInterceptor(
+        dio,
+        Pref.retryCount,
+        Pref.retryDelay,
+        onResetConnection: PlatformUtils.isMobile
+            ? resetAdaptersOnConnectionFailure
+            : null,
+        onRedirectResponse: AccountManager.saveResponseCookies,
+      ),
+    );
 
     // 日志拦截器 输出请求、响应内容
     if (kDebugMode) {
@@ -344,11 +356,11 @@ class Request {
         return status != null && status >= 200 && status < 300;
       };
 
-    if (Platform.isIOS || PlatformUtils.isOhos) {
+    if (PlatformUtils.isMobile) {
       try {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _watchConnectivity();
-          if (PlatformUtils.isOhos) _watchOhosLifecycle();
+          _watchMobileLifecycle();
         });
       } catch (_) {}
     }
@@ -494,7 +506,7 @@ class Request {
   );
 }
 
-class _OhosLifecycleObserver with WidgetsBindingObserver {
+class _MobileLifecycleObserver with WidgetsBindingObserver {
   bool _wasBackgrounded = false;
 
   @override
@@ -506,8 +518,10 @@ class _OhosLifecycleObserver with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         if (_wasBackgrounded) {
           _wasBackgrounded = false;
-          // HarmonyOS freezes background apps and reclaims idle TCP sockets;
-          // drop idle pooled sockets before foreground resume polling fires.
+          // Mobile OSes suspend background apps and reclaim idle TCP sockets;
+          // clear WBI failure cooldown and drop idle pooled sockets before
+          // foreground resume polling fires.
+          WbiSign.clearFailureCooldown();
           Request._resetAdaptersForNetworkChange(force: false);
         }
       case AppLifecycleState.inactive:

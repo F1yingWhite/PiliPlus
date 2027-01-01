@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/emote_tooltip_builder.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/grpc/bilibili/app/dynamic/v2.pb.dart'
     show
@@ -133,7 +134,7 @@ class DynRepostItem extends StatelessWidget {
                         ),
                         if (moduleOpusSummary != null) ...[
                           const SizedBox(height: 6),
-                          Text.rich(
+                          ManagedRichText(
                             style: const TextStyle(height: 1.75),
                             TextSpan(
                               children: _parseSummary(
@@ -145,7 +146,7 @@ class DynRepostItem extends StatelessWidget {
                           ),
                         ] else if (moduleDesc != null) ...[
                           const SizedBox(height: 6),
-                          Text.rich(
+                          ManagedRichText(
                             style: const TextStyle(height: 1.75),
                             TextSpan(
                               children: _parseDesc(

@@ -102,15 +102,20 @@ class _UpPanelState extends State<UpPanel> {
           ),
         ),
         if (controller.showLiveUp && liveList != null && liveList.isNotEmpty)
-          SliverList.builder(
+          SliverFixedExtentList.builder(
+            itemExtent: isTop ? 70.0 : itemHeight,
             addAutomaticKeepAlives: false,
             itemCount: liveList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, liveList[index]);
+              return upItemBuild(theme, liveList[index], itemHeight);
             },
           ),
         SliverToBoxAdapter(
-          child: upItemBuild(theme, UpItem(face: '', uname: '全部动态', mid: -1)),
+          child: upItemBuild(
+            theme,
+            UpItem(face: '', uname: '全部动态', mid: -1),
+            itemHeight,
+          ),
         ),
         SliverToBoxAdapter(
           child: Obx(
@@ -121,15 +126,17 @@ class _UpPanelState extends State<UpPanel> {
                 face: controller.accountService.face.value,
                 mid: Accounts.main.mid,
               ),
+              itemHeight,
             ),
           ),
         ),
         if (upList != null && upList.isNotEmpty)
-          SliverList.builder(
+          SliverFixedExtentList.builder(
+            itemExtent: isTop ? 70.0 : itemHeight,
             addAutomaticKeepAlives: false,
             itemCount: upList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, upList[index]);
+              return upItemBuild(theme, upList[index], itemHeight);
             },
           ),
         if (!isTop) const SliverToBoxAdapter(child: SizedBox(height: 200)),
@@ -143,7 +150,7 @@ class _UpPanelState extends State<UpPanel> {
     setState(() {});
   }
 
-  Widget upItemBuild(ThemeData theme, UpItem item) {
+  Widget upItemBuild(ThemeData theme, UpItem item, double itemHeight) {
     final currentMid = controller.currentMid;
     final isLive = item is LiveUserItem;
     final isCurrent = isLive || currentMid == item.mid || currentMid == -1;
@@ -223,10 +230,6 @@ class _UpPanelState extends State<UpPanel> {
     }
 
     final uname = item.uname ?? '';
-    final itemHeight = math.max(
-      76.0,
-      44.0 + MediaQuery.textScalerOf(context).scale(28.0).ceilToDouble(),
-    );
     return SizedBox(
       height: itemHeight,
       width: isTop ? 70 : null,

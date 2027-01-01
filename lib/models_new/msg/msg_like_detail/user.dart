@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MsgLikeDetailUser {
   int? mid;
   String? nickname;
@@ -11,8 +14,8 @@ class MsgLikeDetailUser {
 
   factory MsgLikeDetailUser.fromJson(Map<String, dynamic> json) =>
       MsgLikeDetailUser(
-        mid: json['mid'] as int?,
-        nickname: json['nickname'] as String?,
-        avatar: json['avatar'] as String?,
+        mid: safeToInt(json['mid']),
+        nickname: safeToString(json['nickname']),
+        avatar: safeToString(json['avatar']),
       );
 }

@@ -16,9 +16,18 @@ class SpaceOpusItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.of(context);
     final hasPic = item.cover?.url?.isNotEmpty == true;
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: .all(.circular(6))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const .all(.circular(6)),
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.16),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: () => PageUtils.pushDynFromId(id: item.opusId!),
         borderRadius: const .all(.circular(6)),
@@ -81,7 +90,7 @@ class SpaceOpusItem extends StatelessWidget {
                 child: StatWidget(
                   type: StatType.like,
                   value: item.stat?.like,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
           ],

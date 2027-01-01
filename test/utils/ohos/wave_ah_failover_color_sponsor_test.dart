@@ -497,6 +497,7 @@ void main() {
           'sourceVersion': 1,
           'type': 'event',
           'kind': 'error',
+          'loaded': true,
           'errorCode': -1,
           'errorMessage': '音轨加载失败: timeout',
         });

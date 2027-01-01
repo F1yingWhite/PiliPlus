@@ -21,6 +21,12 @@ class SlideColorPicker extends StatefulWidget {
 }
 
 class _SlideColorPickerState extends State<SlideColorPicker> {
+  static final _hexRegExp = RegExp('[0-9a-fA-F]');
+  static final _hexInputFormatters = [
+    LengthLimitingTextInputFormatter(6),
+    FilteringTextInputFormatter.allow(_hexRegExp),
+  ];
+
   late int _rgb;
   late final TextEditingController _textController;
 
@@ -82,21 +88,29 @@ class _SlideColorPickerState extends State<SlideColorPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             height: 100,
-            color: DmUtils.decimalToColor(_rgb),
+            decoration: BoxDecoration(
+              color: DmUtils.decimalToColor(_rgb),
+              border: Border(
+                bottom: BorderSide(
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.22,
+                  ),
+                  width: 0.5,
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 10),
           IntrinsicWidth(
             child: TextField(
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(6),
-                FilteringTextInputFormatter.allow(RegExp('[0-9a-fA-F]')),
-              ],
+              inputFormatters: _hexInputFormatters,
               controller: _textController,
               decoration: const InputDecoration(
                 isDense: true,
@@ -148,37 +162,40 @@ class _SlideColorPickerState extends State<SlideColorPicker> {
               });
             },
           ),
-          Row(
-            children: [
-              if (widget.showResetBtn) ...[
-                const SizedBox(width: 16),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                if (widget.showResetBtn) ...[
+                  const SizedBox(width: 16),
+                  TextButton(
+                    onPressed: () {
+                      Get.back();
+                      widget.onChanged(null);
+                    },
+                    child: const Text('重置'),
+                  ),
+                ],
+                const Spacer(),
+                TextButton(
+                  onPressed: Get.back,
+                  child: Text(
+                    '取消',
+                    style: TextStyle(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ),
                 TextButton(
                   onPressed: () {
                     Get.back();
-                    widget.onChanged(null);
+                    widget.onChanged(DmUtils.decimalToColor(_rgb));
                   },
-                  child: const Text('重置'),
+                  child: const Text('确定'),
                 ),
+                const SizedBox(width: 16),
               ],
-              const Spacer(),
-              TextButton(
-                onPressed: Get.back,
-                child: Text(
-                  '取消',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  Get.back();
-                  widget.onChanged(DmUtils.decimalToColor(_rgb));
-                },
-                child: const Text('确定'),
-              ),
-              const SizedBox(width: 16),
-            ],
+            ),
           ),
         ],
       ),

@@ -1,5 +1,8 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/pages/setting/pages/display_mode.dart'
+    show DisplayModeHelper;
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -12,11 +15,15 @@ abstract final class MaxScreenSize {
   static void init() {
     if (!Platform.isAndroid) return;
     _initScreenSize();
-    if (AndroidHelper.isFoldable) {
-      final func = Runnable.implement($Runnable(run: _initScreenSize));
-      AndroidHelper$ToDart.onConfigurationChanged = func;
-      func.release();
-    }
+    final func = Runnable.implement($Runnable(run: _onConfigurationChanged));
+    AndroidHelper$ToDart.onConfigurationChanged = func;
+    func.release();
+    PiliAndroidHelper.initPipModeListener();
+  }
+
+  static void _onConfigurationChanged() {
+    _initScreenSize();
+    unawaited(DisplayModeHelper.applySavedMode());
   }
 
   static void _initScreenSize() {
@@ -32,9 +39,11 @@ abstract final class MaxScreenSize {
       if (_maxWidth == null || _maxHeight == null) return false;
       final w = width.round();
       final h = height.round();
-      final hasWidthMatch = w == _maxWidth || w == _maxHeight;
-      final hasHeightMatch = h == _maxWidth || h == _maxHeight;
-      return !(hasWidthMatch && hasHeightMatch);
+      final matchesNormal =
+          (w - _maxWidth!).abs() <= 2 && (h - _maxHeight!).abs() <= 2;
+      final matchesRotated =
+          (w - _maxHeight!).abs() <= 2 && (h - _maxWidth!).abs() <= 2;
+      return !(matchesNormal || matchesRotated);
     }
     if (PlatformUtils.isOhos) {
       try {

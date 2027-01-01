@@ -57,6 +57,11 @@ mixin ToolbarAnimMixin<T extends StatefulWidget> on TimeBatteryMixin<T> {
     _controlsListener = plPlayerController.showControls.listen(
       _onControlChanged,
     );
+    toolbarAnimCtr.value =
+        plPlayerController.showControls.rawValue &&
+            !plPlayerController.controlsLock.rawValue
+        ? 1.0
+        : 0.0;
   }
 
   @override

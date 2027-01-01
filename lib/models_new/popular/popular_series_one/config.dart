@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PopularSeriesConfig {
   String? name;
   String? label;
@@ -11,8 +14,8 @@ class PopularSeriesConfig {
 
   factory PopularSeriesConfig.fromJson(Map<String, dynamic> json) =>
       PopularSeriesConfig(
-        name: json['name'] as String?,
-        label: json['label'] as String?,
-        mediaId: json['media_id'] as int?,
+        name: safeToString(json['name']),
+        label: safeToString(json['label']),
+        mediaId: safeToInt(json['media_id']),
       );
 }

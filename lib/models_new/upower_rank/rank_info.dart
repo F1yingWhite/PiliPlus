@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class UpowerRankInfo {
   int? mid;
   String? nickname;
@@ -12,9 +15,9 @@ class UpowerRankInfo {
   });
 
   factory UpowerRankInfo.fromJson(Map<String, dynamic> json) => UpowerRankInfo(
-    mid: json['mid'] as int?,
-    nickname: json['nickname'] as String?,
-    avatar: json['avatar'] as String?,
-    day: json['day'] as int?,
+    mid: safeToInt(json['mid']),
+    nickname: safeToString(json['nickname']),
+    avatar: safeToString(json['avatar']),
+    day: safeToInt(json['day']),
   );
 }

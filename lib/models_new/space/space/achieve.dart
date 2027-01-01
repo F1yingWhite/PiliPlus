@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Achieve {
   bool? isDefault;
   String? image;
@@ -6,8 +9,8 @@ class Achieve {
   Achieve({this.isDefault, this.image, this.achieveUrl});
 
   factory Achieve.fromJson(Map<String, dynamic> json) => Achieve(
-    isDefault: json['is_default'] as bool?,
-    image: json['image'] as String?,
-    achieveUrl: json['achieve_url'] as String?,
+    isDefault: safeToBool(json['is_default']),
+    image: safeToString(json['image']),
+    achieveUrl: safeToString(json['achieve_url']),
   );
 }

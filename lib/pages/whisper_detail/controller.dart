@@ -12,6 +12,7 @@ import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:collection/collection.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -28,6 +29,7 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   late final bool isLive;
 
   Int64? msgSeqno;
+  int _requestGen = 0;
 
   //表情转换图片规则
   List<EmotionInfo>? eInfos;
@@ -37,6 +39,7 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   void _rebuildEmojiCache(List<EmotionInfo> incoming) {
     var added = false;
     for (final e in incoming) {
+      if (e.text.isEmpty) continue;
       if (!emojiMap.containsKey(e.text)) {
         emojiMap[e.text] = (
           url: e.hasGifUrl() ? e.gifUrl : e.url,
@@ -58,11 +61,19 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   void onInit() {
     super.onInit();
     final args = Get.arguments;
-    talkerId = Int64(args['talkerId']);
-    name = args['name'] ?? '';
-    face = args['face'];
-    mid = args['mid'];
-    isLive = args['isLive'] ?? false;
+    final argsMap = args is Map ? args : const {};
+    final rawId =
+        (args is Map ? args['talkerId'] : null) ?? Get.parameters['talkerId'];
+    final parsedId = safeToInt(rawId) ?? 0;
+    talkerId = Int64(parsedId);
+    name = argsMap['name']?.toString() ?? '';
+    face = argsMap['face'] is String ? argsMap['face'] as String : null;
+    mid = safeToInt(argsMap['mid']);
+    isLive = argsMap['isLive'] == true;
+    if (parsedId <= 0) {
+      loadingState.value = const Error('会话参数无效');
+      return;
+    }
     queryData();
   }
 
@@ -73,9 +84,14 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
       emojiMap.clear();
       textRegex = null;
     }
+    final prevSeqno = isRefresh ? null : msgSeqno;
     List<Msg> msgs = response.response.messages;
     if (msgs.isNotEmpty) {
-      msgSeqno = msgs.last.msgSeqno;
+      final nextSeqno = msgs.last.msgSeqno;
+      msgSeqno = nextSeqno;
+      if (prevSeqno != null && nextSeqno >= prevSeqno) {
+        isEnd = true;
+      }
 
       if (isRefresh) {
         final newestMsg = msgs.first;
@@ -92,6 +108,8 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
         (eInfos ??= <EmotionInfo>[]).addAll(response.response.eInfos);
         _rebuildEmojiCache(response.response.eInfos);
       }
+    } else {
+      isEnd = true;
     }
     return false;
   }
@@ -172,10 +190,10 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
           SmartDialog.showToast('撤回成功');
         } else {
           if (isLoading) {
-            onReload();
-          } else {
-            onRefresh();
+            _requestGen++;
+            isLoading = false;
           }
+          onRefresh();
           onClearText();
           SmartDialog.showToast('发送成功');
         }
@@ -189,6 +207,9 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   }
 
   @override
+  bool get endIfNullOrEmpty => false;
+
+  @override
   List<Msg>? getDataList(RspSessionMsg response) {
     if (response.hasMore == 0) {
       isEnd = true;
@@ -197,11 +218,76 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   }
 
   @override
+  Future<void> queryData([bool isRefresh = true]) async {
+    if (talkerId <= Int64.ZERO) {
+      loadingState.value = const Error('会话参数无效');
+      return;
+    }
+    if (isLoading || (!isRefresh && isEnd)) return;
+    isLoading = true;
+    if (loadMoreError.rawValue) {
+      loadMoreError.value = false;
+    }
+    final gen = _requestGen;
+    try {
+      final LoadingState<RspSessionMsg> res = await customGetData();
+      if (isClosed || gen != _requestGen) return;
+      if (res case Success(:final response)) {
+        if (!customHandleResponse(isRefresh, res)) {
+          final dataList = getDataList(response);
+          if (dataList == null || dataList.isEmpty) {
+            if (endIfNullOrEmpty) isEnd = true;
+            if (isRefresh) {
+              loadingState.value = Success(dataList);
+            } else if (hasFooter) {
+              loadingState.refresh();
+            }
+            return;
+          }
+          handleListResponse(dataList);
+          if (isRefresh) {
+            checkIsEnd(dataList.length);
+            loadingState.value = Success(dataList);
+          } else if (loadingState.value case Success(:final response)) {
+            if (response != null) {
+              response.addAll(dataList);
+              checkIsEnd(response.length);
+              loadingState.refresh();
+            } else {
+              checkIsEnd(dataList.length);
+              loadingState.value = Success(dataList);
+            }
+          }
+        }
+        page++;
+      } else {
+        if (isRefresh) {
+          if (!handleError(res is Error ? res.errMsg : null)) {
+            loadingState.value = res as Error;
+          }
+        } else if (res is Error) {
+          loadMoreError.value = true;
+        }
+      }
+    } finally {
+      if (gen == _requestGen) {
+        isLoading = false;
+      }
+    }
+  }
+
+  @override
   Future<void> onRefresh() {
     if (isLoading) return Future.syncValue(null);
     msgSeqno = null;
     scrollController.jumpToTop();
     return super.onRefresh();
+  }
+
+  @override
+  Future<void> onReload() {
+    _requestGen++;
+    return super.onReload();
   }
 
   @override

@@ -54,6 +54,7 @@ class MemberFavoriteCtr
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     _refreshGen++;
     favPage = 2;
     subPage = 2;

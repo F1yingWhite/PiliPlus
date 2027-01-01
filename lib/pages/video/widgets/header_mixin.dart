@@ -64,18 +64,14 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
       (value: 7, label: '高级'),
     ];
 
-    final danmakuController = plPlayerController.danmakuController;
-
-    final isFullScreen = this.isFullScreen;
-
     showBottomSheet_(
       (context, setState) {
         final theme = Theme.of(context);
 
-        void setOptions() => danmakuController?.updateOption(
+        void setOptions() => plPlayerController.danmakuController?.updateOption(
           DanmakuOptions.get(
             notFullscreen: !isFullScreen,
-            speed: plPlayerController.playbackSpeed,
+            speed: isLive ? 1.0 : plPlayerController.playbackSpeed,
           ),
         );
 
@@ -94,25 +90,33 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         );
 
         void updateLineHeight(double val) {
-          DanmakuOptions.danmakuLineHeight = val.toPrecision(1);
+          final next = val.toPrecision(1);
+          if (DanmakuOptions.danmakuLineHeight == next) return;
+          DanmakuOptions.danmakuLineHeight = next;
           setState(() {});
           setOptions();
         }
 
         void updateDuration(double val) {
-          DanmakuOptions.danmakuDuration = val.toPrecision(1);
+          final next = val.toPrecision(1);
+          if (DanmakuOptions.danmakuDuration == next) return;
+          DanmakuOptions.danmakuDuration = next;
           setState(() {});
           setOptions();
         }
 
         void updateStaticDuration(double val) {
-          DanmakuOptions.danmakuStaticDuration = val.toPrecision(1);
+          final next = val.toPrecision(1);
+          if (DanmakuOptions.danmakuStaticDuration == next) return;
+          DanmakuOptions.danmakuStaticDuration = next;
           setState(() {});
           setOptions();
         }
 
         void updateFontSizeFS(double val) {
-          DanmakuOptions.danmakuFontScaleFS = val.toPrecision(2);
+          final next = val.toPrecision(2);
+          if (DanmakuOptions.danmakuFontScaleFS == next) return;
+          DanmakuOptions.danmakuFontScaleFS = next;
           setState(() {});
           if (isFullScreen) {
             setOptions();
@@ -120,7 +124,9 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         }
 
         void updateFontSize(double val) {
-          DanmakuOptions.danmakuFontScale = val.toPrecision(2);
+          final next = val.toPrecision(2);
+          if (DanmakuOptions.danmakuFontScale == next) return;
+          DanmakuOptions.danmakuFontScale = next;
           setState(() {});
           if (!isFullScreen) {
             setOptions();
@@ -128,30 +134,40 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         }
 
         void updateStrokeWidth(double val) {
-          DanmakuOptions.danmakuStrokeWidth = val;
+          final next = val.toPrecision(1);
+          if (DanmakuOptions.danmakuStrokeWidth == next) return;
+          DanmakuOptions.danmakuStrokeWidth = next;
           setState(() {});
           setOptions();
         }
 
         void updateFontWeight(double val) {
-          DanmakuOptions.danmakuFontWeight = val.toInt();
+          final next = val.toInt();
+          if (DanmakuOptions.danmakuFontWeight == next) return;
+          DanmakuOptions.danmakuFontWeight = next;
           setState(() {});
           setOptions();
         }
 
         void updateOpacity(double val) {
-          plPlayerController.danmakuOpacity.value = val.toPrecision(2);
+          final next = val.toPrecision(2);
+          if (plPlayerController.danmakuOpacity.value == next) return;
+          plPlayerController.danmakuOpacity.value = next;
           setState(() {});
         }
 
         void updateShowArea(double val) {
-          DanmakuOptions.danmakuShowArea = val.toPrecision(1);
+          final next = val.toPrecision(1);
+          if (DanmakuOptions.danmakuShowArea == next) return;
+          DanmakuOptions.danmakuShowArea = next;
           setState(() {});
           setOptions();
         }
 
         void updateDanmakuWeight(double val) {
-          DanmakuOptions.danmakuWeight = val.toInt();
+          final next = val.toInt();
+          if (DanmakuOptions.danmakuWeight == next) return;
+          DanmakuOptions.danmakuWeight = next;
           setState(() {});
         }
 
@@ -464,7 +480,9 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                       child: Slider(
                         min: 1.0,
                         max: 3.0,
+                        divisions: 20,
                         value: DanmakuOptions.danmakuLineHeight,
+                        label: DanmakuOptions.danmakuLineHeight.toString(),
                         onChanged: updateLineHeight,
                       ),
                     ),

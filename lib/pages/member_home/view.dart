@@ -30,7 +30,6 @@ import 'package:flutter/services.dart'
         MouseTrackerAnnotation,
         PointerEnterEventListener,
         PointerExitEventListener;
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -95,7 +94,9 @@ class _MemberHomeState extends State<MemberHome>
       case Loading():
         return m3eLoading;
       case Success(:final response):
-        if (response == null) return scrollableError;
+        if (response == null) {
+          return scrollErrorWidget(onReload: _ctr.onReload);
+        }
 
         final archives = response.archive?.item;
         final favourites = response.favourite2?.item;
@@ -155,7 +156,10 @@ class _MemberHomeState extends State<MemberHome>
           ],
         );
       case Error(:final errMsg):
-        return scrollErrorWidget(errMsg: errMsg);
+        return scrollErrorWidget(
+          errMsg: errMsg,
+          onReload: _ctr.onReload,
+        );
     }
   }
 
@@ -206,6 +210,58 @@ class _MemberHomeState extends State<MemberHome>
     bool? visible,
   }) {
     final outline = colorScheme.outline;
+    final tab2 = _ctr.tab2;
+    final index = tab2?.indexWhere((item) => item.param == param) ?? -1;
+    final VoidCallback? onMoreTap;
+    if (tab2 != null && index != -1) {
+      onMoreTap = () {
+        if (const [
+          'video',
+          'opus',
+          'audio',
+          'comic',
+        ].contains(param1)) {
+          final items = tab2[index].items;
+          final index1 =
+              items?.indexWhere((item) => item.param == param1) ?? -1;
+          if (index1 != -1) {
+            try {
+              final contributeCtr = Get.find<MemberContributeCtr>(
+                tag: widget.heroTag,
+              );
+              final tabController = contributeCtr.tabController;
+              if (tabController != null &&
+                  index1 < tabController.length &&
+                  tabController.index != index1) {
+                tabController.index = index1;
+              }
+            } catch (e) {
+              _ctr.contributeInitialIndex.value = index1;
+            }
+          }
+        }
+        final mainTabController = _ctr.tabController;
+        if (mainTabController != null && index < mainTabController.length) {
+          mainTabController.animateTo(index);
+        }
+      };
+    } else if (param == 'coinArchive') {
+      onMoreTap = () => Get.to(
+        MemberCoinArcPage(
+          mid: _ctr.mid,
+          name: _ctr.username,
+        ),
+      );
+    } else if (param == 'likeArchive') {
+      onMoreTap = () => Get.to(
+        MemberLikeArcPage(
+          mid: _ctr.mid,
+          name: _ctr.username,
+        ),
+      );
+    } else {
+      onMoreTap = null;
+    }
     return SliverToBoxAdapter(
       child: Padding(
         padding: const .symmetric(horizontal: 16, vertical: 12),
@@ -235,72 +291,11 @@ class _MemberHomeState extends State<MemberHome>
                 ],
               ),
             ),
-            moreTextButton(
-              onTap: () {
-                final tab2 = _ctr.tab2;
-                final index =
-                    tab2?.indexWhere((item) => item.param == param) ?? -1;
-                if (index != -1) {
-                  if (const [
-                    'video',
-                    'opus',
-                    'audio',
-                    'comic',
-                  ].contains(param1)) {
-                    final items = tab2![index].items;
-                    final index1 =
-                        items?.indexWhere((item) => item.param == param1) ?? -1;
-                    if (index1 != -1) {
-                      try {
-                        final contributeCtr = Get.find<MemberContributeCtr>(
-                          tag: widget.heroTag,
-                        );
-                        // contributeCtr.tabController?.animateTo(index1);
-                        final tabController = contributeCtr.tabController;
-                        if (tabController != null &&
-                            index1 < tabController.length &&
-                            tabController.index != index1) {
-                          tabController.index = index1;
-                        }
-                        // if (kDebugMode) debugPrint('initialized');
-                      } catch (e) {
-                        _ctr.contributeInitialIndex.value = index1;
-                        // if (kDebugMode) debugPrint('not initialized');
-                      }
-                    }
-                  }
-                  final mainTabController = _ctr.tabController;
-                  if (mainTabController != null &&
-                      index < mainTabController.length) {
-                    mainTabController.animateTo(index);
-                  }
-                } else {
-                  if (param == 'coinArchive') {
-                    Get.to(
-                      MemberCoinArcPage(
-                        mid: _ctr.mid,
-                        name: _ctr.username,
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (param == 'likeArchive') {
-                    Get.to(
-                      MemberLikeArcPage(
-                        mid: _ctr.mid,
-                        name: _ctr.username,
-                      ),
-                    );
-                    return;
-                  }
-
-                  // else TODO
-                  SmartDialog.showToast('view $param');
-                }
-              },
-              color: outline,
-            ),
+            if (onMoreTap != null)
+              moreTextButton(
+                onTap: onMoreTap,
+                color: outline,
+              ),
           ],
         ),
       ),

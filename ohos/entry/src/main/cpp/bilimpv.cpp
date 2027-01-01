@@ -31,6 +31,7 @@ using bilimpv::EnqueueControl;
 using bilimpv::OpenConfig;
 using bilimpv::OpenNative;
 using bilimpv::Session;
+using bilimpv::StartEventLoop;
 using bilimpv::TakeSnapshot;
 using bilimpv::TrackBackups;
 
@@ -227,6 +228,7 @@ struct Work {
     bool diagnostics = true;
     bool emulatorCompat = false;
     bool autoPlay = false;
+    bool executed = false;
     std::string caFile;
     std::string shaderCacheDir;
     std::string video;
@@ -242,6 +244,7 @@ struct Work {
 void Execute(napi_env, void *data)
 {
     auto &work = *static_cast<Work *>(data);
+    work.executed = true;
     try {
         if (work.kind == WorkKind::Create) {
             if (!work.runtime->alive.load()) throw std::runtime_error("播放器会话已失效");
@@ -252,11 +255,19 @@ void Execute(napi_env, void *data)
             work.session = BuildSession(work.surface, work.caFile, work.softwareDecode, work.preload,
                                         work.diagnostics, work.emulatorCompat, work.shaderCacheDir,
                                         work.id, std::move(makeNotify));
+            bool emplaced = false;
             {
                 std::lock_guard<std::mutex> lock(work.runtime->mutex);
-                if (work.runtime->alive.load()) work.runtime->sessions.emplace(work.id, work.session);
+                if (work.runtime->alive.load()) {
+                    work.runtime->sessions.emplace(work.id, work.session);
+                    emplaced = true;
+                }
             }
-            if (!work.runtime->alive.load()) CloseNative(work.session);
+            if (emplaced && work.runtime->alive.load()) {
+                StartEventLoop(work.session);
+            } else {
+                CloseNative(work.session);
+            }
         } else if (work.kind == WorkKind::Open) {
             OpenNative(work.session, work.video, work.audio, work.headers, work.proxy, work.backups,
                        work.startSeconds, work.openConfig);
@@ -283,6 +294,10 @@ void Execute(napi_env, void *data)
 void Complete(napi_env env, napi_status status, void *data)
 {
     std::unique_ptr<Work> work(static_cast<Work *>(data));
+    if (work->kind == WorkKind::Adopt && !work->executed && work->session) {
+        std::lock_guard<std::mutex> preloadLock(work->session->preloadMutex);
+        work->session->adoptQueued = false;
+    }
     if (!work->runtime->alive.load()) {
         if (work->async) napi_delete_async_work(env, work->async);
         return;
@@ -416,6 +431,10 @@ napi_value StartWork(std::unique_ptr<Work> work)
         work->async = nullptr;
         if (work->kind == WorkKind::Release && work->session) {
             return FallbackRelease(std::move(work), promise, name);
+        }
+        if (work->kind == WorkKind::Adopt && work->session) {
+            std::lock_guard<std::mutex> preloadLock(work->session->preloadMutex);
+            work->session->adoptQueued = false;
         }
         RejectWork(env, *work, "播放器异步任务启动失败");
         return promise;
@@ -586,11 +605,13 @@ napi_value Adopt(napi_env env, napi_callback_info info)
     if (parsed.ec != std::errc{} || parsed.ptr != surface.data() + surface.size() || wid == 0 || wid == UINT64_MAX) return Invalid(env);
     if (!ReadOptionalBool(env, argc, args, 2, autoPlay)) return Invalid(env);
     auto work = std::make_unique<Work>();
+    work->runtime = GetRuntime(env);
     work->session = GetSession(env, id);
-    if (!work->session || work->session->closing.load()) return Invalid(env);
+    if (!work->runtime || !work->session || work->session->closing.load()) return Invalid(env);
     {
         std::lock_guard<std::mutex> preloadLock(work->session->preloadMutex);
-        if (!work->session->preloading) return Invalid(env);
+        if (!work->session->preloading || work->session->adoptQueued) return Invalid(env);
+        work->session->adoptQueued = true;
         // Set autoPlay/userPaused synchronously on the JS thread before queueing
         // async work so a subsequent JS pause()/play() strictly wins over AdoptNative.
         work->session->autoPlay.store(autoPlay);
@@ -598,7 +619,6 @@ napi_value Adopt(napi_env env, napi_callback_info info)
     }
     work->kind = WorkKind::Adopt;
     work->env = env;
-    work->runtime = GetRuntime(env);
     work->surface = wid;
     work->autoPlay = autoPlay;
     return StartWork(std::move(work));
@@ -936,6 +956,7 @@ napi_value QueueControl(napi_env env, napi_callback_info info, ControlKind kind,
             width > 16384 || height > 16384) return Invalid(env);
         control.width = static_cast<int64_t>(std::round(width));
         control.height = static_cast<int64_t>(std::round(height));
+        if (control.width < 1 || control.height < 1) return Invalid(env);
     } else {
         if (argc < 2 || !ReadNumber(env, args[1], control.value)) return Invalid(env);
         if (kind == ControlKind::Rate && (control.value < 0.25 || control.value > 4)) return Invalid(env);

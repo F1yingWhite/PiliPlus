@@ -417,6 +417,7 @@ class RichTextItem {
       }
       final config = delta.config;
       text = delta.replacementText;
+      _rawText = config.rawText;
       type = config.type;
       emote = config.emote;
       id = config.id;
@@ -473,6 +474,7 @@ class RichTextItem {
       }
       text = delta.replacementText;
       final config = delta.config;
+      _rawText = config.rawText;
       type = config.type;
       emote = config.emote;
       id = config.id;
@@ -519,6 +521,7 @@ class RichTextItem {
       }
       text = delta.replacementText;
       final config = delta.config;
+      _rawText = config.rawText;
       type = config.type;
       emote = config.emote;
       id = config.id;

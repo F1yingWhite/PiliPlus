@@ -79,8 +79,17 @@ class SpaceOpusItemGrpc extends StatelessWidget {
       cover = null;
     }
 
+    final colorScheme = ColorScheme.of(context);
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.borderRadius6),
+      shape: RoundedRectangleBorder(
+        borderRadius: Style.borderRadius6,
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.16),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: () => PageUtils.pushDynFromId(id: item.oid.toString()),
         borderRadius: Style.borderRadius6,
@@ -106,7 +115,7 @@ class SpaceOpusItemGrpc extends StatelessWidget {
                 child: StatWidget(
                   type: StatType.like,
                   value: flowItemOpus.bottomLeftText2.text,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
           ],

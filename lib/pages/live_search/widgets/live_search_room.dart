@@ -68,8 +68,8 @@ class LiveCardVSearch extends StatelessWidget {
 
   Widget videoStat() {
     return Container(
-      height: 50,
-      padding: const EdgeInsets.only(top: 26, left: 10, right: 10),
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: const EdgeInsets.fromLTRB(10, 26, 10, 4),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,

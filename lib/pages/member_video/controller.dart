@@ -78,6 +78,8 @@ class MemberVideoCtr
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    setIsLocating(false);
     isLoadPrevious = false;
     firstAid = null;
     lastAid = null;
@@ -85,6 +87,20 @@ class MemberVideoCtr
     isEnd = false;
     page = 0;
     return queryData();
+  }
+
+  Future<void> locateLastViewed(String aid) async {
+    if (isLoading) return;
+    setIsLocating(true);
+    isLoadPrevious = false;
+    firstAid = null;
+    lastAid = aid;
+    next = null;
+    isEnd = false;
+    reload = true;
+    page = 0;
+    loadingState.value = LoadingState.loading();
+    await queryData();
   }
 
   @override
@@ -106,6 +122,7 @@ class MemberVideoCtr
     Success<SpaceArchiveData> response,
   ) {
     final data = response.response;
+    final prevLastAid = lastAid;
     episodicButton = data.episodicButton;
     next = data.next;
     if (page == 0 || isLoadPrevious) {
@@ -132,7 +149,14 @@ class MemberVideoCtr
       }
     }
     firstAid = data.item?.firstOrNull?.param;
-    lastAid = data.item?.lastOrNull?.param;
+    final nextLastAid = data.item?.lastOrNull?.param;
+    if (isVideo &&
+        page != 0 &&
+        !isLoadPrevious &&
+        (nextLastAid == null || nextLastAid == prevLastAid)) {
+      isEnd = true;
+    }
+    lastAid = nextLastAid;
     isLoadPrevious = false;
     loadingState.value = Success(data.item);
     return true;
@@ -184,7 +208,10 @@ class MemberVideoCtr
     onReload();
   }
 
+  bool _isPlayAllPending = false;
+
   Future<void> toViewPlayAll() async {
+    if (_isPlayAllPending) return;
     final episodicButton = this.episodicButton;
     if (episodicButton == null) return;
     if (episodicButton.text == '继续播放' &&
@@ -193,31 +220,36 @@ class MemberVideoCtr
       final oid = params?['oid'];
       final aid = oid != null ? int.tryParse(oid) : null;
       if (params != null && oid != null && aid != null) {
-        final bvid = IdUtils.av2bv(aid);
-        final res = await SearchHttp.ab2cWithDimension(aid: oid, bvid: bvid);
-        if (isClosed) return;
-        final cid = res?.cid;
-        if (cid != null) {
-          PageUtils.toVideoPage(
-            aid: aid,
-            bvid: bvid,
-            cid: cid,
-            dimension: res!.dimension,
-            // title: res.title,
-            extraArguments: {
-              'sourceType': SourceType.archive,
-              'mediaId': seasonId ?? seriesId ?? mid,
-              'oid': oid,
-              'favTitle':
-                  '$username: ${title ?? episodicButton.text ?? '播放全部'}',
-              if (seriesId == null) 'count': ?count,
-              if (seasonId != null || seriesId != null)
-                'mediaType': params['page_type'],
-              'desc': params['desc'] == '1',
-              'sortField': params['sort_field'],
-              'isContinuePlaying': true,
-            },
-          );
+        _isPlayAllPending = true;
+        try {
+          final bvid = IdUtils.av2bv(aid);
+          final res = await SearchHttp.ab2cWithDimension(aid: oid, bvid: bvid);
+          if (isClosed) return;
+          final cid = res?.cid;
+          if (cid != null) {
+            PageUtils.toVideoPage(
+              aid: aid,
+              bvid: bvid,
+              cid: cid,
+              dimension: res!.dimension,
+              // title: res.title,
+              extraArguments: {
+                'sourceType': SourceType.archive,
+                'mediaId': seasonId ?? seriesId ?? mid,
+                'oid': oid,
+                'favTitle':
+                    '$username: ${title ?? episodicButton.text ?? '播放全部'}',
+                if (seriesId == null) 'count': ?count,
+                if (seasonId != null || seriesId != null)
+                  'mediaType': params['page_type'],
+                'desc': params['desc'] == '1',
+                'sortField': params['sort_field'],
+                'isContinuePlaying': true,
+              },
+            );
+          }
+        } finally {
+          _isPlayAllPending = false;
         }
       }
       return;
@@ -270,5 +302,11 @@ class MemberVideoCtr
   Future<void> onReload() {
     setIsLocating(false);
     return super.onReload();
+  }
+
+  @override
+  void onClose() {
+    onlyInnerScroll = false;
+    super.onClose();
   }
 }

@@ -130,17 +130,22 @@ class _NoteListPageState extends State<NoteListPage>
     if (kReleaseMode && !Accounts.main.isLogin) {
       return child;
     }
+    final isPureBlack = theme.colorScheme.surface == Colors.black;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: child),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.hoverColor,
+            color: isPureBlack
+                ? theme.colorScheme.surfaceContainerHigh
+                : theme.hoverColor,
             border: Border(
               top: BorderSide(
                 width: 0.5,
-                color: theme.colorScheme.outline.withValues(alpha: 0.1),
+                color: isPureBlack
+                    ? theme.colorScheme.outlineVariant.withValues(alpha: 0.22)
+                    : theme.colorScheme.outline.withValues(alpha: 0.1),
               ),
             ),
           ),
@@ -148,6 +153,7 @@ class _NoteListPageState extends State<NoteListPage>
             minLeft: 12,
             minRight: 12,
             minTop: 6,
+            minBottom: 6,
             child: Builder(
               builder: (context) => FilledButton.tonal(
                 style: FilledButton.styleFrom(

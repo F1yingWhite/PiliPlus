@@ -1,4 +1,6 @@
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class Choice extends BaseEpisodeItem {
   String? option;
@@ -10,8 +12,8 @@ class Choice extends BaseEpisodeItem {
   });
 
   factory Choice.fromJson(Map<String, dynamic> json) => Choice(
-    id: json['id'] as int?,
-    cid: json['cid'] as int?,
-    option: json['option'] as String?,
+    id: safeToInt(json['id']),
+    cid: safeToInt(json['cid']),
+    option: safeToString(json['option']),
   );
 }

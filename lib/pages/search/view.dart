@@ -33,6 +33,7 @@ class _SearchPageState extends State<SearchPage> {
   late final SSearchController _searchController;
   late ThemeData theme;
   late bool isPortrait;
+  late double mainAxisExtent;
 
   @override
   void initState() {
@@ -45,6 +46,7 @@ class _SearchPageState extends State<SearchPage> {
     super.didChangeDependencies();
     theme = Theme.of(context);
     isPortrait = MediaQuery.sizeOf(context).width < 600;
+    mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
   }
 
   @override
@@ -88,7 +90,7 @@ class _SearchPageState extends State<SearchPage> {
   PreferredSizeWidget get _buildAppBar => AppBar(
     shape: Border(
       bottom: BorderSide(
-        color: theme.dividerColor.withValues(alpha: 0.08),
+        color: theme.colorScheme.dividerBorderColor,
         width: 1,
       ),
     ),
@@ -142,10 +144,15 @@ class _SearchPageState extends State<SearchPage> {
                   .map(
                     (item) => InkWell(
                       borderRadius: const .all(.circular(4)),
-                      onTap: () => _searchController.onClickKeyword(
-                        item.term!,
-                        clearSuggest: false,
-                      ),
+                      onTap: () {
+                        final term = item.term;
+                        if (term != null) {
+                          _searchController.onClickKeyword(
+                            term,
+                            clearSuggest: false,
+                          );
+                        }
+                      },
                       child: Padding(
                         padding: const .only(left: 20, top: 9, bottom: 9),
                         child: Text.rich(
@@ -284,7 +291,6 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  late final mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
   Widget get _buildHistory {
     return Obx(
       () {
@@ -421,9 +427,8 @@ class _SearchPageState extends State<SearchPage> {
       localFileName: () => 'search',
       onExport: () => jsonEncode(_searchController.historyList),
       onImport: (json) {
-        final list = List<String>.from(json);
-        _searchController.historyList.value = list;
-        GStorage.historyWord.put('cacheList', list);
+        final list = json.whereType<String>().toList();
+        _searchController.replaceHistory(list);
       },
     ),
   );

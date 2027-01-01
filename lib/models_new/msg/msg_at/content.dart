@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MsgAtContent {
   String? business;
   String? image;
@@ -12,9 +14,9 @@ class MsgAtContent {
   });
 
   factory MsgAtContent.fromJson(Map<String, dynamic> json) => MsgAtContent(
-    business: json['business'] as String?,
-    image: json['image'] as String?,
-    sourceContent: json['source_content'] as String?,
-    nativeUri: json['native_uri'] as String?,
+    business: safeToString(json['business']),
+    image: safeToString(json['image']),
+    sourceContent: safeToString(json['source_content']),
+    nativeUri: safeToString(json['native_uri']),
   );
 }

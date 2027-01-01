@@ -278,7 +278,7 @@ void main() {
       expect(controller.getCurrentDanmaku(2000)?.single.content, 'dedup');
     });
 
-    test('releases segment reservation on failed gRPC response so retries succeed', () async {
+    test('throttles immediate retry after failed gRPC response and clears backoff on reset()', () async {
       var attempt = 0;
       adapter.handler = (cid, oneBasedSeg) async {
         attempt++;
@@ -301,9 +301,18 @@ void main() {
       );
       addTearDown(controller.dispose);
 
+      // Initial failure arms the 15s per-segment _retryAfter backoff.
       await controller.queryDanmaku(0);
       expect(adapter.requests, hasLength(1));
 
+      // Immediate retries via queryDanmaku() and getCurrentDanmaku() are throttled
+      // to prevent 10Hz gRPC retry storms during playback polling.
+      await controller.queryDanmaku(0);
+      expect(controller.getCurrentDanmaku(500), isNull);
+      expect(adapter.requests, hasLength(1));
+
+      // reset() clears _retryAfter so subsequent reload succeeds immediately.
+      controller.reset(300);
       await controller.queryDanmaku(0);
       expect(adapter.requests, hasLength(2));
       expect(controller.getCurrentDanmaku(500)?.single.content, 'recovered');

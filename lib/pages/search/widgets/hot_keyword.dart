@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/models_new/search/search_trending/list.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -23,12 +24,24 @@ class SliverHotKeyword extends StatelessWidget {
     this.onClick,
   });
 
+  static const double _kOhosMaxImageDpr = 2.25;
+
   @override
   Widget build(BuildContext context) {
     late final style = TextStyle(
       fontSize: 14,
       color: ColorScheme.of(context).outline,
     );
+    final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    final effectiveDpr = PlatformUtils.isOhos
+        ? rawDpr.clamp(1.0, _kOhosMaxImageDpr)
+        : rawDpr;
+    final cappedMediaQuery = effectiveDpr != rawDpr
+        ? MediaQuery.of(context).copyWith(devicePixelRatio: effectiveDpr)
+        : null;
+    Widget capDpr(Widget child) => cappedMediaQuery != null
+        ? MediaQuery(data: cappedMediaQuery, child: child)
+        : child;
 
     return SliverToBoxAdapter(
       child: _HotKeywordGrid(
@@ -63,20 +76,24 @@ class SliverHotKeyword extends StatelessWidget {
                           if (!i.icon.isNullOrEmpty)
                             Padding(
                               padding: const .only(left: 4),
-                              child: CachedNetworkImage(
-                                gaplessPlayback: true,
-                                height: 15,
-                                isCacheWidth: false,
-                                imageUrl: ImageUtils.thumbnailUrl(i.icon!),
+                              child: capDpr(
+                                CachedNetworkImage(
+                                  gaplessPlayback: true,
+                                  height: 15,
+                                  isCacheWidth: false,
+                                  imageUrl: ImageUtils.thumbnailUrl(i.icon!),
+                                ),
                               ),
                             )
                           else if (i.showLiveIcon == true)
                             Padding(
                               padding: const .only(left: 4),
-                              child: ResizedImage.asset(
-                                Assets.livingRect,
-                                width: 48,
-                                height: 15,
+                              child: capDpr(
+                                ResizedImage.asset(
+                                  Assets.livingRect,
+                                  width: 48,
+                                  height: 15,
+                                ),
                               ),
                             )
                           else if (i.recommendReason?.isNotEmpty == true)

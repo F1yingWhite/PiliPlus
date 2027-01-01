@@ -42,15 +42,78 @@ class SuperChatCard extends StatefulWidget {
   State<SuperChatCard> createState() => _SuperChatCardState();
 }
 
-class _SuperChatCardState extends State<SuperChatCard> {
+class _SuperChatClock extends ValueNotifier<int> {
+  _SuperChatClock() : super(0);
+
   Timer? _timer;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      value = (value + 1) & 0x3fffffff;
+    });
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
+class _SuperChatCardState extends State<SuperChatCard> {
+  static final _SuperChatClock _sharedClock = _SuperChatClock();
+
+  Timer? _removeTimer;
   ValueNotifier<int>? _remains;
   late SuperChatItem item;
+  bool _listening = false;
+  bool _menuOpen = false;
+  bool _tickerEnabled = true;
 
   @override
   void initState() {
     super.initState();
     _init();
+  }
+
+  bool _resyncRemainsOrRemove() {
+    if (widget.persistentSC ||
+        _remains == null ||
+        _menuOpen ||
+        !_tickerEnabled) {
+      return false;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final offset = item.endTime - now;
+    if (offset > 0) {
+      _remains!.value = offset;
+      return false;
+    }
+    _remains!.value = 0;
+    _unsubscribe();
+    final target = item;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(item, target)) return;
+      _onRemove();
+    });
+    return true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final wasEnabled = _tickerEnabled;
+    _tickerEnabled = enabled;
+    if (enabled && !wasEnabled && _resyncRemainsOrRemove()) {
+      return;
+    }
+    _syncSubscription();
   }
 
   @override
@@ -59,6 +122,7 @@ class _SuperChatCardState extends State<SuperChatCard> {
     if (widget.item != oldWidget.item ||
         widget.persistentSC != oldWidget.persistentSC) {
       _init();
+      _syncSubscription();
     }
   }
 
@@ -69,7 +133,8 @@ class _SuperChatCardState extends State<SuperChatCard> {
 
   void _init() {
     item = widget.item;
-    _cancelTimer();
+    _unsubscribe();
+    _cancelRemoveTimer();
     _closeRemains();
     if (widget.persistentSC) return;
     if (item.expired) {
@@ -80,17 +145,20 @@ class _SuperChatCardState extends State<SuperChatCard> {
     final offset = item.endTime - now;
     if (offset > 0) {
       _remains = ValueNotifier<int>(offset);
-      _startTimer();
     } else {
       _remove();
     }
   }
 
   void _remove() {
+    final target = item;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _cancelTimer();
-      _timer = Timer(const Duration(seconds: 1), _onRemove);
+      if (!mounted || !identical(item, target)) return;
+      _cancelRemoveTimer();
+      _removeTimer = Timer(const Duration(seconds: 1), () {
+        if (!mounted || !identical(item, target)) return;
+        _onRemove();
+      });
     });
   }
 
@@ -100,42 +168,64 @@ class _SuperChatCardState extends State<SuperChatCard> {
     widget.onRemove?.call();
   }
 
-  void _callback(_) {
+  void _onTick() {
+    if (!mounted || !_tickerEnabled || _menuOpen) {
+      _unsubscribe();
+      return;
+    }
     final remains = _remains;
     if (remains == null) {
-      _cancelTimer();
+      _unsubscribe();
       return;
     }
     final val = remains.value;
     if (val > 0) {
       remains.value = val - 1;
     } else {
-      _cancelTimer();
+      _unsubscribe();
       _onRemove();
     }
   }
 
-  void _startTimer() {
-    _cancelTimer();
-    _timer = Timer.periodic(const Duration(seconds: 1), _callback);
+  void _syncSubscription() {
+    final shouldListen =
+        !widget.persistentSC &&
+        _remains != null &&
+        _tickerEnabled &&
+        !_menuOpen;
+    if (shouldListen && !_listening) {
+      _sharedClock.addListener(_onTick);
+      _listening = true;
+    } else if (!shouldListen && _listening) {
+      _unsubscribe();
+    }
   }
 
-  void _cancelTimer() {
-    _timer?.cancel();
-    _timer = null;
+  void _unsubscribe() {
+    if (_listening) {
+      _sharedClock.removeListener(_onTick);
+      _listening = false;
+    }
+  }
+
+  void _cancelRemoveTimer() {
+    _removeTimer?.cancel();
+    _removeTimer = null;
   }
 
   @override
   void dispose() {
-    _cancelTimer();
+    _unsubscribe();
+    _cancelRemoveTimer();
     _closeRemains();
     super.dispose();
   }
 
   void _showMenu(Offset offset, SuperChatItem item) {
-    final flag = _timer != null;
-    if (flag) {
-      _cancelTimer();
+    final wasListening = _listening;
+    _menuOpen = true;
+    if (wasListening) {
+      _unsubscribe();
     }
     showMenu(
       context: context,
@@ -186,13 +276,10 @@ class _SuperChatCardState extends State<SuperChatCard> {
         ),
       ],
     ).whenComplete(() {
-      if (flag &&
-          mounted &&
-          !widget.persistentSC &&
-          _remains != null &&
-          _timer == null) {
-        _startTimer();
-      }
+      _menuOpen = false;
+      if (!mounted) return;
+      if (_resyncRemainsOrRemove()) return;
+      _syncSubscription();
     });
   }
 
@@ -464,8 +551,12 @@ Future<void> _screenShot(BuildContext context, SuperChatItem item) async {
   try {
     final bytes = await image.toByteData(format: .png);
     if (bytes == null) return;
+    final safeUname = item.userInfo.uname.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
+    );
     final picName =
-        'Bili_SuperChat_${item.roomid}_${item.userInfo.uname}_￥${item.price}_${item.id}';
+        'Bili_SuperChat_${item.roomid}_${safeUname}_￥${item.price}_${item.id}';
     ImageUtils.saveByteImg(
       bytes: bytes.buffer.asUint8List(),
       fileName: picName,

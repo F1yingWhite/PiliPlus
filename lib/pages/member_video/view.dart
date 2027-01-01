@@ -167,6 +167,7 @@ class _MemberVideoState extends State<MemberVideo>
                     child: FloatingActionButton.extended(
                       onPressed: () {
                         final fromViewAid = _controller.fromViewAid;
+                        if (fromViewAid == null || fromViewAid.isEmpty) return;
                         final locatedIndex =
                             _controller.loadingState.value.dataOrNull
                                 ?.indexWhere(
@@ -174,13 +175,7 @@ class _MemberVideoState extends State<MemberVideo>
                                 ) ??
                             -1;
                         if (locatedIndex == -1) {
-                          _controller
-                            ..setIsLocating(true)
-                            ..lastAid = fromViewAid
-                            ..reload = true
-                            ..page = 0
-                            ..loadingState.value = LoadingState.loading()
-                            ..queryData();
+                          _controller.locateLastViewed(fromViewAid);
                         } else {
                           _controller.setIsLocating(
                             true,

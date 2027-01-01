@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class ArticleListInfo {
   int? id;
   String? name;
@@ -19,12 +22,12 @@ class ArticleListInfo {
 
   factory ArticleListInfo.fromJson(Map<String, dynamic> json) =>
       ArticleListInfo(
-        id: json['id'] as int?,
-        name: json['name'] as String?,
-        imageUrl: json['image_url'] as String?,
-        updateTime: json['update_time'] as int?,
-        words: json['words'] as int?,
-        read: json['read'] as int?,
-        articlesCount: json['articles_count'] as int?,
+        id: safeToInt(json['id']),
+        name: safeToString(json['name']),
+        imageUrl: safeToString(json['image_url']),
+        updateTime: safeToInt(json['update_time']),
+        words: safeToInt(json['words']),
+        read: safeToInt(json['read']),
+        articlesCount: safeToInt(json['articles_count']),
       );
 }

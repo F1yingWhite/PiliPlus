@@ -24,35 +24,39 @@ void exitDesktopFullScreen() {
 }
 
 List<DeviceOrientation>? _lastOrientation;
-Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
+Future<void>? _setPreferredOrientations(
+  List<DeviceOrientation> orientations, {
+  bool force = false,
+}) {
   if (DeviceUtils.isChromeOS) return null;
 
-  if (!PlatformUtils.isOhos && _lastOrientation == orientations) {
+  if (!force && !PlatformUtils.isOhos && _lastOrientation == orientations) {
     return null;
   }
   _lastOrientation = orientations;
   return SystemChrome.setPreferredOrientations(orientations);
 }
 
-Future<void>? portraitUpMode() {
-  return _setPreferredOrientations(const [.portraitUp]);
+Future<void>? portraitUpMode({bool force = false}) {
+  return _setPreferredOrientations(const [.portraitUp], force: force);
 }
 
-Future<void>? portraitDownMode() {
-  return _setPreferredOrientations(const [.portraitDown]);
+Future<void>? portraitDownMode({bool force = false}) {
+  return _setPreferredOrientations(const [.portraitDown], force: force);
 }
 
-Future<void>? landscapeLeftMode() {
-  return _setPreferredOrientations(const [.landscapeLeft]);
+Future<void>? landscapeLeftMode({bool force = false}) {
+  return _setPreferredOrientations(const [.landscapeLeft], force: force);
 }
 
-Future<void>? landscapeRightMode() {
-  return _setPreferredOrientations(const [.landscapeRight]);
+Future<void>? landscapeRightMode({bool force = false}) {
+  return _setPreferredOrientations(const [.landscapeRight], force: force);
 }
 
-Future<void>? fullMode() {
+Future<void>? fullMode({bool force = false}) {
   return _setPreferredOrientations(
     const [.portraitUp, .portraitDown, .landscapeLeft, .landscapeRight],
+    force: force,
   );
 }
 

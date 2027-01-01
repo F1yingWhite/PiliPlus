@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class DynReactionItem {
   String? action;
   String? face;
@@ -13,9 +15,9 @@ class DynReactionItem {
 
   factory DynReactionItem.fromJson(Map<String, dynamic> json) =>
       DynReactionItem(
-        action: json['action'] as String?,
-        face: json['face'] as String?,
-        mid: json['mid'] as String?,
-        name: json['name'] as String?,
+        action: safeToString(json['action']),
+        face: safeToString(json['face']),
+        mid: safeToString(json['mid']),
+        name: safeToString(json['name']),
       );
 }

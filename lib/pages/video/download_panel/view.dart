@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
@@ -86,6 +88,13 @@ class _DownloadPanelState extends State<DownloadPanel> {
     super.initState();
     if (widget.index != -1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !_listController.isAttached ||
+            !widget.scrollController.hasClients ||
+            widget.index < 0 ||
+            widget.index >= widget.episodes.length) {
+          return;
+        }
         _listController.jumpToItem(
           index: widget.index,
           scrollController: widget.scrollController,
@@ -109,7 +118,6 @@ class _DownloadPanelState extends State<DownloadPanel> {
       children: [
         _buildHeader(),
         _buildBody(),
-        Divider(height: 1, color: dividerColor),
         _buildFooter(dividerColor),
       ],
     );
@@ -260,13 +268,20 @@ class _DownloadPanelState extends State<DownloadPanel> {
             SliverPadding(
               padding: const EdgeInsets.only(bottom: 100),
               sliver: SuperSliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: episodes.length,
                 listController: _listController,
                 itemBuilder: (context, index) {
                   final episode = episodes[index];
                   final isCurr = index == widget.index;
+                  final ugcPages = episode is ugc.EpisodeItem
+                      ? episode.pages
+                      : null;
+                  final ugcIntroController = widget.ugcIntroController;
                   final hasParts =
-                      episode is ugc.EpisodeItem && episode.pages!.length > 1;
+                      ugcPages != null &&
+                      ugcPages.length > 1 &&
+                      ugcIntroController != null;
                   return Builder(
                     builder: (context) {
                       Widget child = _buildItem(
@@ -276,7 +291,8 @@ class _DownloadPanelState extends State<DownloadPanel> {
                         episode: episode,
                         isCurrentIndex: isCurr,
                       );
-                      if (hasParts) {
+                      if (hasParts && episode is ugc.EpisodeItem) {
+                        final aid = episode.aid;
                         return Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,11 +305,12 @@ class _DownloadPanelState extends State<DownloadPanel> {
                               ),
                               child: PagePanel(
                                 isCurr: isCurr,
-                                parts: episode.pages,
+                                parts: ugcPages,
                                 cover: episode.arc?.pic,
-                                ugcIntroController: widget.ugcIntroController!,
+                                ugcIntroController: ugcIntroController,
                                 bvid:
-                                    episode.bvid ?? IdUtils.av2bv(episode.aid!),
+                                    episode.bvid ??
+                                    (aid != null ? IdUtils.av2bv(aid) : null),
                                 cidSet: cidSet,
                                 onDownload: (part) => _onDownload(
                                   indexInSeason: index,
@@ -339,8 +356,8 @@ class _DownloadPanelState extends State<DownloadPanel> {
     }
 
     if (episode is ugc.EpisodeItem) {
-      final pages = episode.pages!;
-      if (pages.length > 1) {
+      final pages = episode.pages;
+      if (pages != null && pages.length > 1) {
         if (isDownloadAll) {
           for (int i = 0; i < pages.length; i++) {
             _onDownload(
@@ -369,8 +386,16 @@ class _DownloadPanelState extends State<DownloadPanel> {
           );
           break;
         case ugc.EpisodeItem episode:
+          final pages = episode.pages;
+          final firstPage = (pages != null && pages.isNotEmpty)
+              ? pages.first
+              : episode.page;
+          if (firstPage == null) {
+            SmartDialog.showToast('null page');
+            return false;
+          }
           _downloadService.downloadVideo(
-            page: episode.pages!.first,
+            page: firstPage,
             videoDetail: null,
             videoArc: episode,
             videoQuality: _quality,
@@ -380,9 +405,14 @@ class _DownloadPanelState extends State<DownloadPanel> {
           );
           break;
         case pgc.EpisodeItem episode:
+          final pgcItem = widget.pgcItem;
+          if (pgcItem == null) {
+            SmartDialog.showToast('null pgcItem');
+            return false;
+          }
           _downloadService.downloadBangumi(
             index: indexInSeason,
-            pgcItem: widget.pgcItem!,
+            pgcItem: pgcItem,
             episode: episode,
             quality: _quality,
             audioQuality: _audioQuality,
@@ -421,14 +451,14 @@ class _DownloadPanelState extends State<DownloadPanel> {
       case Part part:
         cid = part.cid;
         cover = part.firstFrame ?? widget.videoDetail?.pic;
-        title = part.part ?? widget.videoDetail!.title!;
+        title = part.part ?? widget.videoDetail?.title ?? '';
         duration = part.duration;
         pubdate = part.ctime;
         isCacheWidth = part.dimension?.isCacheWidth;
         break;
       case ugc.EpisodeItem item:
         cid = item.cid;
-        title = item.title!;
+        title = item.title ?? '';
         if (item.arc case final arc?) {
           cover = arc.pic;
           duration = arc.duration;
@@ -445,13 +475,14 @@ class _DownloadPanelState extends State<DownloadPanel> {
         break;
       case pgc.EpisodeItem item:
         cid = item.cid;
-        title = item.showTitle ?? item.title!;
+        title = item.showTitle ?? item.title ?? '';
         cover = item.cover;
         if (item.from == 'pugv') {
           duration = item.duration;
           view = item.play;
         } else {
-          duration = item.duration == null ? null : item.duration! ~/ 1000;
+          final d = item.duration;
+          duration = d == null ? null : d ~/ 1000;
         }
         pubdate = item.pubTime;
         isCacheWidth = item.dimension?.isCacheWidth;
@@ -462,19 +493,21 @@ class _DownloadPanelState extends State<DownloadPanel> {
     return Padding(
       padding: const .only(bottom: 2),
       child: SizedBox(
-        height: 110,
+        height: math.max(
+          110.0,
+          MediaQuery.textScalerOf(context).scale(100.0) + 12,
+        ),
         child: Material(
           type: .transparency,
           child: InkWell(
             onTap: () async {
               bool isDownloadAll = false;
-              if (episode is ugc.EpisodeItem) {
-                if (episode.pages!.length > 1) {
-                  isDownloadAll = await showConfirmDialog(
-                    context: parentContext,
-                    title: const Text('确定缓存全部分 P？'),
-                  );
-                }
+              if (episode is ugc.EpisodeItem &&
+                  (episode.pages?.length ?? 0) > 1) {
+                isDownloadAll = await showConfirmDialog(
+                  context: parentContext,
+                  title: const Text('确定缓存全部分 P？'),
+                );
               }
               if (!parentContext.mounted) return;
               if (_onDownload(
@@ -612,8 +645,21 @@ class _DownloadPanelState extends State<DownloadPanel> {
   }
 
   Widget _buildFooter(Color dividerColor) {
+    final isPureBlack = colorScheme.surface == Colors.black;
     return Ink(
-      color: colorScheme.surfaceContainer,
+      decoration: BoxDecoration(
+        color: isPureBlack
+            ? colorScheme.surfaceContainerHigh
+            : colorScheme.surfaceContainer,
+        border: Border(
+          top: BorderSide(
+            width: 0.5,
+            color: colorScheme.outlineVariant.withValues(
+              alpha: isPureBlack ? 0.22 : 0.12,
+            ),
+          ),
+        ),
+      ),
       child: ViewSafeArea.bottom(
         child: Row(
           children: [

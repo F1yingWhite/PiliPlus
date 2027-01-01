@@ -24,16 +24,82 @@ mixin BaseLaterController
         DeleteItemMixin<LaterData, LaterItemModel> {
   ValueChanged<int>? updateCount;
 
+  bool _isRemoving = false;
+  final Set<int> _deletingAids = <int>{};
+
+  void syncSiblingLaterTabs(
+    Iterable<LaterItemModel> removedItems, {
+    Set<int>? fallbackAids,
+  }) {
+    final removedAids = <int>{
+      ...removedItems.map((e) => e.aid).nonNulls,
+      ...?fallbackAids,
+    };
+    if (removedAids.isEmpty) return;
+
+    final selfType = this is LaterController
+        ? (this as LaterController).laterViewType
+        : null;
+    final unfinishedRemovedCount = removedItems
+        .where((e) => e.progress != -1)
+        .length;
+
+    for (final viewType in LaterViewType.values) {
+      if (viewType == selfType) continue;
+      final tag = viewType.type.toString();
+      if (!Get.isRegistered<LaterController>(tag: tag)) continue;
+      final otherCtr = Get.find<LaterController>(tag: tag);
+      if (otherCtr.isClosed) continue;
+
+      var removedFromList = 0;
+      if (otherCtr.loadingState.value.dataOrNull case final otherData?) {
+        final before = otherData.length;
+        otherData.removeWhere(
+          (e) => e.aid != null && removedAids.contains(e.aid),
+        );
+        removedFromList = before - otherData.length;
+        if (removedFromList > 0) {
+          if (otherData.isNotEmpty || otherCtr.isEnd) {
+            otherCtr.loadingState.refresh();
+          } else {
+            otherCtr.onReload();
+          }
+        }
+      }
+
+      final int countDelta;
+      if (otherCtr.isEnd) {
+        countDelta = removedFromList;
+      } else if (viewType == LaterViewType.all) {
+        countDelta = removedAids.length;
+      } else if (viewType == LaterViewType.unfinished) {
+        countDelta = removedFromList > unfinishedRemovedCount
+            ? removedFromList
+            : unfinishedRemovedCount;
+      } else {
+        countDelta = removedFromList;
+      }
+      if (countDelta > 0) {
+        otherCtr.updateCount?.call(countDelta);
+      }
+    }
+  }
+
   @override
   void onRemove() {
+    final context = Get.context;
+    if (context == null || _isRemoving) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('提示'),
       content: const Text('确认删除所选稍后再看吗？'),
       onConfirm: () async {
-        if (isClosed || loadingState.value.dataOrNull == null) return;
+        if (_isRemoving || isClosed || loadingState.value.dataOrNull == null) {
+          return;
+        }
         final removeList = allChecked.toSet();
         if (removeList.isEmpty) return;
+        _isRemoving = true;
         SmartDialog.showLoading(msg: '请求中');
         final LoadingState res;
         try {
@@ -41,12 +107,21 @@ mixin BaseLaterController
             aids: removeList.map((item) => item.aid).join(','),
           );
         } finally {
-          SmartDialog.dismiss();
+          SmartDialog.dismiss(status: SmartStatus.loading);
+          _isRemoving = false;
         }
         if (isClosed) return;
         if (res.isSuccess) {
-          updateCount?.call(removeList.length);
+          final removedCount =
+              loadingState.value.dataOrNull
+                  ?.where(removeList.contains)
+                  .length ??
+              removeList.length;
+          if (removedCount > 0) {
+            updateCount?.call(removedCount);
+          }
           afterDelete(removeList);
+          syncSiblingLaterTabs(removeList);
         } else {
           res.toast();
         }
@@ -72,14 +147,29 @@ mixin BaseLaterController
           TextButton(
             onPressed: () async {
               Get.back();
-              final res = await UserHttp.toViewDel(aids: aid);
+              if (!_deletingAids.add(aid)) return;
+              final LoadingState res;
+              try {
+                res = await UserHttp.toViewDel(aids: aid);
+              } finally {
+                _deletingAids.remove(aid);
+              }
               if (isClosed) return;
               if (res.isSuccess) {
+                var removedItems = const <LaterItemModel>{};
                 if (loadingState.value.dataOrNull case final data?) {
+                  removedItems = data.where((e) => e.aid == aid).toSet();
                   data.removeWhere((e) => e.aid == aid);
-                  loadingState.refresh();
+                  if (data.isNotEmpty || isEnd) {
+                    loadingState.refresh();
+                  } else {
+                    onReload();
+                  }
                 }
-                updateCount?.call(1);
+                updateCount?.call(
+                  removedItems.isNotEmpty ? removedItems.length : 1,
+                );
+                syncSiblingLaterTabs(removedItems, fallbackAids: {aid});
               } else {
                 res.toast();
               }
@@ -198,9 +288,22 @@ class LaterController extends MultiSelectController<LaterData, LaterItemModel>
 
   @override
   ValueChanged<int>? get updateCount => (count) {
-    final next = baseCtr.counts[laterViewType.index] - count;
+    final current = baseCtr.counts[laterViewType.index];
+    if (current < 0) return;
+    final next = current - count;
     baseCtr.counts[laterViewType.index] = next < 0 ? 0 : next;
   };
+
+  @override
+  Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    if (enableMultiSelect.value || checkedCount != 0) {
+      handleSelect();
+      rxCount.value = 0;
+      enableMultiSelect.value = false;
+    }
+    return super.onRefresh();
+  }
 
   @override
   Future<void> onReload() {

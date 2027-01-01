@@ -194,7 +194,8 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
                 return buildFooter();
               } else {
                 if (index >= response.length - 4 &&
-                    controller.foldCard == null) {
+                    controller.foldCard == null &&
+                    !controller.loadMoreError.rawValue) {
                   controller.onLoadMore();
                 }
                 return buildReply(context, index, response[index]);
@@ -228,6 +229,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
 
   Widget buildReply(BuildContext context, int index, ReplyInfo item) {
     return ReplyItemGrpc(
+      key: ValueKey(item.id),
       replyItem: item,
       replyLevel: 1,
       replyReply: (item, id) => throttleReplyReply(context, item, id),

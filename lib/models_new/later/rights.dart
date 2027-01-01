@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Rights {
   int? isCooperation;
 
@@ -6,6 +8,6 @@ class Rights {
   });
 
   factory Rights.fromJson(Map<String, dynamic> json) => Rights(
-    isCooperation: json['is_cooperation'] as int?,
+    isCooperation: safeToInt(json['is_cooperation']),
   );
 }

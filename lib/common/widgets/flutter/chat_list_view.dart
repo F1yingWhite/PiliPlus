@@ -4,8 +4,11 @@
 
 // ignore_for_file: prefer_initializing_formals
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/sliver/sliver_constrained_cross_axis.dart';
-import 'package:flutter/foundation.dart' show precisionErrorTolerance;
+import 'package:flutter/foundation.dart'
+    show clampDouble, precisionErrorTolerance;
 import 'package:flutter/rendering.dart'
     show
         RenderSliverList,
@@ -127,9 +130,8 @@ class RenderChatSliverList extends RenderSliverList
         parentUsesSize: true,
       );
       if (earliestUsefulChild == null) {
-        final childParentData =
-            firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
-        childParentData.layoutOffset = 0.0;
+        (firstChild!.parentData! as SliverMultiBoxAdaptorParentData)
+            .layoutOffset = 0.0;
 
         if (scrollOffset == 0.0) {
           firstChild!.layout(childConstraints, parentUsesSize: true);
@@ -150,15 +152,13 @@ class RenderChatSliverList extends RenderSliverList
         geometry = SliverGeometry(
           scrollOffsetCorrection: -firstChildScrollOffset,
         );
-        final childParentData =
-            firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
-        childParentData.layoutOffset = 0.0;
+        (firstChild!.parentData! as SliverMultiBoxAdaptorParentData)
+            .layoutOffset = 0.0;
         return;
       }
 
-      final childParentData =
-          earliestUsefulChild.parentData! as SliverMultiBoxAdaptorParentData;
-      childParentData.layoutOffset = firstChildScrollOffset;
+      (earliestUsefulChild.parentData! as SliverMultiBoxAdaptorParentData)
+          .layoutOffset = firstChildScrollOffset;
       assert(earliestUsefulChild == firstChild);
       leadingChildWithLayout = earliestUsefulChild;
       trailingChildWithLayout ??= earliestUsefulChild;
@@ -177,9 +177,8 @@ class RenderChatSliverList extends RenderSliverList
         assert(earliestUsefulChild != null);
         final double firstChildScrollOffset =
             earliestScrollOffset - paintExtentOf(firstChild!);
-        final childParentData =
-            firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
-        childParentData.layoutOffset = 0.0;
+        (firstChild!.parentData! as SliverMultiBoxAdaptorParentData)
+            .layoutOffset = 0.0;
 
         if (firstChildScrollOffset < -precisionErrorTolerance) {
           geometry = SliverGeometry(
@@ -230,8 +229,8 @@ class RenderChatSliverList extends RenderSliverList
       }
       assert(child != null);
       final childParentData =
-          child!.parentData! as SliverMultiBoxAdaptorParentData;
-      childParentData.layoutOffset = endScrollOffset;
+          (child!.parentData! as SliverMultiBoxAdaptorParentData)
+            ..layoutOffset = endScrollOffset;
       assert(childParentData.index == index);
       endScrollOffset = childScrollOffset(child!)! + paintExtentOf(child!);
       return true;
@@ -248,6 +247,7 @@ class RenderChatSliverList extends RenderSliverList
         final double extent =
             childScrollOffset(lastChild!)! + paintExtentOf(lastChild!);
         geometry = SliverGeometry(scrollExtent: extent, maxPaintExtent: extent);
+        childManager.didFinishLayout();
         return;
       }
     }
@@ -296,16 +296,25 @@ class RenderChatSliverList extends RenderSliverList
       from: firstChildScrollOffset,
       to: endScrollOffset,
     );
-    final double cacheExtent = calculateCacheOffset(
-      constraints,
-      from: firstChildScrollOffset,
-      to: endScrollOffset,
+    final double cacheExtent = clampDouble(
+      calculateCacheOffset(
+            constraints,
+            from: firstChildScrollOffset,
+            to: endScrollOffset,
+          ) +
+          _closeToTrailingDistance,
+      0.0,
+      constraints.remainingCacheExtent,
     );
     final double targetEndScrollOffsetForPaint =
         constraints.scrollOffset + constraints.remainingPaintExtent;
 
     ///
-    paintExtent += _closeToTrailingDistance;
+    paintExtent = clampDouble(
+      paintExtent + _closeToTrailingDistance,
+      0.0,
+      math.min(constraints.remainingPaintExtent, estimatedMaxScrollOffset),
+    );
 
     geometry = SliverGeometry(
       scrollExtent: estimatedMaxScrollOffset,
@@ -346,6 +355,7 @@ mixin ExtendedRenderObjectMixin on RenderSliverMultiBoxAdaptor {
 
   @override
   double? childScrollOffset(RenderObject child) {
-    return (super.childScrollOffset(child) ?? 0.0) + _closeToTrailingDistance;
+    final offset = super.childScrollOffset(child);
+    return offset == null ? null : offset + _closeToTrailingDistance;
   }
 }

@@ -76,20 +76,25 @@ class _RenderOpusImageLayout extends RenderProxyBox {
   void performLayout() {
     final constraints = this.constraints;
     final maxWidth = constraints.maxWidth;
+    final hasValidWidth = _width.isFinite && _width > 0;
+    final hasValidSize = hasValidWidth && _height.isFinite && _height > 0;
     final double childWidth;
-    if (_width > 0 && maxWidth > _width) {
-      _offset = Offset((maxWidth - _width) / 2, 0.0);
+    if (hasValidWidth && maxWidth > _width) {
       childWidth = _width;
     } else {
-      _offset = .zero;
-      childWidth = maxWidth;
+      childWidth = maxWidth.isFinite ? maxWidth : constraints.minWidth;
     }
-    final childHeight = _width > 0 && _height > 0
+    final childHeight = hasValidSize
         ? childWidth * (_height / _width)
         : childWidth;
     final childSize = Size(childWidth, childHeight);
     child!.layout(BoxConstraints.tight(childSize));
-    size = constraints.constrain(childSize);
+    final layoutWidth = maxWidth.isFinite ? maxWidth : childWidth;
+    size = constraints.constrain(Size(layoutWidth, childHeight));
+    _offset = Offset(
+      size.width > childWidth ? (size.width - childWidth) / 2 : 0.0,
+      0.0,
+    );
   }
 
   @override

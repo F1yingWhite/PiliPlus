@@ -134,7 +134,7 @@ class RenderProgressBar extends RenderBox {
       bottomRight: radius,
     );
 
-    if (progress <= 0) {
+    if (!progress.isFinite || progress <= 0) {
       canvas
         ..clipRect(Offset.zero & size)
         ..drawRRect(rrect, _paint..color = _backgroundColor);

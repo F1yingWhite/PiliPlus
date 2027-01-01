@@ -12,6 +12,49 @@ mixin _LiveDMMixin
   bool autoScroll = true;
   late final disableAutoScroll = false.obs;
   late final ScrollController scrollController;
+  late final String _dmThrottleTag = 'liveDm_$hashCode';
+  bool _needsScrollReset = false;
+
+  static const Duration _dmRefreshInterval = Duration(milliseconds: 120);
+  Timer? _dmRefreshTimer;
+
+  void _scheduleDmRefresh() {
+    _dmRefreshTimer ??= Timer(_dmRefreshInterval, _flushDmRefresh);
+  }
+
+  void _resetScrollPositions() {
+    if (scrollController.hasClients) {
+      for (final pos in scrollController.positions) {
+        // ignore: invalid_use_of_protected_member
+        pos.forcePixels(0);
+      }
+    }
+  }
+
+  void _flushDmRefresh() {
+    _dmRefreshTimer = null;
+    if (isClosed) return;
+    if (plPlayerController.showDanmaku &&
+        autoScroll &&
+        !disableAutoScroll.value &&
+        (_needsScrollReset || shouldRefresh)) {
+      if (_needsScrollReset) {
+        _needsScrollReset = false;
+        EasyThrottle.cancel(_dmThrottleTag);
+        _resetScrollPositions();
+        messages.refresh();
+        WidgetsBinding.instance.addPostFrameCallback(_jumpToBottom);
+        return;
+      }
+      messages.refresh();
+      scrollToBottom();
+    }
+  }
+
+  void _cancelDmRefreshTimer() {
+    _dmRefreshTimer?.cancel();
+    _dmRefreshTimer = null;
+  }
 
   @override
   void onInit() {
@@ -37,7 +80,18 @@ mixin _LiveDMMixin
   }
 
   void refreshMsgIfNeeded() {
-    if (shouldRefresh) {
+    if (_needsScrollReset) {
+      _needsScrollReset = false;
+      _cancelDmRefreshTimer();
+      EasyThrottle.cancel(_dmThrottleTag);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed) return;
+        _resetScrollPositions();
+        messages.refresh();
+        WidgetsBinding.instance.addPostFrameCallback(_jumpToBottom);
+      });
+    } else if (shouldRefresh) {
+      _cancelDmRefreshTimer();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (isClosed) return;
         messages.refresh();
@@ -47,7 +101,7 @@ mixin _LiveDMMixin
 
   void scrollToBottom() {
     EasyThrottle.throttle(
-      'liveDm',
+      _dmThrottleTag,
       const Duration(milliseconds: 500),
       () => WidgetsBinding.instance.addPostFrameCallback(_scrollToBottom),
     );
@@ -55,9 +109,10 @@ mixin _LiveDMMixin
 
   void _scrollToBottom([_]) {
     if (isClosed) return;
-    if (scrollController.hasClients) {
-      scrollController.animateTo(
-        scrollController.position.maxScrollExtent,
+    final pos = scrollController.positions.lastOrNull;
+    if (pos != null && pos.hasContentDimensions) {
+      pos.animateTo(
+        pos.maxScrollExtent,
         duration: const Duration(milliseconds: 500),
         curve: Curves.linearToEaseOut,
       );
@@ -66,7 +121,14 @@ mixin _LiveDMMixin
 
   void handleJumpToBottom() {
     disableAutoScroll.value = false;
-    if (shouldRefresh) {
+    _cancelDmRefreshTimer();
+    if (_needsScrollReset) {
+      _needsScrollReset = false;
+      EasyThrottle.cancel(_dmThrottleTag);
+      _resetScrollPositions();
+      messages.refresh();
+      WidgetsBinding.instance.addPostFrameCallback(_jumpToBottom);
+    } else if (shouldRefresh) {
       messages.refresh();
       WidgetsBinding.instance.addPostFrameCallback(_jumpToBottom);
     } else {
@@ -76,17 +138,19 @@ mixin _LiveDMMixin
 
   void _jumpToBottom([_]) {
     if (isClosed) return;
-    if (scrollController.hasClients) {
-      scrollController.jumpTo(scrollController.position.maxScrollExtent);
+    final pos = scrollController.positions.lastOrNull;
+    if (pos != null && pos.hasContentDimensions) {
+      pos.jumpTo(pos.maxScrollExtent);
     }
   }
 
   void _scrollListener() {
-    final userScrollDirection = scrollController.position.userScrollDirection;
+    final pos = scrollController.positions.lastOrNull;
+    if (pos == null) return;
+    final userScrollDirection = pos.userScrollDirection;
     if (userScrollDirection == .forward) {
       disableAutoScroll.value = true;
     } else if (userScrollDirection == .reverse) {
-      final pos = scrollController.position;
       if (pos.maxScrollExtent - pos.pixels <= 100 && disableAutoScroll.value) {
         disableAutoScroll.value = false;
         refreshMsgIfNeeded();
@@ -96,7 +160,8 @@ mixin _LiveDMMixin
 
   @override
   void onClose() {
-    EasyThrottle.cancel('liveDm');
+    _cancelDmRefreshTimer();
+    EasyThrottle.cancel(_dmThrottleTag);
     messages.clear();
     savedDanmaku?.clear();
     savedDanmaku = null;

@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+
 class SpaceTab {
   bool? archive;
   bool? article;
@@ -51,29 +53,29 @@ class SpaceTab {
   });
 
   SpaceTab.fromJson(Map<String, dynamic> json) {
-    archive = json['archive'] as bool?;
-    article = json['article'] as bool?;
-    clip = json['clip'] as bool?;
-    album = json['album'] as bool?;
-    favorite = json['favorite'] as bool?;
-    bangumi = json['bangumi'] as bool?;
-    coin = json['coin'] as bool?;
-    like = json['like'] as bool?;
-    community = json['community'] as bool?;
-    dynam1c = json['dynamic'] as bool?;
-    audios = json['audios'] as bool?;
-    shop = json['shop'] as bool?;
-    mall = json['mall'] as bool?;
-    ugcSeason = json['ugc_season'] as bool?;
-    comic = json['comic'] as bool?;
-    cheese = json['cheese'] as bool?;
-    subComic = json['sub_comic'] as bool?;
-    activity = json['activity'] as bool?;
-    series = json['series'] as bool?;
-    charging = json['charging'] as bool?;
-    opus = json['opus'] as bool?;
-    cheeseVideo = json['cheese_video'] as bool?;
-    brand = json['brand'] as bool?;
+    archive = safeToBool(json['archive']);
+    article = safeToBool(json['article']);
+    clip = safeToBool(json['clip']);
+    album = safeToBool(json['album']);
+    favorite = safeToBool(json['favorite']);
+    bangumi = safeToBool(json['bangumi']);
+    coin = safeToBool(json['coin']);
+    like = safeToBool(json['like']);
+    community = safeToBool(json['community']);
+    dynam1c = safeToBool(json['dynamic']);
+    audios = safeToBool(json['audios']);
+    shop = safeToBool(json['shop']);
+    mall = safeToBool(json['mall']);
+    ugcSeason = safeToBool(json['ugc_season']);
+    comic = safeToBool(json['comic']);
+    cheese = safeToBool(json['cheese']);
+    subComic = safeToBool(json['sub_comic']);
+    activity = safeToBool(json['activity']);
+    series = safeToBool(json['series']);
+    charging = safeToBool(json['charging']);
+    opus = safeToBool(json['opus']);
+    cheeseVideo = safeToBool(json['cheese_video']);
+    brand = safeToBool(json['brand']);
     // hasItem = json.values.any((e) => e == true);
   }
 }

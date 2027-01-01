@@ -32,6 +32,7 @@ Future<void> autoWrapReportDialog(
   int? reasonType;
   String? reasonDesc;
   bool banUid = false;
+  var submitting = false;
   late final key = GlobalKey<FormFieldState<String>>();
 
   bool isWithContent = withContent(reasonType);
@@ -161,10 +162,13 @@ Future<void> autoWrapReportDialog(
         ),
         TextButton(
           onPressed: () async {
+            if (submitting) return;
             if (reasonType == null ||
                 (isContentRequired && key.currentState?.validate() != true)) {
               return;
             }
+            submitting = true;
+            var popped = false;
             SmartDialog.showLoading();
             try {
               final res = await onReport(
@@ -174,6 +178,7 @@ Future<void> autoWrapReportDialog(
               );
               if (res.isSuccess) {
                 if (context.mounted) {
+                  popped = true;
                   Navigator.of(context).pop();
                 }
                 SmartDialog.showToast('举报成功');
@@ -184,6 +189,7 @@ Future<void> autoWrapReportDialog(
               SmartDialog.showToast('提交失败：$e');
               Utils.reportError(e, s);
             } finally {
+              if (!popped) submitting = false;
               SmartDialog.dismiss(status: SmartStatus.loading);
             }
           },

@@ -22,6 +22,7 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
     with ReorderMixin {
   final List<MemberTagItemModel> _defTags = <MemberTagItemModel>[];
   final List<MemberTagItemModel> _customTags = <MemberTagItemModel>[];
+  bool _isSubmitting = false;
 
   late EdgeInsets padding;
 
@@ -52,21 +53,28 @@ class _FollowTagSortPageState extends State<FollowTagSortPage>
             ? [
                 TextButton(
                   onPressed: () async {
-                    final res = await FollowHttp.sortFollowTag(
-                      tagids: _customTags.map((e) => e.tagid).join(','),
-                    );
-                    if (res.isSuccess) {
-                      SmartDialog.showToast('排序完成');
-                      final tabs = _defTags + _customTags;
-                      widget.controller
-                        ..tabs.value = tabs
-                        ..onInitTab()
-                        ..followState.value = Success(tabs.hashCode);
-                      if (mounted) {
-                        Get.back();
+                    if (_isSubmitting) return;
+                    _isSubmitting = true;
+                    try {
+                      final res = await FollowHttp.sortFollowTag(
+                        tagids: _customTags.map((e) => e.tagid).join(','),
+                      );
+                      if (res.isSuccess) {
+                        SmartDialog.showToast('排序完成');
+                        if (widget.controller.isClosed) return;
+                        final tabs = _defTags + _customTags;
+                        widget.controller
+                          ..tabs.value = tabs
+                          ..onInitTab()
+                          ..followState.value = Success(tabs.hashCode);
+                        if (mounted) {
+                          Get.back();
+                        }
+                      } else {
+                        res.toast();
                       }
-                    } else {
-                      res.toast();
+                    } finally {
+                      _isSubmitting = false;
                     }
                   },
                   child: const Text('完成'),

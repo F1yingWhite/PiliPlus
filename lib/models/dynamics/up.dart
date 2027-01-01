@@ -1,5 +1,7 @@
 import 'package:PiliPlus/models_new/follow/list.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class FollowUpModel {
   LiveUsers? liveUsers;
@@ -35,8 +37,8 @@ class FollowUpModel {
                 .map(UpItem.fromJson)
                 .toList()
           : null;
-      hasMore = json['has_more'];
-      offset = json['offset'];
+      hasMore = safeToBool(json['has_more']);
+      offset = safeToString(json['offset']);
     }
   }
 
@@ -63,7 +65,7 @@ class LiveUsers {
 
   LiveUsers.fromJson(Map<String, dynamic> json) {
     count = safeToInt(json['count']) ?? 0;
-    group = json['group'];
+    group = safeToString(json['group']);
     items = json['items'] is List
         ? (json['items'] as List)
               .whereType<Map<String, dynamic>>()
@@ -80,10 +82,10 @@ class LiveUserItem extends UpItem {
   String? title;
 
   LiveUserItem.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    isReserveRecall = json['is_reserve_recall'];
-    jumpUrl = json['jump_url'];
+    isReserveRecall = safeToBool(json['is_reserve_recall']);
+    jumpUrl = safeToString(json['jump_url']);
     roomId = safeToInt(json['room_id']);
-    title = json['title'];
+    title = safeToString(json['title']);
   }
 }
 
@@ -101,10 +103,10 @@ class UpItem {
   });
 
   UpItem.fromJson(Map<String, dynamic> json) {
-    face = json['face'];
-    hasUpdate = json['has_update'];
+    face = safeToString(json['face']);
+    hasUpdate = safeToBool(json['has_update']);
     mid = safeToInt(json['mid']) ?? 0;
-    uname = json['uname'];
+    uname = safeToString(json['uname']);
   }
 
   @override

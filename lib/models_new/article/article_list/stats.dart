@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Stats {
   int? view;
   int? like;
@@ -10,8 +12,8 @@ class Stats {
   });
 
   factory Stats.fromJson(Map<String, dynamic> json) => Stats(
-    view: json['view'] as int?,
-    like: json['like'] as int?,
-    reply: json['reply'] as int?,
+    view: safeToInt(json['view']),
+    like: safeToInt(json['like']),
+    reply: safeToInt(json['reply']),
   );
 }

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/bili_stream/cdn_accelerator.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,11 +11,15 @@ void main() {
       'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/01/video.m4s'
       '?os=akam&upsig=akamai-signature&hdnts=exp%3D123~hmac%3Dabc&x=one%2btwo';
   const mcdn = 'https://example.mcdn.bilivideo.cn:4483/v1/resource/video.m4s';
+  const mcdnDirect = 'https://example.mcdn.bilivideo.cn:4483/live/video.m4s';
 
   setUp(() {
+    CdnAccelerator.instance.resetState();
     VideoUtils.cdnService = CDNService.akamai;
     VideoUtils.disableAudioCDN = false;
   });
+
+  tearDown(CdnAccelerator.instance.resetState);
 
   test('Akamai selects its signed backup without changing any bytes', () {
     expect(VideoUtils.getCdnUrl([cosov, akamai]), akamai);
@@ -28,9 +33,18 @@ void main() {
     expect(VideoUtils.getCdnUrl([mcdn, cosov, akamai]), akamai);
   });
 
-  test('missing Akamai backup preserves the original primary URL', () {
+  test('missing Akamai backup preserves non-relay primary and skips mcdn relay', () {
     expect(VideoUtils.getCdnUrl([cosov]), cosov);
-    expect(VideoUtils.getCdnUrl([mcdn, cosov]), mcdn);
+    expect(VideoUtils.getCdnUrl([mcdn, cosov]), cosov);
+    expect(VideoUtils.getCdnUrl([mcdnDirect]), mcdnDirect);
+    expect(
+      VideoUtils.getCdnUrl([mcdn]),
+      Uri(
+        scheme: 'https',
+        host: CdnAccelerator.defaultProxyHost,
+        queryParameters: {'url': mcdn},
+      ).toString(),
+    );
   });
 
   test('Akamai selects the signed audio backup too', () {
@@ -43,14 +57,21 @@ void main() {
     expect(VideoUtils.getCdnUrl([cosov, akamai]), akamai);
   });
 
-  test('base and backup selection retain their existing behavior', () {
+  test('base and backup selection skip mcdn relay when UPOS mirror is available', () {
+    expect(
+      VideoUtils.getCdnUrl([
+        cosov,
+        akamai,
+      ], defaultCDNService: CDNService.baseUrl),
+      cosov,
+    );
     expect(
       VideoUtils.getCdnUrl([
         mcdn,
         cosov,
         akamai,
       ], defaultCDNService: CDNService.baseUrl),
-      mcdn,
+      cosov,
     );
     expect(
       VideoUtils.getCdnUrl([
@@ -59,6 +80,12 @@ void main() {
         akamai,
       ], defaultCDNService: CDNService.backupUrl),
       cosov,
+    );
+    expect(
+      VideoUtils.getCdnUrl([
+        mcdnDirect,
+      ], defaultCDNService: CDNService.baseUrl),
+      mcdnDirect,
     );
   });
 

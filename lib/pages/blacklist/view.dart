@@ -116,6 +116,7 @@ class _BlackListPageState extends State<BlackListPage>
     if (text.isEmpty) return;
     // 按换行拆成 List<String>，同时兼容 \r\n 和 \n
     final lines = text.split(_lineSplitReg);
+    var added = false;
 
     for (final line in lines) {
       final value = line.trim();
@@ -130,10 +131,13 @@ class _BlackListPageState extends State<BlackListPage>
       }
 
       _blackListController.blackMids.add(intMid);
+      added = true;
     }
 
-    SmartDialog.showToast('屏蔽成功');
-    setState(() {});
+    if (added) {
+      SmartDialog.showToast('屏蔽成功');
+      setState(() {});
+    }
   }
 
   void _showAddMidDialog() {

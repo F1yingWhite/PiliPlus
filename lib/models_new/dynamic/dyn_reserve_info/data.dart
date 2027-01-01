@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class ReserveInfoData {
   int? id;
   String? title;
@@ -11,8 +14,8 @@ class ReserveInfoData {
 
   factory ReserveInfoData.fromJson(Map<String, dynamic> json) =>
       ReserveInfoData(
-        id: json['id'] as int?,
-        title: json['title'] as String?,
-        livePlanStartTime: json['live_plan_start_time'] as int?,
+        id: safeToInt(json['id']),
+        title: safeToString(json['title']),
+        livePlanStartTime: safeToInt(json['live_plan_start_time']),
       );
 }

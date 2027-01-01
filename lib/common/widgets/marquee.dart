@@ -209,6 +209,12 @@ abstract class MarqueeRender extends RenderBox
   }
 
   @override
+  void detach() {
+    _ticker.muted = true;
+    super.detach();
+  }
+
+  @override
   void dispose() {
     _ticker.cancel();
     super.dispose();
@@ -222,6 +228,9 @@ abstract class MarqueeRender extends RenderBox
   void performLayout() {
     final child = this.child;
     if (child == null) {
+      _ticker.cancel();
+      _delta = 0;
+      _simulation = null;
       size = constraints.smallest;
       return;
     }
@@ -244,25 +253,20 @@ abstract class MarqueeRender extends RenderBox
       _resolvedSpacing = _resolveSpacing(size.height);
     }
 
-    final hasTicker = this.hasTicker;
     if (_distance > 0) {
       updateSize();
       _ticker.initIfNeeded(_onTick);
-      if (!hasTicker) {
-        markNeedsCompositingBitsUpdate();
-      }
     } else {
       _ticker.cancel();
-      if (hasTicker) {
-        markNeedsCompositingBitsUpdate();
-      }
+      _delta = 0;
+      _simulation = null;
     }
   }
 
   bool get hasTicker => _ticker._ticker != null;
 
   @override
-  bool get isRepaintBoundary => hasTicker;
+  bool get isRepaintBoundary => true;
 
   void paintCenter(PaintingContext context, Offset offset) {
     if (_direction == Axis.horizontal) {
@@ -294,7 +298,9 @@ class _BounceMarqueeRender extends MarqueeRender {
   void updateSize() {
     final size = _distance + _resolvedSpacing;
     if (size == _simulation?.size) return;
+    _delta = size > 0 ? (_delta % size) : 0.0;
     _simulation = _MarqueeSimulation(_delta, size, false, _velocity);
+    _ticker.reset();
   }
 
   @override
@@ -340,7 +346,9 @@ class _NormalMarqueeRender extends MarqueeRender {
             : child!.size.height) +
         _resolvedSpacing;
     if (size == _simulation?.size) return;
+    _delta = size > 0 ? (_delta % size) : 0.0;
     _simulation = _MarqueeSimulation(_delta, size, true, _velocity);
+    _ticker.reset();
   }
 
   @override
@@ -399,6 +407,7 @@ class _MarqueeSimulation extends Simulation {
   @override
   double x(double timeInSeconds) {
     assert(timeInSeconds >= 0.0);
+    if (size <= 0) return 0.0;
     final totalX = initialValue + velocity * timeInSeconds;
     if (notBounce) return totalX % size;
 

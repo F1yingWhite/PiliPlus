@@ -214,7 +214,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   void blockUser(BuildContext context) {
     if (!account.isLogin) {
       Pref.setBlackMid(mid);
-      SmartDialog.showToast('屏蔽成功');
+      SmartDialog.showToast('已本地屏蔽');
       return;
     }
     showDialog(
@@ -227,6 +227,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
             onPressed: () {
               Get.back();
               Pref.setBlackMid(mid);
+              SmartDialog.showToast('已本地屏蔽');
             },
             child: const Text('本地屏蔽'),
           ),
@@ -253,16 +254,29 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
     ShareUtils.shareText('https://space.bilibili.com/$mid');
   }
 
+  bool _isBlocking = false;
+  bool _isRemovingFan = false;
+  bool _isAddingVipExp = false;
+
   Future<void> _onBlock() async {
-    final isBlocked = relation.value == 128;
-    final res = await VideoHttp.relationMod(
-      mid: mid,
-      act: isBlocked ? 6 : 5,
-      reSrc: 11,
-    );
-    if (isClosed) return;
-    if (res.isSuccess) {
-      relation.value = isBlocked ? 0 : 128;
+    if (_isBlocking) return;
+    _isBlocking = true;
+    try {
+      final isBlocked = relation.value == 128;
+      final res = await VideoHttp.relationMod(
+        mid: mid,
+        act: isBlocked ? 6 : 5,
+        reSrc: 11,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        relation.value = isBlocked ? 0 : 128;
+        SmartDialog.showToast(isBlocked ? '已解除拉黑' : '已拉黑');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isBlocking = false;
     }
   }
 
@@ -300,16 +314,22 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   }
 
   Future<void> onRemoveFan() async {
-    final res = await VideoHttp.relationMod(mid: mid, act: 7, reSrc: 11);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      isFollowed = null;
-      if (relation.value == 4) {
-        relation.value = 2;
+    if (_isRemovingFan) return;
+    _isRemovingFan = true;
+    try {
+      final res = await VideoHttp.relationMod(mid: mid, act: 7, reSrc: 11);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        isFollowed = null;
+        if (relation.value == 4) {
+          relation.value = 2;
+        }
+        SmartDialog.showToast('移除成功');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast('移除成功');
-    } else {
-      res.toast();
+    } finally {
+      _isRemovingFan = false;
     }
   }
 
@@ -320,11 +340,18 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   }
 
   Future<void> vipExpAdd() async {
-    final res = await UserHttp.vipExpAdd();
-    if (res.isSuccess) {
-      SmartDialog.showToast('领取成功');
-    } else {
-      res.toast();
+    if (_isAddingVipExp) return;
+    _isAddingVipExp = true;
+    try {
+      final res = await UserHttp.vipExpAdd();
+      if (isClosed) return;
+      if (res.isSuccess) {
+        SmartDialog.showToast('领取成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isAddingVipExp = false;
     }
   }
 }

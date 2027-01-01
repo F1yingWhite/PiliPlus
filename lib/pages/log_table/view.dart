@@ -17,26 +17,47 @@ class LogPage<T> extends StatefulWidget {
 }
 
 class _LogPageState<T> extends State<LogPage<T>> {
-  final _controller = Get.put<LogController<dynamic, T>>(Get.arguments);
+  late final LogController<dynamic, T>? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final args = Get.arguments;
+    _controller = args is LogController<dynamic, T>
+        ? Get.put<LogController<dynamic, T>>(args)
+        : null;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      return SimpleScaffold(
+        appBar: AppBar(),
+        body: const HttpError(isSliver: false),
+      );
+    }
     return SimpleScaffold(
-      appBar: AppBar(title: Text(_controller.title)),
+      appBar: AppBar(title: Text(controller.title)),
       body: CustomScrollView(
         slivers: [
           ViewSliverSafeArea.horizontal(
             bottom: true,
             minLeft: 10,
             minRight: 10,
-            sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+            sliver: Obx(
+              () => _buildBody(controller, controller.loadingState.value),
+            ),
           ),
         ],
       ).constraintWidth(constraints: const BoxConstraints(maxWidth: 680)),
     );
   }
 
-  Widget _buildBody(LoadingState<List<T>?> loadingState) {
+  Widget _buildBody(
+    LogController<dynamic, T> controller,
+    LoadingState<List<T>?> loadingState,
+  ) {
     return switch (loadingState) {
       Loading() => linearLoading,
       Success(:final response) =>
@@ -58,7 +79,8 @@ class _LogPageState<T> extends State<LogPage<T>> {
                               ? colorScheme.surfaceContainerHigh
                               : colorScheme.onInverseSurface,
                           child: _item(
-                            _controller.header,
+                            controller,
+                            controller.header,
                             dividerV,
                             theme,
                             isHeader: true,
@@ -68,8 +90,13 @@ class _LogPageState<T> extends State<LogPage<T>> {
                       sliverDivider,
                       SliverList.separated(
                         itemCount: response.length,
-                        itemBuilder: (context, index) =>
-                            _item(response[index], dividerV, theme),
+                        addAutomaticKeepAlives: false,
+                        itemBuilder: (context, index) => _item(
+                          controller,
+                          response[index],
+                          dividerV,
+                          theme,
+                        ),
                         separatorBuilder: (context, index) => divider,
                       ),
                       sliverDivider,
@@ -77,15 +104,16 @@ class _LogPageState<T> extends State<LogPage<T>> {
                   );
                 },
               )
-            : HttpError(onReload: _controller.onReload),
+            : HttpError(onReload: controller.onReload),
       Error(:final errMsg) => HttpError(
         errMsg: errMsg,
-        onReload: _controller.onReload,
+        onReload: controller.onReload,
       ),
     };
   }
 
   Widget _item(
+    LogController<dynamic, T> controller,
     T item,
     Widget divider,
     ThemeData theme, {
@@ -112,7 +140,7 @@ class _LogPageState<T> extends State<LogPage<T>> {
     Widget content = Row(
       children: [
         divider,
-        for (final (i, j) in _controller.getFlexAndText(item)) ...[
+        for (final (i, j) in controller.getFlexAndText(item)) ...[
           text(i, j),
           divider,
         ],

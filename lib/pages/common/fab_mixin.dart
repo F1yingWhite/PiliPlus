@@ -2,23 +2,36 @@ import 'package:material_ui/material_ui.dart';
 
 mixin BaseFabMixin<T extends StatefulWidget> on State<T>, TickerProvider {
   late bool _isFabVisible = true;
+  CurvedAnimation? _fabCurvedAnimation;
   AnimationController get fabAnimationCtr;
   Animation<Offset> get fabAnimation;
+
+  static final _fabOffsetTween = Tween<Offset>(
+    begin: Offset.zero,
+    end: const Offset(0.0, 1.0),
+  );
 
   AnimationController _initController() {
     return AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 100),
+      duration: const Duration(milliseconds: 220),
+      reverseDuration: const Duration(milliseconds: 180),
     );
   }
 
   Animation<Offset> _initAnimation() {
-    return fabAnimationCtr.drive(
-      Tween<Offset>(
-        begin: Offset.zero,
-        end: const Offset(0.0, 1.0),
-      ).chain(CurveTween(curve: Curves.easeInOut)),
+    _fabCurvedAnimation?.dispose();
+    final curved = _fabCurvedAnimation = CurvedAnimation(
+      parent: fabAnimationCtr,
+      curve: Curves.easeInCubic,
+      reverseCurve: Curves.easeOutCubic,
     );
+    return curved.drive(_fabOffsetTween);
+  }
+
+  void _disposeCurvedAnimation() {
+    _fabCurvedAnimation?.dispose();
+    _fabCurvedAnimation = null;
   }
 
   void showFab() {
@@ -69,6 +82,7 @@ mixin FabMixin<T extends StatefulWidget> on BaseFabMixin<T> {
 
   @override
   void dispose() {
+    _disposeCurvedAnimation();
     fabAnimationCtr.dispose();
     super.dispose();
   }
@@ -86,6 +100,7 @@ mixin LazyFabMixin<T extends StatefulWidget> on BaseFabMixin<T> {
 
   @override
   void dispose() {
+    _disposeCurvedAnimation();
     _fabAnimationCtr?.dispose();
     super.dispose();
   }

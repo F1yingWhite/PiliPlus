@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:hive_ce/hive.dart';
 
 part 'stat.g.dart';
@@ -18,8 +19,8 @@ class UserStat {
   final int? dynamicCount;
 
   factory UserStat.fromJson(Map<String, dynamic> json) => UserStat(
-    following: json['following'],
-    follower: json['follower'],
-    dynamicCount: json['dynamic_count'],
+    following: safeToInt(json['following']),
+    follower: safeToInt(json['follower']),
+    dynamicCount: safeToInt(json['dynamic_count']),
   );
 }

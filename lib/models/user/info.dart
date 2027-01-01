@@ -1,5 +1,7 @@
 import 'package:PiliPlus/utils/extension/map_ext.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:hive_ce/hive.dart';
 
 part 'info.g.dart';
@@ -85,15 +87,15 @@ class UserInfoData {
   int? isSeniorMember;
 
   UserInfoData.fromJson(Map<String, dynamic> json) {
-    isLogin = json['isLogin'] ?? false;
+    isLogin = safeToBool(json['isLogin']) ?? false;
     emailVerified = safeToInt(json['email_verified']);
-    face = json['face'];
+    face = safeToString(json['face']);
     levelInfo = json['level_info'] is Map<String, dynamic>
         ? LevelInfo.fromJson(json['level_info'])
         : null;
     mid = safeToInt(json['mid']);
     mobileVerified = safeToInt(json['mobile_verified']);
-    money = json['money'] is num ? (json['money'] as num).toDouble() : null;
+    money = safeToNum(json['money'])?.toDouble();
     moral = safeToInt(json['moral']);
     official = json['official'] is Map ? json['official'] : null;
     officialVerify = json['officialVerify'] is Map
@@ -101,7 +103,7 @@ class UserInfoData {
         : null;
     pendant = json['pendant'] is Map ? json['pendant'] : null;
     scores = safeToInt(json['scores']);
-    uname = json['uname'];
+    uname = safeToString(json['uname']);
     vipDueDate = safeToInt(json['vipDueDate']);
     vipStatus = safeToInt(json['vipStatus']);
     vipType = safeToInt(json['vipType']);
@@ -109,10 +111,10 @@ class UserInfoData {
     vipThemeType = safeToInt(json['vip_theme_type']);
     vipLabel = json['vip_label'] is Map ? json['vip_label'] : null;
     vipAvatarSub = safeToInt(json['vip_avatar_subscript']);
-    vipNicknameColor = json['vip_nickname_color'];
+    vipNicknameColor = safeToString(json['vip_nickname_color']);
     wallet = json['wallet'] is Map ? json['wallet'] : null;
-    hasShop = json['has_shop'];
-    shopUrl = json['shop_url'];
+    hasShop = safeToBool(json['has_shop']);
+    shopUrl = safeToString(json['shop_url']);
     isSeniorMember = safeToInt(json['is_senior_member']);
   }
 

@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MatchSeason {
   String? title;
   String? logo;
@@ -8,7 +10,7 @@ class MatchSeason {
   });
 
   factory MatchSeason.fromJson(Map<String, dynamic> json) => MatchSeason(
-    title: json['title'] as String?,
-    logo: json['logo'] as String?,
+    title: safeToString(json['title']),
+    logo: safeToString(json['logo']),
   );
 }

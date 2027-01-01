@@ -355,7 +355,7 @@ final class Parser {
           item is TextNode &&
           item.content.runes.length > 1) {
         // TeX semantics: ^/_ bind one atom only; remaining chars roll back.
-        final first = item.content.substring(0, item.content[0].length);
+        final first = String.fromCharCode(item.content.runes.first);
         tokens.insert(
           pos,
           Token(TokenKind.text, item.content.substring(first.length)),
@@ -430,7 +430,7 @@ final class Parser {
     }
     var item = _parseItem();
     if (item is TextNode && item.content.runes.length > 1) {
-      final first = item.content.substring(0, item.content[0].length);
+      final first = String.fromCharCode(item.content.runes.first);
       tokens.insert(
         pos,
         Token(TokenKind.text, item.content.substring(first.length)),

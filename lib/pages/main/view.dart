@@ -41,7 +41,7 @@ class _MainAppState extends PopScopeState<MainApp>
   bool get initCanPop => false;
 
   static bool get _enableKeyboardShortcuts =>
-      Platform.isMacOS || PlatformUtils.isDesktop || PlatformUtils.isOhos;
+      Platform.isAndroid || PlatformUtils.isDesktop || PlatformUtils.isOhos;
 
   @override
   void initState() {
@@ -80,7 +80,12 @@ class _MainAppState extends PopScopeState<MainApp>
       }
     }
     if (!_mainController.useSideBar) {
-      _mainController.isPortrait = MediaQuery.isPortraitOf(context);
+      final wasPortrait = _mainController.isPortrait;
+      final isPortrait = MediaQuery.isPortraitOf(context);
+      _mainController.isPortrait = isPortrait;
+      if (!wasPortrait && isPortrait) {
+        _mainController.resetBars();
+      }
     }
   }
 
@@ -201,9 +206,7 @@ class _MainAppState extends PopScopeState<MainApp>
       if (_mainController.selectedIndex.value != 0) {
         _mainController
           ..setIndex(0)
-          ..barOffset?.value = 0.0
-          ..showBottomBar?.value = true
-          ..setSearchBar();
+          ..resetBars();
       } else {
         _onBack();
       }
@@ -320,7 +323,12 @@ class _MainAppState extends PopScopeState<MainApp>
                   backgroundColor: Colors.transparent,
                   onDestinationSelected: _mainController.setIndex,
                   selectedIndex: _mainController.selectedIndex.value,
-                  header: Expanded(flex: 4, child: userAndSearchVertical()),
+                  header: Expanded(
+                    flex: 4,
+                    child: SingleChildScrollView(
+                      child: userAndSearchVertical(),
+                    ),
+                  ),
                   tilePadding: const .symmetric(vertical: 5, horizontal: 12),
                   indicatorShape: _mainController.hideSideBarLabel
                       ? const RoundedRectangleBorder(
@@ -353,7 +361,11 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
       return Padding(
-        padding: EdgeInsets.only(top: _padding.top, left: _padding.left),
+        padding: EdgeInsets.only(
+          top: _padding.top,
+          left: _padding.left,
+          bottom: _padding.bottom,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
             child: ConstrainedBox(
@@ -429,7 +441,7 @@ class _MainAppState extends PopScopeState<MainApp>
         decoration: BoxDecoration(
           border: Border(
             right: BorderSide(
-              color: _colorScheme.outline.withValues(alpha: 0.06),
+              color: _colorScheme.dividerBorderColor,
             ),
           ),
         ),
@@ -454,6 +466,8 @@ class _MainAppState extends PopScopeState<MainApp>
           statusBarIconBrightness: _colorScheme.brightness.reverse,
           systemStatusBarContrastEnforced: false,
           systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
           systemNavigationBarIconBrightness: _colorScheme.brightness.reverse,
         ),
         child: child,
@@ -470,7 +484,8 @@ class _MainAppState extends PopScopeState<MainApp>
             () {
               final dynCount = _mainController.dynCount.value;
               return Badge(
-                isLabelVisible: dynCount > 0,
+                isLabelVisible:
+                    _mainController.dynamicBadgeMode != .hidden && dynCount > 0,
                 label: _mainController.dynamicBadgeMode == .number
                     ? Text(dynCount.toString())
                     : null,

@@ -315,7 +315,8 @@ void main() {
         expect(response.data, 'retry_succeeded');
         expect(adapter.captured, hasLength(2));
 
-        for (final req in adapter.captured) {
+        for (var i = 0; i < adapter.captured.length; i++) {
+          final req = adapter.captured[i];
           final cookieHeader = req.headerValueCaseInsensitive(
             HttpHeaders.cookieHeader,
           );
@@ -332,7 +333,12 @@ void main() {
             names.where((name) => name == 'SESSDATA').length,
             1,
           );
-          expect(pairs, contains('SESSDATA=sess_from_jar'));
+          // Attempt 0 preserves explicit per-request cookie overrides; retries
+          // (_rt != null) prefer fresh cookieJar values over stale headers.
+          expect(
+            pairs,
+            contains(i == 0 ? 'SESSDATA=stale_value' : 'SESSDATA=sess_from_jar'),
+          );
           expect(pairs, contains('bili_jct=csrf_from_jar'));
           expect(pairs, contains('custom_k=keep1'));
         }

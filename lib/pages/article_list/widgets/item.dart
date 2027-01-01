@@ -22,8 +22,10 @@ class ArticleListItem extends StatelessWidget {
       child: InkWell(
         onTap: () {
           final dynIdStr = item.dynIdStr;
+          final targetId = dynIdStr ?? item.id?.toString();
+          if (targetId == null) return;
           ArticlePage.toArticlePage(
-            id: dynIdStr ?? item.id!.toString(),
+            id: targetId,
             type: dynIdStr != null ? .opus : .read,
           );
         },
@@ -48,7 +50,7 @@ class ArticleListItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title!,
+                      item.title ?? '',
                       style: const TextStyle(
                         fontSize: 14,
                         height: 1.42,

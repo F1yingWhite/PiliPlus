@@ -52,6 +52,7 @@ class SearchArticleItem extends StatelessWidget {
                   children: [
                     Text.rich(
                       maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       TextSpan(
                         children: item.title
                             .map(
@@ -70,13 +71,29 @@ class SearchArticleItem extends StatelessWidget {
                     const Spacer(),
                     Text(
                       DateFormatUtils.dateFormat(item.pubTime),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: textStyle,
                     ),
                     Row(
                       children: [
-                        Text('${item.view}浏览', style: textStyle),
+                        Flexible(
+                          child: Text(
+                            '${item.view}浏览',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textStyle,
+                          ),
+                        ),
                         Text(' • ', style: textStyle),
-                        Text('${item.reply}评论', style: textStyle),
+                        Flexible(
+                          child: Text(
+                            '${item.reply}评论',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textStyle,
+                          ),
+                        ),
                       ],
                     ),
                   ],

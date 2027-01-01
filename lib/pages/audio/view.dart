@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
+import 'package:PiliPlus/common/widgets/managed_rich_text.dart';
 import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
@@ -47,6 +48,7 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/scroll_offset_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -107,6 +109,7 @@ extension _ListOrderExt on ListOrder {
 }
 
 class _AudioPageState extends State<AudioPage> {
+  final _tag = Utils.generateRandomString(8);
   late final bool _isOnline;
   late final BaseAudioController _controller;
   late final OnlineAudioController _onlineController;
@@ -116,15 +119,28 @@ class _AudioPageState extends State<AudioPage> {
   @override
   void initState() {
     super.initState();
-    final args = Get.arguments as Map;
-    if (_isOnline = !args['offline']) {
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    if (_isOnline = args['offline'] != true) {
       _controller = _onlineController = Get.put(
         OnlineAudioController(),
-        tag: Utils.generateRandomString(8),
+        tag: _tag,
       );
     } else {
-      _controller = _offlineController = Get.put(OfflineAudioController());
+      _controller = _offlineController = Get.put(
+        OfflineAudioController(),
+        tag: _tag,
+      );
     }
+  }
+
+  @override
+  void dispose() {
+    if (_isOnline) {
+      Get.delete<OnlineAudioController>(tag: _tag);
+    } else {
+      Get.delete<OfflineAudioController>(tag: _tag);
+    }
+    super.dispose();
   }
 
   @override
@@ -136,32 +152,39 @@ class _AudioPageState extends State<AudioPage> {
 
   @override
   Widget build(BuildContext context) {
-    return SimpleScaffold(
-      appBar: _buildAppBar(),
-      body: ViewSafeArea.horizontal(
-        bottom: true,
-        minLeft: 20,
-        minRight: 20,
-        minBottom: 30,
-        child: AudioLayout(
-          left: _isOnline ? _buildOnlineInfo() : _buildOfflineInfo(),
-          right: Column(
-            mainAxisSize: .min,
-            crossAxisAlignment: .start,
-            children: [
-              if (_isOnline)
-                Obx(() {
-                  final audioItem = _onlineController.audioItem.value;
-                  if (audioItem != null) {
-                    return _buildActions(audioItem);
-                  }
-                  return const SizedBox.shrink();
-                }),
-              const SizedBox(height: 25),
-              RepaintBoundary(child: _buildProgressBar()),
-              RepaintBoundary(child: _buildDuration()),
-              RepaintBoundary(child: _buildControls()),
-            ],
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _controller.onPause(isInterrupt: true);
+        }
+      },
+      child: SimpleScaffold(
+        appBar: _buildAppBar(),
+        body: ViewSafeArea.horizontal(
+          bottom: true,
+          minLeft: 20,
+          minRight: 20,
+          minBottom: 30,
+          child: AudioLayout(
+            left: _isOnline ? _buildOnlineInfo() : _buildOfflineInfo(),
+            right: Column(
+              mainAxisSize: .min,
+              crossAxisAlignment: .start,
+              children: [
+                if (_isOnline)
+                  Obx(() {
+                    final audioItem = _onlineController.audioItem.value;
+                    if (audioItem != null) {
+                      return _buildActions(audioItem);
+                    }
+                    return const SizedBox.shrink();
+                  }),
+                const SizedBox(height: 25),
+                RepaintBoundary(child: _buildProgressBar()),
+                RepaintBoundary(child: _buildDuration()),
+                RepaintBoundary(child: _buildControls()),
+              ],
+            ),
           ),
         ),
       ),
@@ -224,12 +247,16 @@ class _AudioPageState extends State<AudioPage> {
     final scrollController = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!scrollController.hasClients) return;
+      final currIndex = _offlineController.index;
+      if (currIndex == null || currIndex < 0 || currIndex >= playlist.length) {
+        return;
+      }
       final positon = scrollController.position;
       final (double offset, double remain) = calcFixedItemOffset(
         topPadding: 0,
         extent: kTileHeight,
-        index: _offlineController.index!,
-        itemCount: _offlineController.playlist!.length,
+        index: currIndex,
+        itemCount: playlist.length,
       );
       final adjustOffset = adjustScrollOffset(
         offset: offset,
@@ -288,8 +315,9 @@ class _AudioPageState extends State<AudioPage> {
                     minVerticalPadding: 2,
                     onTap: () {
                       Get.back();
-                      if (!isCurr) {
-                        _offlineController.playIndex(index);
+                      final tapIdx = playlist.indexOf(item);
+                      if (tapIdx >= 0 && tapIdx != _offlineController.index) {
+                        _offlineController.playIndex(tapIdx);
                       }
                     },
                     title: Text.rich(
@@ -328,10 +356,16 @@ class _AudioPageState extends State<AudioPage> {
                             tooltip: '移除',
                             icon: const Icon(Icons.clear),
                             onPressed: () {
-                              if (index < _offlineController.index!) {
-                                _offlineController.index -= 1;
+                              final removeIdx = playlist.indexOf(item);
+                              if (removeIdx < 0) return;
+                              final currIndex = _offlineController.index;
+                              if (currIndex != null) {
+                                if (removeIdx == currIndex) return;
+                                if (removeIdx < currIndex) {
+                                  _offlineController.index = currIndex - 1;
+                                }
                               }
-                              playlist.removeAt(index);
+                              playlist.removeAt(removeIdx);
                               context.refresh();
                             },
                             iconColor: colorScheme.outline,
@@ -367,7 +401,7 @@ class _AudioPageState extends State<AudioPage> {
               Expanded(child: child),
               Divider(
                 height: 1,
-                color: colorScheme.outline.withValues(alpha: 0.1),
+                color: colorScheme.dividerBorderColor,
               ),
               ViewSafeArea.bottom(
                 child: InkWell(
@@ -397,13 +431,17 @@ class _AudioPageState extends State<AudioPage> {
     final scrollController = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!scrollController.hasClients) return;
+      final currIndex = _onlineController.index;
+      if (currIndex == null || currIndex < 0 || currIndex >= playlist.length) {
+        return;
+      }
       final positon = scrollController.position;
-      final currItem = playlist[_onlineController.index!];
+      final currItem = playlist[currIndex];
       final (double offset, double remain) = calcFixedItemOffset(
         topPadding: 0,
         extent: kTileHeight,
-        index: _onlineController.index!,
-        itemCount: _onlineController.playlist!.length,
+        index: currIndex,
+        itemCount: playlist.length,
       );
       final adjustOffset = adjustScrollOffset(
         offset: offset,
@@ -426,6 +464,19 @@ class _AudioPageState extends State<AudioPage> {
       builder: (context) {
         final theme = Theme.of(context);
         final colorScheme = theme.colorScheme;
+        void removeItem(DetailItem item) {
+          final removeIdx = playlist.indexOf(item);
+          if (removeIdx < 0) return;
+          final currIndex = _onlineController.index;
+          if (currIndex != null) {
+            if (removeIdx == currIndex) return;
+            if (removeIdx < currIndex) {
+              _onlineController.index = currIndex - 1;
+            }
+          }
+          playlist.removeAt(removeIdx);
+          context.refresh();
+        }
         Widget child = CustomScrollView(
           controller: scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
@@ -468,13 +519,7 @@ class _AudioPageState extends State<AudioPage> {
                           : iconButton(
                               tooltip: '移除',
                               icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                if (index < _onlineController.index!) {
-                                  _onlineController.index -= 1;
-                                }
-                                playlist.removeAt(index);
-                                context.refresh();
-                              },
+                              onPressed: () => removeItem(item),
                               iconColor: colorScheme.outline,
                               size: 40,
                               iconSize: 18,
@@ -491,10 +536,13 @@ class _AudioPageState extends State<AudioPage> {
                           onTap: () {
                             Get.back();
                             if (!isCurr) {
-                              _onlineController.playIndex(
-                                index,
-                                subId: [e.subId],
-                              );
+                              final tapIdx = playlist.indexOf(item);
+                              if (tapIdx >= 0) {
+                                _onlineController.playIndex(
+                                  tapIdx,
+                                  subId: [e.subId],
+                                );
+                              }
                             }
                           },
                           title: Text.rich(
@@ -538,8 +586,9 @@ class _AudioPageState extends State<AudioPage> {
                     minTileHeight: kTileHeight,
                     onTap: () {
                       Get.back();
-                      if (!isCurr) {
-                        _onlineController.playIndex(index);
+                      final tapIdx = playlist.indexOf(item);
+                      if (tapIdx >= 0 && tapIdx != _onlineController.index) {
+                        _onlineController.playIndex(tapIdx);
                       }
                     },
                     title: Text.rich(
@@ -578,13 +627,7 @@ class _AudioPageState extends State<AudioPage> {
                         : iconButton(
                             tooltip: '移除',
                             icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              if (index < _onlineController.index!) {
-                                _onlineController.index -= 1;
-                              }
-                              playlist.removeAt(index);
-                              context.refresh();
-                            },
+                            onPressed: () => removeItem(item),
                             iconColor: colorScheme.outline,
                             size: 40,
                             iconSize: 18,
@@ -625,7 +668,7 @@ class _AudioPageState extends State<AudioPage> {
               Expanded(child: child),
               Divider(
                 height: 1,
-                color: colorScheme.outline.withValues(alpha: 0.1),
+                color: colorScheme.dividerBorderColor,
               ),
               ViewSafeArea.bottom(
                 child: InkWell(
@@ -841,7 +884,7 @@ class _AudioPageState extends State<AudioPage> {
                     dense: true,
                     leading: const Icon(Icons.volume_up, size: 20),
                     title: Text(
-                      '播放器音量: ${player.getProperty('volume').subLength(3)}%',
+                      '播放器音量: ${double.tryParse(player.getProperty('volume'))?.round() ?? Pref.playerVolume.round()}%',
                       style: const TextStyle(fontSize: 14),
                     ),
                     onTap: () {
@@ -863,8 +906,8 @@ class _AudioPageState extends State<AudioPage> {
   }
 
   Widget _buildActions(DetailItem audioItem) {
-    return SizedBox(
-      height: 48,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: Row(
         crossAxisAlignment: .start,
         children: [
@@ -1028,8 +1071,8 @@ class _AudioPageState extends State<AudioPage> {
   }
 
   Widget _buildDuration() {
-    return SizedBox(
-      height: 30,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 30),
       child: DefaultTextStyle(
         style: TextStyle(fontSize: 13, color: colorScheme.outline),
         child: Row(
@@ -1150,6 +1193,12 @@ class _AudioPageState extends State<AudioPage> {
                               width: 302,
                               height: 170,
                               cacheHeight: 170.cacheSize(context),
+                              errorBuilder: (_, _, _) => Image.asset(
+                                Assets.loading,
+                                width: 302,
+                                height: 170,
+                                cacheWidth: 160,
+                              ),
                             ),
                           ),
                         ),
@@ -1281,7 +1330,7 @@ class _AudioPageState extends State<AudioPage> {
                           color: colorScheme.outline,
                         ),
                         Expanded(
-                          child: Text.rich(
+                          child: ManagedRichText(
                             TextSpan(
                               children: [
                                 TextSpan(
@@ -1329,6 +1378,6 @@ extension on PlayRepeat {
     .listOrder => Icons.keyboard_double_arrow_right_rounded,
     .singleCycle => Icons.play_circle_outline_rounded,
     .listCycle => Icons.sync_rounded,
-    .autoPlayRelated => throw UnimplementedError(),
+    .autoPlayRelated => Icons.playlist_play_rounded,
   };
 }

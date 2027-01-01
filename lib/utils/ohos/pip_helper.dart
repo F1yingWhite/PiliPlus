@@ -23,13 +23,17 @@ abstract final class OhosPipHelper {
 
   static Future<void> init() async {
     if (!PlatformUtils.isOhos || _initialized) return;
-    _initialized = true;
     try {
       _available = await _channel.invokeMethod<bool>('isSupported') ?? false;
+      _initialized = true;
+    } on MissingPluginException {
+      _available = false;
+      return;
     } catch (_) {
       _available = false;
+      _initialized = true;
     }
-    if (!_available) return;
+    if (!_available || _eventSub != null) return;
     try {
       _eventSub = _events.receiveBroadcastStream().listen(
         (dynamic event) {
@@ -38,12 +42,16 @@ abstract final class OhosPipHelper {
           }
         },
         onError: (_) {
-          _eventSub?.cancel();
+          _eventSub = null;
+        },
+        onDone: () {
           _eventSub = null;
         },
         cancelOnError: true,
       );
-    } catch (_) {}
+    } catch (_) {
+      _eventSub = null;
+    }
   }
 
   static Future<bool> enter({
@@ -92,5 +100,13 @@ abstract final class OhosPipHelper {
     try {
       await _channel.invokeMethod<void>('stopPip');
     } catch (_) {}
+  }
+
+  static Future<void> dispose() async {
+    _initialized = false;
+    _available = false;
+    _active = false;
+    await _eventSub?.cancel();
+    _eventSub = null;
   }
 }

@@ -18,17 +18,18 @@ class MemberBangumiCtr
   final int mid;
   final String? heroTag;
   int? count;
-  late final _ctr = Get.find<MemberController>(tag: heroTag);
 
   @override
   void onInit() {
     super.onInit();
-    SpaceData? response = _ctr.loadingState.value.dataOrNull;
+    final SpaceData? response = Get.isRegistered<MemberController>(tag: heroTag)
+        ? Get.find<MemberController>(tag: heroTag).loadingState.value.dataOrNull
+        : null;
     final res = response?.season;
     final items = res?.item;
     if (res != null && items != null) {
       page = 2;
-      loadingState.value = Success(items);
+      loadingState.value = Success(List.of(items));
       count = res.count;
       isEnd = count != null && items.length >= count!;
     } else {

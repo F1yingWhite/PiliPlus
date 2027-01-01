@@ -135,14 +135,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   Widget _buildBody() {
+    final isPureBlack = theme.colorScheme.surface == Colors.black;
+    final dividerColor = isPureBlack
+        ? theme.colorScheme.outlineVariant.withValues(alpha: 0.14)
+        : theme.dividerColor.withValues(alpha: 0.1);
+
     late final divider = Divider(
       height: 1,
-      color: theme.dividerColor.withValues(alpha: 0.1),
+      color: dividerColor,
     );
 
     late final divider1 = Divider(
-      thickness: 16,
-      color: theme.dividerColor.withValues(alpha: 0.1),
+      thickness: isPureBlack ? 8 : 16,
+      color: dividerColor,
     );
 
     return switch (_loadingState) {
@@ -516,16 +521,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
         imageQuality: 100,
         requestFullMetadata: false,
       );
-      if (pickedFile != null && mounted) {
+      if (pickedFile != null) {
         String? imagePath = pickedFile.path;
+        if (!mounted) {
+          if (PlatformUtils.isMobile) {
+            File(imagePath).tryDel();
+          }
+          return;
+        }
         String? mimeType = (pickedFile.mimeType ?? lookupMimeType(imagePath))
             ?.split('/')
             .elementAtOrNull(1);
         if (mimeType == 'gif') {
+          if (PlatformUtils.isMobile) {
+            File(imagePath).tryDel();
+          }
           SmartDialog.showToast('不能选GIF');
           return;
         }
-        if (PlatformUtils.isMobile) {
+        if (PlatformUtils.isMobile && !PlatformUtils.isOhos) {
           final croppedFile = await ImageCropper.platform.cropImage(
             sourcePath: imagePath,
             uiSettings: [
@@ -552,6 +566,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
           );
           File(imagePath).tryDel();
           imagePath = croppedFile?.path;
+          if (!mounted) {
+            if (imagePath != null) {
+              File(imagePath).tryDel();
+            }
+            return;
+          }
         }
         if (imagePath != null) {
           final uploadPath = imagePath;
@@ -570,13 +590,15 @@ class _EditProfilePageState extends State<EditProfilePage> {
             final resData = res.data;
             if (resData is Map && resData['code'] == 0) {
               SmartDialog.showToast('修改成功');
-              _refreshTimer?.cancel();
-              _refreshTimer = Timer(const Duration(milliseconds: 500), () {
-                _refreshTimer = null;
-                if (mounted) {
-                  _getInfo();
-                }
-              });
+              if (mounted) {
+                _refreshTimer?.cancel();
+                _refreshTimer = Timer(const Duration(milliseconds: 500), () {
+                  _refreshTimer = null;
+                  if (mounted) {
+                    _getInfo();
+                  }
+                });
+              }
             } else {
               final msg =
                   resData is Map ? resData['message']?.toString() : null;

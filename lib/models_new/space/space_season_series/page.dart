@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class SpaceSsPage {
   int? total;
 
@@ -6,6 +8,6 @@ class SpaceSsPage {
   });
 
   factory SpaceSsPage.fromJson(Map<String, dynamic> json) => SpaceSsPage(
-    total: json["total"],
+    total: safeToInt(json["total"]),
   );
 }

@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   int? get id => aid;
@@ -17,19 +18,19 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
         : null;
     param = safeToInt(json['param']);
     aid = safeToInt(playerArgs?['aid']) ?? param;
-    bvid = json['bvid'] ?? (aid != null ? IdUtils.av2bv(aid!) : null);
+    bvid =
+        safeToString(json['bvid']) ??
+        (aid != null ? IdUtils.av2bv(aid!) : null);
     cid = safeToInt(playerArgs?['cid']);
-    cover = json['cover'];
+    cover = safeToString(json['cover']);
     stat = RcmdStat.fromJson(json);
     // 改用player_args中的duration作为原始数据（秒数）
     duration = safeToInt(playerArgs?['duration']) ?? 0;
     //duration = json['cover_right_text'];
-    title = json['title']?.toString() ?? '';
-    goto = json['card_goto'];
+    title = safeToString(json['title']) ?? '';
+    goto = safeToString(json['card_goto']);
     owner = RcmdOwner.fromJson(json, goto);
-    rcmdReason = json['rcmd_reason'] is String
-        ? json['rcmd_reason'] as String
-        : null;
+    rcmdReason = safeToString(json['rcmd_reason']);
     if (rcmdReason == '竖屏') rcmdReason = null;
     //     json['bottom_rcmd_reason'] ??
     //     json['top_rcmd_reason'];
@@ -43,18 +44,18 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     // 如果是，就无需再显示推荐原因，交由view统一处理即可
     if (isFollowed) rcmdReason = null;
 
-    uri = json['uri'];
-    talkBack = json['talk_back'];
+    uri = safeToString(json['uri']);
+    talkBack = safeToString(json['talk_back']);
 
     if (goto == 'bangumi') {
-      pgcBadge = json['cover_right_text'];
+      pgcBadge = safeToString(json['cover_right_text']);
     }
 
-    cardType = json['card_type'];
+    cardType = safeToString(json['card_type']);
     threePoint = json['three_point_v2'] is List
         ? ThreePoint.fromJson(json['three_point_v2'] as List)
         : null;
-    desc = json['desc'];
+    desc = safeToString(json['desc']);
   }
 }
 
@@ -72,8 +73,8 @@ class RcmdOwner extends BaseOwner {
         ? json['desc_button'] as Map
         : null;
     name = goto == 'av'
-        ? (args?['up_name']?.toString() ?? '')
-        : (descButton?['text']?.toString() ?? '');
+        ? (safeToString(args?['up_name']) ?? '')
+        : (safeToString(descButton?['text']) ?? '');
     mid = safeToInt(args?['up_id']) ?? 0;
   }
 }
@@ -118,7 +119,7 @@ class Reason {
 
   Reason.fromJson(Map<String, dynamic> json) {
     id = safeToInt(json['id']);
-    name = json['name'];
-    toast = json['toast'];
+    name = safeToString(json['name']);
+    toast = safeToString(json['toast']);
   }
 }

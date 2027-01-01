@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Episode {
   String? cover;
   int? episodeId;
@@ -18,12 +21,12 @@ class Episode {
   });
 
   factory Episode.fromJson(Map<String, dynamic> json) => Episode(
-    cover: json['cover'] as String?,
-    episodeId: json['episode_id'] as int?,
-    follow: json['follow'] as int?,
-    pubIndex: json['pub_index'] as String?,
-    pubTime: json['pub_time'] as String?,
-    seasonId: json['season_id'] as int?,
-    title: json['title'] as String?,
+    cover: safeToString(json['cover']),
+    episodeId: safeToInt(json['episode_id']),
+    follow: safeToInt(json['follow']),
+    pubIndex: safeToString(json['pub_index']),
+    pubTime: safeToString(json['pub_time']),
+    seasonId: safeToInt(json['season_id']),
+    title: safeToString(json['title']),
   );
 }

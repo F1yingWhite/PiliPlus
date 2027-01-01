@@ -82,6 +82,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   _GestureType? _gestureType;
 
   final Matrix4 _matrix = Matrix4.identity();
+  final ValueNotifier<int> _transformTick = ValueNotifier<int>(0);
 
   late double __scale;
   double get _scale => __scale;
@@ -119,7 +120,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
     final t = Curves.easeOut.transform(_animationController.value);
     _scale = t.lerp(_scaleFrom, _scaleTo);
     _position = Offset.lerp(_positionFrom, _positionTo, t)!;
-    setState(() {});
+    _transformTick.value++;
   }
 
   void _reset() {
@@ -185,10 +186,12 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
       ..removeListener(_listener)
       ..dispose();
     _scaleGestureRecognizer.dispose();
+    _transformTick.dispose();
     super.dispose();
   }
 
   Offset _toScene(Offset localFocalPoint) {
+    if (_scale <= 0) return Offset.zero;
     return (localFocalPoint - _position) / _scale;
   }
 
@@ -317,14 +320,14 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
       _position = _matrixTranslate(
         focalPointSceneScaled - _referenceFocalPoint!,
       );
-      setState(() {});
+      _transformTick.value++;
     } else {
       _gestureType = .pan;
       final Offset focalPointScene = _toScene(details.localFocalPoint);
       final Offset translationChange = focalPointScene - _referenceFocalPoint!;
       _position = _matrixTranslate(translationChange);
       _referenceFocalPoint = _toScene(details.localFocalPoint);
-      setState(() {});
+      _transformTick.value++;
     }
   }
 
@@ -397,7 +400,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
 
     final Offset movement = _flingDirection * delta;
     _position = _clampPosition(_position + movement, _scale);
-    setState(() {});
+    _transformTick.value++;
 
     if (_flingSimulation!.isDone(elapsedSeconds)) {
       _stopFling();
@@ -469,9 +472,13 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
       onPointerPanZoomStart: _onPointerPanZoomStart,
       onPointerSignal: _onPointerSignal,
       child: ClipRect(
-        child: Transform(
-          transform: _matrix,
-          child: widget.child,
+        child: AnimatedBuilder(
+          animation: _transformTick,
+          child: RepaintBoundary(child: widget.child),
+          builder: (context, child) => Transform(
+            transform: _matrix,
+            child: child,
+          ),
         ),
       ),
     );
@@ -539,7 +546,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
       );
       final Offset focalPointSceneScaled = _toScene(local);
       _position = _matrixTranslate(focalPointSceneScaled - focalPointScene);
-      setState(() {});
+      _transformTick.value++;
     }
   }
 }

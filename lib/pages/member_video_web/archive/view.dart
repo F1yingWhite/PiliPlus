@@ -5,6 +5,7 @@ import 'package:PiliPlus/models_new/member/search_archive/vlist.dart';
 import 'package:PiliPlus/pages/member_video_web/archive/controller.dart';
 import 'package:PiliPlus/pages/member_video_web/base/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,10 +44,11 @@ class _MemberVideoWebState
   @override
   void initState() {
     super.initState();
-    final args = Get.arguments;
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    final mid = safeToInt(args['mid']) ?? safeToInt(Get.parameters['mid']) ?? 0;
     controller = Get.put(
       MemberVideoWebCtr(),
-      tag: Utils.makeHeroTag('${args['mid']}-$name'),
+      tag: Utils.makeHeroTag('$mid-$name'),
     );
   }
 

@@ -96,9 +96,12 @@ class _AnimatedCrossState extends State<_AnimatedCross> {
 
   Widget get secondChild => _widgetBuilder(!_showFirst, widget.secondChild);
 
-  static Widget _widgetBuilder(bool visible, Widget child) => IgnorePointer(
-    ignoring: !visible,
-    child: Opacity(opacity: visible ? 1.0 : 0.0, child: child),
+  static Widget _widgetBuilder(bool visible, Widget child) => ExcludeSemantics(
+    excluding: !visible,
+    child: IgnorePointer(
+      ignoring: !visible,
+      child: Opacity(opacity: visible ? 1.0 : 0.0, child: child),
+    ),
   );
 
   @override

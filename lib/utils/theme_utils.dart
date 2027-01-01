@@ -7,7 +7,7 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoThemeData;
 import 'package:flutter/foundation.dart' show PlatformDispatcher;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 class ThemeExt extends ThemeExtension<ThemeExt> {
@@ -127,6 +127,16 @@ abstract final class ThemeUtils {
         centerTitle: false,
         scrolledUnderElevation: 0,
         backgroundColor: colorScheme.surface,
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarContrastEnforced: false,
+          statusBarBrightness: colorScheme.brightness,
+          statusBarIconBrightness: colorScheme.brightness.reverse,
+          systemNavigationBarIconBrightness: colorScheme.brightness.reverse,
+        ),
         titleTextStyle: TextStyle(
           fontSize: 16,
           fontWeight: fontWeight,
@@ -228,7 +238,7 @@ abstract final class ThemeUtils {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: ZoomPageTransitionsBuilder(),
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
         },
       ),
       extensions: [
@@ -245,6 +255,7 @@ abstract final class ThemeUtils {
     final colorScheme = theme.colorScheme;
     final color = colorScheme.surfaceContainerHighest.darken(0.7);
     final elevatedSurface = colorScheme.surfaceContainerHigh.darken(0.55);
+    final onSurfaceDark = colorScheme.onSurface.darken(0.15);
     final oledBorder = BorderSide(
       color: colorScheme.outlineVariant.withValues(alpha: 0.22),
       width: 0.6,
@@ -297,6 +308,26 @@ abstract final class ThemeUtils {
           side: oledBorder,
         ),
       ),
+      snackBarTheme: theme.snackBarTheme.copyWith(
+        backgroundColor: colorScheme.secondaryContainer.darken(),
+        shape: RoundedRectangleBorder(
+          borderRadius: Style.mdRadius,
+          side: oledBorder,
+        ),
+      ),
+      tooltipTheme: theme.tooltipTheme.copyWith(
+        textStyle: theme.tooltipTheme.textStyle?.copyWith(
+          color: onSurfaceDark,
+        ),
+        decoration: BoxDecoration(
+          color: elevatedSurface,
+          borderRadius: const BorderRadius.all(Radius.circular(4)),
+          border: Border.all(color: oledBorder.color, width: 0.6),
+        ),
+      ),
+      drawerTheme: theme.drawerTheme.copyWith(
+        backgroundColor: elevatedSurface,
+      ),
       progressIndicatorTheme: theme.progressIndicatorTheme.copyWith(
         refreshBackgroundColor: elevatedSurface,
       ),
@@ -312,10 +343,12 @@ abstract final class ThemeUtils {
         onSecondaryContainer: colorScheme.onSecondaryContainer.darken(0.05),
         error: colorScheme.error.darken(0.05),
         surface: Colors.black,
-        onSurface: colorScheme.onSurface.darken(0.15),
+        onSurface: onSurfaceDark,
         surfaceTint: colorScheme.surfaceTint.darken(),
         inverseSurface: colorScheme.inverseSurface.darken(0.15),
         onInverseSurface: colorScheme.onInverseSurface.darken(0.22),
+        surfaceContainerLowest: Colors.black,
+        surfaceContainerLow: colorScheme.surfaceContainerLow.darken(0.65),
         surfaceContainer: colorScheme.surfaceContainer.darken(),
         surfaceContainerHigh: colorScheme.surfaceContainerHigh.darken(),
         surfaceContainerHighest: colorScheme.surfaceContainerHighest.darken(

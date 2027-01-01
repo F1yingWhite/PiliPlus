@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
@@ -27,19 +28,21 @@ class DanmakuBlockPage extends StatefulWidget {
 
 class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
   final DanmakuBlockController _controller = Get.put(DanmakuBlockController());
-  late PlPlayerController plPlayerController;
+  PlPlayerController? plPlayerController;
 
   @override
   void initState() {
     super.initState();
-    plPlayerController = Get.arguments as PlPlayerController;
+    plPlayerController = Get.arguments is PlPlayerController
+        ? Get.arguments as PlPlayerController
+        : null;
   }
 
   @override
   void dispose() {
     if (_controller.isLoaded) {
       final ruleFilter = RuleFilter.fromRuleTypeEntries(_controller.rules);
-      plPlayerController.filters = ruleFilter;
+      plPlayerController?.filters = ruleFilter;
       GStorage.localCache.put(LocalCacheKey.danmakuFilterRules, ruleFilter);
     }
     super.dispose();
@@ -53,11 +56,17 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
         children: [
           TabBar(
             controller: _controller.tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.center,
             tabs: DmBlockType.values
                 .map(
                   (e) => Obx(
                     () => Tab(
-                      text: '${e.label}(${_controller.rules[e.index].length})',
+                      child: Text(
+                        '${e.label}(${_controller.rules[e.index].length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 )
@@ -95,6 +104,16 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
   }
 
   Widget tabViewBuilder(int tabIndex, List<SimpleRule> list) {
+    if (_controller.hasError.value && list.isEmpty) {
+      return CustomScrollView(
+        slivers: [
+          HttpError(
+            errMsg: _controller.errorMsg.value,
+            onReload: _controller.queryDanmakuFilter,
+          ),
+        ],
+      );
+    }
     if (list.isEmpty) {
       return scrollableError;
     }
@@ -170,6 +189,7 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('${itemId != null ? "编辑" : "添加新的"}${type.label}规则'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

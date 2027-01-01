@@ -1,5 +1,5 @@
+import 'dart:async' show StreamSubscription;
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
@@ -39,7 +39,8 @@ import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/service_locator.dart'
-    show videoPlayerServiceHandler;
+    show notifyVideoDetailDispose;
+import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/colors.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -64,6 +65,17 @@ import 'package:piliplus_share/resize_image/image.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 const baseWhite = Color(0xFFEEEEEE);
+
+const SystemUiOverlayStyle _kLiveOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarDividerColor: Colors.transparent,
+  statusBarBrightness: Brightness.dark,
+  statusBarIconBrightness: Brightness.light,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarContrastEnforced: false,
+);
 
 class LiveRoomPage extends StatefulWidget {
   const LiveRoomPage({super.key});
@@ -98,11 +110,19 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   AnimationController get toolbarAnimCtr =>
       _toolbarAnimCtr ??= AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 100),
+        duration: const Duration(milliseconds: 180),
       );
 
   late bool isPortrait;
   late EdgeInsets padding;
+  double? _brightness;
+  StreamSubscription<bool>? _fsSub;
+  bool _lastPipMode = false;
+
+  bool get _isPipMode =>
+      (Platform.isAndroid && AndroidHelper.isPipMode) ||
+      (PlatformUtils.isOhos && OhosPipHelper.isActive) ||
+      plPlayerController.isDesktopPip;
 
   @override
   void initState() {
@@ -110,10 +130,32 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     addObserverMobile(this);
     liveController = Get.put(LiveRoomController(heroTag), tag: heroTag);
     plPlayerController = liveController.plPlayerController
+      ..visible = true
       ..addStatusLister(playerListener);
+    _lastPipMode = _isPipMode;
+    if (liveController.enableFSSC) {
+      _fsSub = plPlayerController.isFullScreen.listen((fs) {
+        if (!fs && !plPlayerController.isDesktopPip) {
+          liveController.fsSC.value = null;
+        }
+      });
+    }
     _setPlayCallBack();
     if (plPlayerController.removeSafeArea) {
       hideSystemBar();
+    }
+    if (Platform.isAndroid) {
+      PiliAndroidHelper.pipModeNotifier.addListener(_onAndroidPipModeChanged);
+    }
+  }
+
+  void _onAndroidPipModeChanged() {
+    if (!mounted) return;
+    final isPipMode = _isPipMode;
+    _lastPipMode = isPipMode;
+    setState(() {});
+    if (!PiliAndroidHelper.pipModeNotifier.value) {
+      plPlayerController.flushPendingOrientationResetAfterPip();
     }
   }
 
@@ -151,6 +193,27 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   @override
   void didPopNext() {
     addObserverMobile(this);
+    plPlayerController.visible = true;
+    if (mounted &&
+        (PlatformUtils.isOhos ||
+            (Platform.isAndroid &&
+                (!plPlayerController.setSystemBrightness ||
+                    plPlayerController.usedAppBrightnessFallback)))) {
+      if (_brightness != null) {
+        plPlayerController.brightness.value = _brightness!;
+        if (_brightness != -1.0) {
+          ScreenBrightnessPlatform.instance.setApplicationScreenBrightness(
+            _brightness!,
+          );
+        } else {
+          plPlayerController.usedAppBrightnessFallback = false;
+          ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
+        }
+      } else {
+        plPlayerController.usedAppBrightnessFallback = false;
+        ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
+      }
+    }
     _onPopNext();
     super.didPopNext();
   }
@@ -179,12 +242,31 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     }
     if (!mounted) return;
     plPlayerController.addStatusLister(playerListener);
+    if (Platform.isAndroid &&
+        plPlayerController.isAutoEnterPip &&
+        plPlayerController.playerStatus.isPlaying) {
+      plPlayerController.enterPip(autoEnter: true);
+    }
   }
 
   @override
   void didPushNext() {
     removeObserverMobile(this);
-    plPlayerController.removeStatusLister(playerListener);
+    if (Platform.isAndroid && plPlayerController.isAutoEnterPip) {
+      PiliAndroidHelper.disableAutoEnterPip();
+    }
+    _brightness = plPlayerController.brightness.value;
+    if (PlatformUtils.isOhos ||
+        (Platform.isAndroid &&
+            (!plPlayerController.setSystemBrightness ||
+                plPlayerController.brightness.value >= 0 ||
+                plPlayerController.usedAppBrightnessFallback))) {
+      ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
+    }
+    plPlayerController.exitFullScreenForRoutePush();
+    plPlayerController
+      ..visible = false
+      ..removeStatusLister(playerListener);
     liveController
       ..danmakuController?.clear()
       ..stopService(stopTrace: false)
@@ -206,18 +288,30 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
   @override
   void dispose() {
+    _fsSub?.cancel();
+    _fsSub = null;
     removeObserverMobile(this);
-    videoPlayerServiceHandler?.onVideoDetailDispose(heroTag);
-    if ((Platform.isAndroid || PlatformUtils.isOhos) &&
-        !plPlayerController.setSystemBrightness) {
-      ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
+    if (Platform.isAndroid) {
+      PiliAndroidHelper.pipModeNotifier.removeListener(
+        _onAndroidPipModeChanged,
+      );
     }
+    notifyVideoDetailDispose(heroTag);
+    final shouldResetBrightness =
+        PlatformUtils.isOhos ||
+        (Platform.isAndroid &&
+            (!plPlayerController.setSystemBrightness ||
+                plPlayerController.brightness.value >= 0 ||
+                plPlayerController.usedAppBrightnessFallback));
     if (PlPlayerController.playOwner == _playOwner) {
       PlPlayerController.setPlayCallBack(null);
     }
     plPlayerController
       ..removeStatusLister(playerListener)
       ..dispose();
+    if (shouldResetBrightness && PlPlayerController.instance == null) {
+      ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
+    }
     Get.delete<LiveEmotePanelController>(tag: liveController.roomId.toString());
     for (final e in LiveContributionRankType.values) {
       Get.delete<ContributionRankController>(
@@ -230,16 +324,46 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final isPipMode = _isPipMode;
+    if (!isPipMode) {
+      plPlayerController.flushPendingOrientationResetAfterPip();
+    }
+    if (isPipMode != _lastPipMode) {
+      _lastPipMode = isPipMode;
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (PlatformUtils.isOhos && OhosPipHelper.isActive) {
+      return;
+    }
+    if (Platform.isAndroid && AndroidHelper.isPipMode && state == .inactive) {
+      return;
+    }
     if (plPlayerController.visible = state == .resumed) {
+      if (!_isPipMode) {
+        plPlayerController.flushPendingOrientationResetAfterPip();
+      }
       if (!plPlayerController.showDanmaku) {
         liveController
           ..refreshMsgIfNeeded()
-          ..startService(startTrace: false, startDM: false);
+          ..startService(
+            startTrace: false,
+            startDM: plPlayerController.playerStatus.isPlaying,
+          );
         plPlayerController.showDanmaku = true;
       }
     } else if (state == .paused) {
-      liveController.stopService(stopTrace: false, stopDM: false);
+      liveController.stopService(
+        stopTrace: false,
+        stopDM: !plPlayerController.isDesktopPip,
+      );
       plPlayerController
         ..showDanmaku = false
         ..danmakuController?.clear();
@@ -260,15 +384,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     child = Theme(data: pageTheme, child: child);
     if (PlatformUtils.isMobile) {
       child = AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarContrastEnforced: false,
-          statusBarBrightness: Brightness.dark,
-          statusBarIconBrightness: Brightness.light,
-          systemNavigationBarIconBrightness: Brightness.light,
-        ),
+        value: _kLiveOverlayStyle,
         child: child,
       );
     }
@@ -312,11 +428,14 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                     return Obx(() {
                       final enableShow =
                           plPlayerController.enableShowLiveDanmaku.value;
+                      final rawOpacity =
+                          plPlayerController.danmakuOpacity.value;
                       return AnimatedOpacity(
                         opacity: enableShow
-                            ? plPlayerController.danmakuOpacity.value
+                            ? (rawOpacity >= 0.999 ? 1.0 : rawOpacity)
                             : 0,
-                        duration: const Duration(milliseconds: 100),
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeInOutCubic,
                         child: TickerMode(
                           enabled: enableShow,
                           child: liveDanmaku,
@@ -337,11 +456,6 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     Alignment alignment = .center,
     bool needDm = true,
   }) {
-    if (liveController.enableFSSC &&
-        !isFullScreen &&
-        !plPlayerController.isDesktopPip) {
-      liveController.fsSC.value = null;
-    }
     Widget player = LivePlayerLayout(
       scWidth: fullScreenSCWidth,
       padding: padding.left,
@@ -455,13 +569,10 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
     if (appBackground != null && appBackground.isNotEmpty) {
       final width = MediaQuery.sizeOf(context).width;
-      final dpr = capOhosDpr ? 2.25 : rawDpr;
-      final maxWidth = math.max(1, (width * dpr).round());
       final image = CachedNetworkImage(
         fit: .cover,
         width: width,
         gaplessPlayback: true,
-        maxWidthDiskCache: maxWidth,
         color: const Color.fromRGBO(255, 255, 255, 0.6),
         colorBlendMode: BlendMode.modulate,
         imageUrl: ImageUtils.safeThumbnailUrl(appBackground, quality: 60),
@@ -490,10 +601,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   Widget _onBuild() {
-    final isPipMode =
-        (Platform.isAndroid && AndroidHelper.isPipMode) ||
-        (PlatformUtils.isOhos && OhosPipHelper.isActive) ||
-        plPlayerController.isDesktopPip;
+    final isPipMode = _isPipMode;
+    _lastPipMode = isPipMode;
     final isFullScreen = this.isFullScreen || isPipMode;
 
     final background = Obx(_buildBackground);
@@ -633,8 +742,9 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   Widget _buildAppBar(bool isFullScreen) {
-    return AppBar(
+    final appBar = AppBar(
       primary: !plPlayerController.removeSafeArea,
+      systemOverlayStyle: _kLiveOverlayStyle,
       leading: Center(
         child: iconButton(
           size: kLiveBtnSize,
@@ -660,6 +770,15 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         ),
       ],
     );
+    if (!isPortrait && !isFullScreen) {
+      return MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        removeRight: true,
+        child: appBar,
+      );
+    }
+    return appBar;
   }
 
   List<PopupMenuItem> get _menuItems => [
@@ -736,6 +855,12 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   ];
 
   Widget _buildChatWidget({bool isPP = false}) {
+    if (!liveController.showSuperChat) {
+      return LiveRoomChatPanel(
+        isPP: isPP,
+        liveRoomController: liveController,
+      );
+    }
     return PageView(
       controller: liveController.pageController,
       physics: tabBarScrollPhysics,
@@ -828,6 +953,9 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         ),
       ),
     );
+    if (!liveController.showSuperChat) {
+      return child;
+    }
     return Stack(
       clipBehavior: .none,
       children: [
@@ -985,6 +1113,9 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
         _controller = e;
         widget.liveRoomController.danmakuController =
             plPlayerController.danmakuController = e;
+        if (!plPlayerController.playerStatus.isPlaying) {
+          e.pause();
+        }
       },
       option: option,
     );
@@ -992,11 +1123,7 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       if (dpr > 2.0) {
         return MediaQuery(
-          data: MediaQueryData(
-            devicePixelRatio: 2.0,
-            textScaler: MediaQuery.textScalerOf(context),
-            boldText: MediaQuery.boldTextOf(context),
-          ),
+          data: MediaQuery.of(context).copyWith(devicePixelRatio: 2.0),
           child: screen,
         );
       }

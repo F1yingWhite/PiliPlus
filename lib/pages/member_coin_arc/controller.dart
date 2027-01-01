@@ -7,6 +7,8 @@ import 'package:PiliPlus/pages/common/common_list_controller.dart';
 class MemberCoinArcController
     extends CommonListController<CoinLikeArcData, CoinLikeArcItem> {
   final dynamic mid;
+  int? count;
+
   MemberCoinArcController({this.mid});
 
   @override
@@ -17,7 +19,15 @@ class MemberCoinArcController
 
   @override
   List<CoinLikeArcItem>? getDataList(CoinLikeArcData response) {
+    count = response.count;
     return response.item;
+  }
+
+  @override
+  void checkIsEnd(int length) {
+    if (count != null && length >= count!) {
+      isEnd = true;
+    }
   }
 
   @override

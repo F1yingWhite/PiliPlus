@@ -9,11 +9,15 @@ import 'package:get/get.dart';
 
 class ArticleListController
     extends CommonListController<ArticleListData, ArticleListItemModel> {
-  final id = Get.parameters['id']!;
+  final id = Get.parameters['id'] ?? '';
 
   @override
   void onInit() {
     super.onInit();
+    if (id.isEmpty) {
+      loadingState.value = const Error('参数错误');
+      return;
+    }
     queryData();
   }
 
@@ -28,6 +32,10 @@ class ArticleListController
   }
 
   @override
-  Future<LoadingState<ArticleListData>> customGetData() =>
-      DynamicsHttp.articleList(id: id);
+  Future<LoadingState<ArticleListData>> customGetData() {
+    if (id.isEmpty) {
+      return Future.value(const Error('参数错误'));
+    }
+    return DynamicsHttp.articleList(id: id);
+  }
 }

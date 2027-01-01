@@ -99,12 +99,14 @@ class PgcCardV extends StatelessWidget {
               Text(
                 item.progress!,
                 maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: style,
               )
             else if (item.newEp?.indexShow != null)
               Text(
                 item.newEp!.indexShow!,
                 maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: style,
               ),
           ],

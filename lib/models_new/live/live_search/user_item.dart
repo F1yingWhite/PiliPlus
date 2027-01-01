@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class LiveSearchUserItemModel {
   String? face;
   String? name;
@@ -17,11 +20,11 @@ class LiveSearchUserItemModel {
 
   factory LiveSearchUserItemModel.fromJson(Map<String, dynamic> json) =>
       LiveSearchUserItemModel(
-        face: json['face'] as String?,
-        name: json['name'] as String?,
-        liveStatus: json['live_status'] as int?,
-        areaName: json['areaName'] as String?,
-        fansNum: json['fansNum'] as int?,
-        roomid: json['roomid'] as int?,
+        face: safeToString(json['face']),
+        name: safeToString(json['name']),
+        liveStatus: safeToInt(json['live_status']),
+        areaName: safeToString(json['areaName']),
+        fansNum: safeToInt(json['fansNum']),
+        roomid: safeToInt(json['roomid']),
       );
 }

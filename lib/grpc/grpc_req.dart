@@ -5,6 +5,7 @@ import 'package:PiliPlus/grpc/bilibili/rpc.pb.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, compute;
@@ -18,11 +19,13 @@ abstract final class GrpcReq {
   static final options = Options(
     contentType: 'application/grpc',
     responseType: ResponseType.bytes,
+    headers: const {'accept-encoding': 'identity'},
   );
 
   static final _silentOptions = Options(
     contentType: 'application/grpc',
     responseType: ResponseType.bytes,
+    headers: const {'accept-encoding': 'identity'},
     extra: const {'silent': true},
   );
 
@@ -84,26 +87,33 @@ abstract final class GrpcReq {
     bool silent = false,
     CancelToken? cancelToken,
   }) async {
-    final response = await Request().post<Uint8List>(
-      HttpString.appBaseUrl + url,
-      data: compressProtobuf(request.writeToBuffer()),
-      options: silent ? _silentOptions : options,
-      cancelToken: cancelToken,
-    );
-
-    if (response.data case final Map map) {
-      return Error(map['message']?.toString());
+    final Response<Uint8List> response;
+    try {
+      response = await Request.http11Dio.post<Uint8List>(
+        HttpString.appBaseUrl + url,
+        data: compressProtobuf(request.writeToBuffer()),
+        options: silent ? _silentOptions : options,
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (e) {
+      AccountManager.toast(e);
+      return Error(await AccountManager.dioError(e));
     }
 
     if (_headerValue(response.headers, 'Grpc-Status') == '0') {
-      final data = response.data;
+      final raw = response.data;
+      if (raw == null) {
+        return const Error('grpc: empty response');
+      }
       final Uint8List bytes;
-      if (data is Uint8List) {
-        bytes = data;
-      } else if (data is List<int>) {
-        bytes = Uint8List.fromList(data);
-      } else {
-        return Error('grpc: ${data.runtimeType} is not Uint8List');
+      try {
+        final decoded = Request.responseBytesDecoder(
+          raw,
+          response.headers.map,
+        );
+        bytes = decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
+      } catch (e) {
+        return Error(e.toString());
       }
       if (isolate && bytes.length > _isolateSize) {
         try {

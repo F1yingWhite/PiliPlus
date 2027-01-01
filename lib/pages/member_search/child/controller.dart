@@ -21,6 +21,7 @@ class MemberSearchChildController extends CommonListController {
 
   // dynamic
   String? offset;
+  String _submittedKeyword = '';
 
   @override
   void checkIsEnd(int length) {
@@ -43,31 +44,43 @@ class MemberSearchChildController extends CommonListController {
         if (data.hasMore == false) {
           isEnd = true;
         }
-        controller.counts[searchType.index] = data.total ?? 0;
+        if (data.total != null) {
+          controller.counts[searchType.index] = data.total!;
+        } else if (page == 1) {
+          controller.counts[searchType.index] = -1;
+        }
         return data.items;
     }
   }
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     offset = null;
+    final text = controller.editingController.text;
+    if (text.isNotEmpty) {
+      _submittedKeyword = text;
+    }
     return super.onRefresh();
   }
 
   @override
   Future<LoadingState> customGetData() {
+    final keyword = _submittedKeyword.isNotEmpty
+        ? _submittedKeyword
+        : controller.editingController.text;
     return switch (searchType) {
       MemberSearchType.archive => SpaceGrpc.searchArchive(
         mid: _midInt64,
         pn: page,
         ps: _ps,
-        keyword: controller.editingController.text,
+        keyword: keyword,
       ),
       MemberSearchType.dynamic => MemberHttp.dynSearch(
         mid: controller.mid,
         pn: page,
         offset: offset ?? '',
-        keyword: controller.editingController.text,
+        keyword: keyword,
       ),
     };
   }

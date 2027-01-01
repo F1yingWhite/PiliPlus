@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class UploadBfsResData {
   String? imageUrl;
   int? imageWidth;
@@ -13,9 +16,9 @@ class UploadBfsResData {
 
   factory UploadBfsResData.fromJson(Map<String, dynamic> json) =>
       UploadBfsResData(
-        imageUrl: json['image_url'] as String?,
-        imageWidth: json['image_width'] as int?,
-        imageHeight: json['image_height'] as int?,
-        imgSize: (json['img_size'] as num?)?.toDouble(),
+        imageUrl: safeToString(json['image_url']),
+        imageWidth: safeToInt(json['image_width']),
+        imageHeight: safeToInt(json['image_height']),
+        imgSize: safeToNum(json['img_size'])?.toDouble(),
       );
 }

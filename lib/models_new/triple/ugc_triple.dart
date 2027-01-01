@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class UgcTriple {
   bool? like;
   bool? coin;
@@ -12,9 +15,9 @@ class UgcTriple {
   });
 
   factory UgcTriple.fromJson(Map<String, dynamic> json) => UgcTriple(
-    like: json["like"],
-    coin: json["coin"],
-    fav: json["fav"],
-    multiply: json["multiply"],
+    like: safeToBool(json["like"]),
+    coin: safeToBool(json["coin"]),
+    fav: safeToBool(json["fav"]),
+    multiply: safeToInt(json["multiply"]),
   );
 }

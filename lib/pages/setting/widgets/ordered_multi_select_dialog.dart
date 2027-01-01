@@ -27,7 +27,8 @@ class _OrderedMultiSelectDialogState<T>
   @override
   void initState() {
     super.initState();
-    _tempValues = {for (final (i, j) in widget.initValues.indexed) j: i + 1};
+    final valid = widget.initValues.where(widget.values.containsKey).toSet();
+    _tempValues = {for (final (i, j) in valid.indexed) j: i + 1};
   }
 
   @override
@@ -57,7 +58,8 @@ class _OrderedMultiSelectDialogState<T>
                         _tempValues[i.key] = _tempValues.length + 1;
                         (context as Element).markNeedsBuild();
                       } else {
-                        final pos = _tempValues.remove(i.key)!;
+                        final pos = _tempValues.remove(i.key);
+                        if (pos == null) return;
                         if (pos == _tempValues.length + 1) {
                           (context as Element).markNeedsBuild();
                         } else {

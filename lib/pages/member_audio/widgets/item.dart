@@ -24,12 +24,15 @@ class MemberAudioItem extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: () => AudioPage.toAudioPage(
-          itemType: 3,
-          id: item.uid!,
-          oid: item.id!,
-          from: PlaylistSource.MEM_SPACE,
-        ),
+        onTap: () {
+          if (item.uid == null || item.id == null) return;
+          AudioPage.toAudioPage(
+            itemType: 3,
+            id: item.uid!,
+            oid: item.id!,
+            from: PlaylistSource.MEM_SPACE,
+          );
+        },
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
@@ -50,37 +53,44 @@ class MemberAudioItem extends StatelessWidget {
               ),
               Expanded(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.title!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    Expanded(
+                      child: Text(
+                        item.title ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      DateFormatUtils.dateFormat(
-                        hasStat ? item.ctime! ~/ 1000 : item.ctime!,
-                      ),
+                      item.ctime != null
+                          ? DateFormatUtils.dateFormat(
+                              hasStat ? item.ctime! ~/ 1000 : item.ctime!,
+                            )
+                          : '',
                       style: TextStyle(
                         fontSize: 13,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                     if (hasStat)
-                      Row(
-                        spacing: 16,
-                        children: [
-                          StatWidget(
-                            type: StatType.listen,
-                            value: item.statistic!.play,
-                          ),
-                          StatWidget(
-                            type: StatType.reply,
-                            value: item.statistic!.comment,
-                          ),
-                        ],
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          spacing: 16,
+                          children: [
+                            StatWidget(
+                              type: StatType.listen,
+                              value: item.statistic!.play,
+                            ),
+                            StatWidget(
+                              type: StatType.reply,
+                              value: item.statistic!.comment,
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),

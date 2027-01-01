@@ -178,6 +178,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
               } else {
                 final item = response[index];
                 final child = ReplyItemGrpc(
+                  key: ValueKey(item.id),
                   replyItem: item,
                   replyLevel: widget.replyLevel,
                   replyReply: controller.replyReply,

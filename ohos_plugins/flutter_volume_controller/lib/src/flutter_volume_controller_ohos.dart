@@ -206,7 +206,7 @@ abstract final class FlutterVolumeController {
                 final lastSet = _lastProgrammaticSetAt;
                 if (lastSet != null &&
                     DateTime.now().difference(lastSet).inMilliseconds < 180 &&
-                    (clamped - _lastVolume).abs() <= 0.08) {
+                    (clamped - _lastVolume).abs() <= 0.04) {
                   return;
                 }
                 _volumeMutationGen++;
@@ -234,6 +234,7 @@ abstract final class FlutterVolumeController {
   }
 
   static void _stopNativeVolumeStream() {
+    _listenerSubscription = null;
     _nativeVolumeSubscription?.cancel();
     _nativeVolumeSubscription = null;
   }
@@ -260,6 +261,7 @@ abstract final class FlutterVolumeController {
           .then((value) {
             if (value != null &&
                 gen == _volumeMutationGen &&
+                _volumeController.hasListener &&
                 identical(_listenerSubscription, sub)) {
               listener(value);
             }

@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Cursor {
   bool? isEnd;
   int? id;
@@ -6,8 +9,8 @@ class Cursor {
   Cursor({this.isEnd, this.id, this.time});
 
   factory Cursor.fromJson(Map<String, dynamic> json) => Cursor(
-    isEnd: json['is_end'] as bool?,
-    id: json['id'] as int?,
-    time: json['time'] as int?,
+    isEnd: safeToBool(json['is_end']),
+    id: safeToInt(json['id']),
+    time: safeToInt(json['time']),
   );
 }

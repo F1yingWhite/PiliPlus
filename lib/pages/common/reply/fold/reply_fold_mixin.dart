@@ -20,13 +20,14 @@ mixin BaseReplyFoldMixin<R> on ReplyController<R> {
     final card = foldCard;
     if (isLoading || card == null) return;
     isLoading = true;
+    final gen = requestGen;
     try {
       final res = await ReplyGrpc.foldList(
         oid: oid,
         type: replyType,
         pagination: card.foldPagination,
       );
-      if (isClosed) return;
+      if (isClosed || gen != requestGen) return;
       if (res case Success(:final response)) {
         foldCard = null;
         count.value += response.replies.length;
@@ -46,9 +47,13 @@ mixin BaseReplyFoldMixin<R> on ReplyController<R> {
       }
     } catch (e) {
       if (kDebugMode) rethrow;
-      SmartDialog.showToast(e.toString());
+      if (gen == requestGen) {
+        SmartDialog.showToast(e.toString());
+      }
     } finally {
-      isLoading = false;
+      if (gen == requestGen) {
+        isLoading = false;
+      }
     }
   }
 

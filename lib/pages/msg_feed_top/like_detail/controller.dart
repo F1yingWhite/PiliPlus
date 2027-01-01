@@ -18,10 +18,21 @@ class LikeDetailController
   void onInit() {
     super.onInit();
     final args = Get.arguments;
-    cardId = args['id'];
-    uri = args['uri'];
-    counts = args['counts'];
-    queryData();
+    if (args is Map) {
+      cardId = args['id']?.toString() ?? '';
+      uri = args['uri'] is String ? args['uri'] as String : null;
+      final rawCounts = args['counts'];
+      counts = rawCounts is int ? rawCounts : 0;
+    } else {
+      cardId = '';
+      uri = null;
+      counts = 0;
+    }
+    if (cardId.isNotEmpty) {
+      queryData();
+    } else {
+      loadingState.value = const Error('参数错误');
+    }
   }
 
   MsgLikeDetailCard? card;
@@ -45,11 +56,16 @@ class LikeDetailController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     lastMid = 0;
     return super.onRefresh();
   }
 
   @override
-  Future<LoadingState<MsgLikeDetailData>> customGetData() =>
-      MsgHttp.msgLikeDetail(cardId: cardId, pn: page, lastMid: lastMid);
+  Future<LoadingState<MsgLikeDetailData>> customGetData() {
+    if (cardId.isEmpty) {
+      return Future.syncValue(const Error('参数错误'));
+    }
+    return MsgHttp.msgLikeDetail(cardId: cardId, pn: page, lastMid: lastMid);
+  }
 }

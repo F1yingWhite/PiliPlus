@@ -4,6 +4,7 @@ import 'dart:io' show File;
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/flutter/chat_list_view.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -47,19 +48,39 @@ class WhisperDetailPage extends CommonRichTextPubPage {
 
 class _WhisperDetailPageState
     extends CommonRichTextPubPageState<WhisperDetailPage> {
-  final _whisperDetailController = Get.put(
-    WhisperDetailController(),
-    tag: Utils.makeHeroTag(Get.parameters['talkerId']),
-  );
+  late final String _tag;
+  late final WhisperDetailController _whisperDetailController;
+  bool _isPickingImage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tag = Utils.makeHeroTag(Get.parameters['talkerId']);
+    _whisperDetailController = Get.put(
+      WhisperDetailController(),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<WhisperDetailController>(tag: _tag)) {
+      Get.delete<WhisperDetailController>(tag: _tag);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    late final containerColor = ElevationOverlay.colorWithOverlay(
-      theme.colorScheme.surface,
-      theme.hoverColor,
-      1,
-    );
-    return SimpleScaffold(
+    final isPureBlack = theme.colorScheme.surface == Colors.black;
+    late final containerColor = isPureBlack
+        ? theme.colorScheme.surfaceContainerHigh
+        : ElevationOverlay.colorWithOverlay(
+            theme.colorScheme.surface,
+            theme.hoverColor,
+            1,
+          );
+    final child = SimpleScaffold(
       appBar: AppBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -136,7 +157,7 @@ class _WhisperDetailPageState
             if (_whisperDetailController.mid != null) ...[
               ConstrainedBox(
                 constraints: _kConstraints,
-                child: _buildInputView(containerColor),
+                child: _buildInputView(containerColor, isPureBlack),
               ),
               ConstrainedBox(
                 constraints: _kConstraints,
@@ -146,6 +167,17 @@ class _WhisperDetailPageState
               const ViewSafeArea.bottom(),
           ],
         ),
+      ),
+    );
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            hidePanel();
+          }
+        },
+        child: child,
       ),
     );
   }
@@ -273,13 +305,9 @@ class _WhisperDetailPageState
     );
   }
 
-  Widget _buildInputView(Color containerColor) {
-    return Container(
+  Widget _buildInputView(Color containerColor, bool isPureBlack) {
+    final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: containerColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -328,14 +356,18 @@ class _WhisperDetailPageState
                       },
                     );
                   } else {
+                    if (_isPickingImage) return;
+                    _isPickingImage = true;
+                    String? path;
                     try {
                       final pickedFile = await imagePicker.pickImage(
                         source: ImageSource.gallery,
                         imageQuality: 100,
                         requestFullMetadata: false,
                       );
-                      if (!mounted || pickedFile == null) return;
-                      final path = pickedFile.path;
+                      if (pickedFile == null) return;
+                      path = pickedFile.path;
+                      if (!mounted) return;
                       try {
                         SmartDialog.showLoading(msg: '正在上传图片');
                         final result = await MsgHttp.uploadBfs(
@@ -358,19 +390,13 @@ class _WhisperDetailPageState
                             'size': response.imgSize,
                           };
                           SmartDialog.showLoading(msg: '正在发送');
-                          await _whisperDetailController
-                              .sendMsg(
-                                picMsg: picMsg,
-                                onClearText: () {
-                                  if (!mounted) return;
-                                  editController.clear();
-                                },
-                              )
-                              .whenComplete(() {
-                                if (PlatformUtils.isMobile) {
-                                  File(path).tryDel();
-                                }
-                              });
+                          await _whisperDetailController.sendMsg(
+                            picMsg: picMsg,
+                            onClearText: () {
+                              if (!mounted) return;
+                              editController.clear();
+                            },
+                          );
                         } else {
                           result.toast();
                         }
@@ -381,6 +407,11 @@ class _WhisperDetailPageState
                       }
                     } catch (e) {
                       SmartDialog.showToast(e.toString());
+                    } finally {
+                      _isPickingImage = false;
+                      if (path != null && PlatformUtils.isMobile) {
+                        File(path).tryDel();
+                      }
                     }
                   }
                 },
@@ -395,6 +426,30 @@ class _WhisperDetailPageState
           ),
         ],
       ),
+    );
+    if (isPureBlack) {
+      return ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: containerColor,
+            border: Border(
+              top: BorderSide(
+                width: 0.5,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2),
+              ),
+            ),
+          ),
+          child: content,
+        ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: containerColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      child: content,
     );
   }
 

@@ -5,8 +5,10 @@
         android:shortcutLongLabel="@string/search"
         android:shortcutShortLabel="@string/search">
         <intent
-            android:action="com.example.piliplus.SHORTCUT"
-            android:data="bilibili://search" />
+            android:action="@string/shortcut_action"
+            android:data="bilibili://search"
+            android:targetClass="com.example.piliplus.MainActivity"
+            android:targetPackage="@string/shortcut_package" />
     </shortcut>
     <shortcut
         android:icon="@drawable/ic_shortcut_download"
@@ -14,7 +16,9 @@
         android:shortcutLongLabel="@string/offline_video"
         android:shortcutShortLabel="@string/offline_video">
         <intent
-            android:action="com.example.piliplus.SHORTCUT"
-            android:data="bilibili://download" />
+            android:action="@string/shortcut_action"
+            android:data="bilibili://download"
+            android:targetClass="com.example.piliplus.MainActivity"
+            android:targetPackage="@string/shortcut_package" />
     </shortcut>
 </shortcuts>

@@ -72,10 +72,15 @@ class RenderTeamInfoLayout extends RenderBox
     final status = this.status;
     final statusSize = (status..layout(c, parentUsesSize: true)).size;
 
+    final spacing = math.min(
+      _spacing,
+      math.max(8.0, (constraints.maxWidth - statusSize.width) / 6),
+    );
+
     final teamConstraints = c.copyWith(
       maxWidth: math.max(
         0.0,
-        (constraints.maxWidth - statusSize.width - _spacing * 2) / 2,
+        (constraints.maxWidth - statusSize.width - spacing * 2) / 2,
       ),
     );
 
@@ -90,39 +95,56 @@ class RenderTeamInfoLayout extends RenderBox
       math.max(homeSize.height, statusSize.height),
     );
     final maxTeamWidth = math.max(homeSize.width, awaySize.width);
-    final width = (maxTeamWidth + _spacing) * 2 + statusSize.width;
+    final width = (maxTeamWidth + spacing) * 2 + statusSize.width;
 
     final constrainedSize = constraints.constrainDimensions(width, height);
-    double dx = math.max(0.0, (constrainedSize.width - width) / 2);
+    final effectiveSpacing = width > constrainedSize.width
+        ? math.max(
+            0.0,
+            (constrainedSize.width - statusSize.width - maxTeamWidth * 2) / 2,
+          )
+        : spacing;
+    final layoutWidth =
+        (maxTeamWidth + effectiveSpacing) * 2 + statusSize.width;
+    double dx = math.max(0.0, (constrainedSize.width - layoutWidth) / 2);
+
+    double clampX(double x, double childWidth) {
+      final maxX = math.max(0.0, constrainedSize.width - childWidth);
+      return x.clamp(0.0, maxX).toDouble();
+    }
+
     setOffset(
       home,
       Offset(
-        dx +
-            (maxTeamWidth > homeSize.width
-                ? (maxTeamWidth - homeSize.width) / 2
-                : 0),
-        (height - homeSize.height) / 2,
+        clampX(
+          dx +
+              (maxTeamWidth > homeSize.width
+                  ? (maxTeamWidth - homeSize.width) / 2
+                  : 0),
+          homeSize.width,
+        ),
+        (constrainedSize.height - homeSize.height) / 2,
       ),
     );
-    dx += maxTeamWidth + _spacing;
+    dx += maxTeamWidth + effectiveSpacing;
     setOffset(
       status,
       Offset(
-        dx,
-        (height - statusSize.height) / 2,
+        clampX(dx, statusSize.width),
+        (constrainedSize.height - statusSize.height) / 2,
       ),
     );
     dx +=
         statusSize.width +
-        _spacing +
+        effectiveSpacing +
         (maxTeamWidth > awaySize.width
             ? (maxTeamWidth - awaySize.width) / 2
             : 0);
     setOffset(
       away,
       Offset(
-        dx,
-        (height - awaySize.height) / 2,
+        clampX(dx, awaySize.width),
+        (constrainedSize.height - awaySize.height) / 2,
       ),
     );
 

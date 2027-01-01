@@ -55,7 +55,7 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
   bool _needsUpdateChild = true;
 
   @protected
-  void updateChildIfNeeded(
+  bool updateChildIfNeeded(
     double scrollOffset, {
     double? childExtent,
     bool overlapsContent = false,
@@ -76,6 +76,7 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
       lastOverlapsContent = overlapsContent;
       _needsUpdateChild = false;
     }
+    return needsUpdate;
   }
 
   void _layoutChild() {
@@ -111,22 +112,19 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
         _layoutChild();
         _needsUpdateChild =
             constraints.scrollOffset > 0 && lastHeight != _childSize!.height;
-        updateChildIfNeeded(
+        if (updateChildIfNeeded(
           constraints.scrollOffset,
           childExtent: _childSize!.height,
           overlapsContent: overlapsContent,
-        );
+        )) {
+          _layoutChild();
+        }
       }
     }
     final childExtent = child!.size.height;
     final double effectiveRemainingPaintExtent = math.max(
-      0,
-      constraints.remainingPaintExtent - constraints.overlap,
-    );
-    final double layoutExtent = clampDouble(
-      childExtent - constraints.scrollOffset,
       0.0,
-      effectiveRemainingPaintExtent,
+      constraints.remainingPaintExtent - math.max(0.0, constraints.overlap),
     );
     final maxPaintExtent = math.max(childExtent, minExtent);
     final paintExtent = math.min(
@@ -136,6 +134,11 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
       ),
       effectiveRemainingPaintExtent,
     );
+    final double layoutExtent = clampDouble(
+      childExtent - constraints.scrollOffset,
+      0.0,
+      paintExtent,
+    );
     _clipSize = Size(constraints.crossAxisExtent, paintExtent);
     geometry = SliverGeometry(
       scrollExtent: childExtent,
@@ -144,9 +147,7 @@ class _RenderSliverPinnedHeader extends RenderSliverPersistentHeader
       layoutExtent: layoutExtent,
       maxPaintExtent: maxPaintExtent,
       maxScrollObstructionExtent: minExtent,
-      cacheExtent: layoutExtent > 0.0
-          ? -constraints.cacheOrigin + layoutExtent
-          : layoutExtent,
+      cacheExtent: calculateCacheOffset(constraints, from: 0.0, to: childExtent),
       hasVisualOverflow: false,
     );
   }

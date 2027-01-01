@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class UinfoMedal {
   String? name;
   int? level;
@@ -16,12 +19,12 @@ class UinfoMedal {
   });
 
   factory UinfoMedal.fromJson(Map<String, dynamic> json) => UinfoMedal(
-    name: json['name'] as String?,
-    level: json['level'] as int?,
-    id: json['id'] as int?,
-    ruid: json['ruid'] as int?,
-    v2MedalColorStart: json['v2_medal_color_start'] as String?,
-    v2MedalColorText: json['v2_medal_color_text'] as String?,
+    name: safeToString(json['name']),
+    level: safeToInt(json['level']),
+    id: safeToInt(json['id']),
+    ruid: safeToInt(json['ruid']),
+    v2MedalColorStart: safeToString(json['v2_medal_color_start']),
+    v2MedalColorText: safeToString(json['v2_medal_color_text']),
   );
 
   static UinfoMedal? lightMedal(Map<String, dynamic>? json) {

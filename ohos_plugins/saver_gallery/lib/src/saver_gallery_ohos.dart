@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -155,28 +156,101 @@ abstract final class SaverGallery {
     }
   }
 
-  static String _normalizeFilePath(String raw) {
-    if (!raw.startsWith('file://')) return raw;
-    final uri = Uri.tryParse(raw);
-    if (uri == null || uri.scheme != 'file') return raw;
-    try {
-      if (uri.authority.isEmpty) {
-        return uri.toFilePath();
+  static int _hexDigitValue(int codeUnit) {
+    if (codeUnit >= 0x30 && codeUnit <= 0x39) return codeUnit - 0x30;
+    if (codeUnit >= 0x41 && codeUnit <= 0x46) return codeUnit - 0x41 + 10;
+    if (codeUnit >= 0x61 && codeUnit <= 0x66) return codeUnit - 0x61 + 10;
+    return -1;
+  }
+
+  static int _readPercentByte(String input, int index) {
+    if (index + 2 >= input.length || input.codeUnitAt(index) != 0x25) {
+      return -1;
+    }
+    final hi = _hexDigitValue(input.codeUnitAt(index + 1));
+    final lo = _hexDigitValue(input.codeUnitAt(index + 2));
+    if (hi < 0 || lo < 0) return -1;
+    return (hi << 4) | lo;
+  }
+
+  static String _decodePercentEncodedUtf8(String input) {
+    if (!input.contains('%')) return input;
+    final out = StringBuffer();
+    final len = input.length;
+    var i = 0;
+    while (i < len) {
+      final b0 = _readPercentByte(input, i);
+      if (b0 < 0) {
+        out.writeCharCode(input.codeUnitAt(i));
+        i++;
+        continue;
       }
-      if (uri.path.isNotEmpty) {
-        final decodedPath = Uri.decodeComponent(uri.path);
-        return Uri(scheme: 'file', path: decodedPath).toFilePath();
+      if (b0 <= 0x7F) {
+        out.writeCharCode(b0);
+        i += 3;
+        continue;
       }
-    } catch (_) {
-      if (uri.path.isNotEmpty) {
-        try {
-          return Uri.decodeComponent(uri.path);
-        } catch (_) {
-          return uri.path;
+      int expectedLen = 0;
+      if (b0 >= 0xC2 && b0 <= 0xDF) {
+        expectedLen = 2;
+      } else if (b0 >= 0xE0 && b0 <= 0xEF) {
+        expectedLen = 3;
+      } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+        expectedLen = 4;
+      }
+      if (expectedLen > 0) {
+        final bytes = <int>[b0];
+        var ok = true;
+        for (var j = 1; j < expectedLen; j++) {
+          final bj = _readPercentByte(input, i + j * 3);
+          if (bj < 0x80 || bj > 0xBF) {
+            ok = false;
+            break;
+          }
+          bytes.add(bj);
+        }
+        if (ok) {
+          try {
+            out.write(utf8.decode(bytes));
+            i += expectedLen * 3;
+            continue;
+          } on FormatException {
+            // Overlong or surrogate sequence; emit leading %XX literally below.
+          }
         }
       }
+      out.write(input.substring(i, i + 3));
+      i += 3;
     }
-    return raw;
+    return out.toString();
+  }
+
+  static final RegExp _windowsDriveUriPathPattern = RegExp(r'^/[A-Za-z]:/');
+
+  static String _normalizeFilePath(String raw) {
+    if (!raw.startsWith('file://')) return raw;
+    final rest = raw.substring(7);
+    final slash = rest.indexOf('/');
+    if (slash < 0) return raw;
+    final rawPath = rest.substring(slash);
+    if (rawPath.isEmpty) return raw;
+    final decodedPath = _decodePercentEncodedUtf8(rawPath);
+    if (Platform.isWindows &&
+        _windowsDriveUriPathPattern.hasMatch(decodedPath)) {
+      try {
+        return Uri.file(
+          decodedPath.substring(1),
+          windows: true,
+        ).toFilePath(windows: true);
+      } catch (_) {
+        return decodedPath.substring(1);
+      }
+    }
+    try {
+      return Uri.file(decodedPath, windows: false).toFilePath(windows: false);
+    } catch (_) {
+      return decodedPath;
+    }
   }
 
   /// Saves a local file at [filePath] to HarmonyOS Photos (for image files)
@@ -262,9 +336,7 @@ abstract final class SaverGallery {
       }
     }
 
-    final normalizedFileName = fileName.contains('.')
-        ? fileName
-        : '$title.$ext';
+    final normalizedFileName = '$title.$ext';
     try {
       final ok = await _invoke<bool>('exportFileWithPicker', <String, Object?>{
         'sourcePath': normalizedPath,
@@ -287,9 +359,7 @@ abstract final class SaverGallery {
   static bool _isUserCancelled(String? message) {
     if (message == null) return false;
     final lower = message.toLowerCase();
-    return lower.contains('cancel') ||
-        message.contains('取消') ||
-        message.contains('14000011');
+    return lower.contains('cancel') || message.contains('取消');
   }
 
   /// Batch saves a list of local files via [saveFile].

@@ -54,6 +54,8 @@ abstract final class SponsorBlock {
   }
 
   static final _silentOptions = Options(
+    connectTimeout: const Duration(seconds: 5),
+    receiveTimeout: const Duration(seconds: 5),
     followRedirects: true,
     extra: const {'account': NoAccount(), 'silent': true},
     headers: kDebugMode
@@ -71,10 +73,12 @@ abstract final class SponsorBlock {
     String api, {
     Map<String, dynamic>? queryParameters,
     bool silent = false,
+    CancelToken? cancelToken,
   }) => Request().get(
     _api(api),
     queryParameters: queryParameters,
     options: silent ? _silentOptions : _options,
+    cancelToken: cancelToken,
   );
 
   static Future<Response> _post(
@@ -92,11 +96,13 @@ abstract final class SponsorBlock {
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
     required int cid,
+    CancelToken? cancelToken,
   }) async {
     final res = await _get(
       SponsorBlockApi.skipSegments,
       queryParameters: {'videoID': bvid, 'cid': cid},
       silent: true,
+      cancelToken: cancelToken,
     );
 
     if (res.statusCode == 200) {
@@ -218,6 +224,7 @@ abstract final class SponsorBlock {
   static Future<LoadingState<String>> getPortVideo({
     required String bvid,
     required int cid,
+    CancelToken? cancelToken,
   }) async {
     final res = await _get(
       SponsorBlockApi.portVideo,
@@ -226,6 +233,7 @@ abstract final class SponsorBlock {
         'cid': cid.toString(),
       },
       silent: true,
+      cancelToken: cancelToken,
     );
 
     if (res.statusCode == 200) {

@@ -12,18 +12,29 @@ abstract class CommonWhisperController<R>
     extends CommonListController<R, Session> {
   SessionPageType get sessionPageType;
 
+  final Set<int> _pendingRemoveIds = {};
+  final Set<SessionId> _pendingTopIds = {};
+  final Set<Int64> _pendingMuteIds = {};
+  bool _isClearingUnread = false;
+  bool _isDeletingList = false;
+
   Future<void> onRemove(int index, int talkerId) async {
-    final res = await MsgHttp.removeMsg(talkerId);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      final list = loadingState.value.dataOrNull;
-      if (list != null) {
-        list.removeWhere((e) => e.id.privateId.talkerUid.toInt() == talkerId);
-        loadingState.refresh();
+    if (!_pendingRemoveIds.add(talkerId)) return;
+    try {
+      final res = await MsgHttp.removeMsg(talkerId);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        final list = loadingState.value.dataOrNull;
+        if (list != null) {
+          list.removeWhere((e) => e.id.privateId.talkerUid.toInt() == talkerId);
+          loadingState.refresh();
+        }
+        SmartDialog.showToast('删除成功');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast('删除成功');
-    } else {
-      res.toast();
+    } finally {
+      _pendingRemoveIds.remove(talkerId);
     }
   }
 
@@ -33,72 +44,94 @@ abstract class CommonWhisperController<R>
     bool isTop,
     SessionId sessionId,
   ) async {
-    final res = isTop
-        ? await ImGrpc.unpinSession(sessionId: sessionId)
-        : await ImGrpc.pinSession(sessionId: sessionId);
-    if (isClosed) return;
+    if (!_pendingTopIds.add(sessionId)) return;
+    try {
+      final res = isTop
+          ? await ImGrpc.unpinSession(sessionId: sessionId)
+          : await ImGrpc.pinSession(sessionId: sessionId);
+      if (isClosed) return;
 
-    if (res.isSuccess) {
-      item.isPinned = !isTop;
-      if (!isTop) {
-        final list = loadingState.value.dataOrNull;
-        if (list != null) {
-          final currentIndex = list.indexOf(item);
-          if (currentIndex > 0) {
-            list.insert(0, list.removeAt(currentIndex));
+      if (res.isSuccess) {
+        item.isPinned = !isTop;
+        if (!isTop) {
+          final list = loadingState.value.dataOrNull;
+          if (list != null) {
+            final currentIndex = list.indexOf(item);
+            if (currentIndex > 0) {
+              list.insert(0, list.removeAt(currentIndex));
+            }
           }
         }
+        loadingState.refresh();
+        SmartDialog.showToast('${isTop ? '移除' : ''}置顶成功');
+      } else {
+        res.toast();
       }
-      loadingState.refresh();
-      SmartDialog.showToast('${isTop ? '移除' : ''}置顶成功');
-    } else {
-      res.toast();
+    } finally {
+      _pendingTopIds.remove(sessionId);
     }
   }
 
   Future<void> onSetMute(Session item, bool isMuted, Int64 talkerUid) async {
-    final res = await MsgHttp.setMsgDnd(
-      uid: Accounts.main.mid,
-      setting: isMuted ? 0 : 1,
-      dndUid: talkerUid,
-    );
-    if (isClosed) return;
-    if (res.isSuccess) {
-      item.isMuted = !isMuted;
-      loadingState.refresh();
-      SmartDialog.showToast('设置成功');
-    } else {
-      res.toast();
+    if (!_pendingMuteIds.add(talkerUid)) return;
+    try {
+      final res = await MsgHttp.setMsgDnd(
+        uid: Accounts.main.mid,
+        setting: isMuted ? 0 : 1,
+        dndUid: talkerUid,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        item.isMuted = !isMuted;
+        loadingState.refresh();
+        SmartDialog.showToast('设置成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _pendingMuteIds.remove(talkerUid);
     }
   }
 
   Future<void> onClearUnread() async {
-    final res = await ImGrpc.clearUnread(pageType: sessionPageType);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (loadingState.value case Success(:final response)) {
-        if (response != null && response.isNotEmpty) {
-          for (final item in response) {
-            if (item.hasUnread()) {
-              item.clearUnread();
+    if (_isClearingUnread) return;
+    _isClearingUnread = true;
+    try {
+      final res = await ImGrpc.clearUnread(pageType: sessionPageType);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        if (loadingState.value case Success(:final response)) {
+          if (response != null && response.isNotEmpty) {
+            for (final item in response) {
+              if (item.hasUnread()) {
+                item.clearUnread();
+              }
             }
+            loadingState.refresh();
           }
-          loadingState.refresh();
         }
+        SmartDialog.showToast('已标记为已读');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast('已标记为已读');
-    } else {
-      res.toast();
+    } finally {
+      _isClearingUnread = false;
     }
   }
 
   Future<void> onDeleteList() async {
-    final res = await ImGrpc.deleteSessionList(pageType: sessionPageType);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      loadingState.value = const Success(null);
-    } else {
-      res.toast();
+    if (_isDeletingList) return;
+    _isDeletingList = true;
+    try {
+      final res = await ImGrpc.deleteSessionList(pageType: sessionPageType);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        loadingState.value = const Success(null);
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isDeletingList = false;
     }
   }
 }

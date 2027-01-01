@@ -46,7 +46,12 @@ class _FakePlPlayerController implements PlPlayerController {
   ui.Image? getPreviewImage(String url) => previewCache[url];
 
   @override
-  bool storePreviewImage(String url, ui.Image image, int gen) {
+  bool storePreviewImage(
+    String url,
+    ui.Image image,
+    int gen, {
+    bool retainHandle = false,
+  }) {
     previewCache[url] = image;
     return true;
   }

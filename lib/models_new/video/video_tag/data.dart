@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class VideoTagItem {
   int? tagId;
   String? tagName;
@@ -12,9 +15,9 @@ class VideoTagItem {
   });
 
   factory VideoTagItem.fromJson(Map<String, dynamic> json) => VideoTagItem(
-    tagId: json["tag_id"],
-    tagName: json["tag_name"],
-    tagType: json["tag_type"],
-    musicId: json["music_id"],
+    tagId: safeToInt(json["tag_id"]),
+    tagName: safeToString(json["tag_name"]),
+    tagType: safeToString(json["tag_type"]),
+    musicId: safeToString(json["music_id"]),
   );
 }

@@ -34,23 +34,55 @@ class LiveAreaChildPage extends StatefulWidget {
 
 class _LiveAreaChildPageState extends State<LiveAreaChildPage>
     with AutomaticKeepAliveClientMixin {
+  static final Map<String, int> _refCounts = {};
+
   late final LiveAreaChildController _controller;
+  late final String _tag;
 
   late ColorScheme colorScheme;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     colorScheme = ColorScheme.of(context);
+    final mainAxisExtent = MediaQuery.textScalerOf(context).scale(90);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
   }
 
   @override
   void initState() {
     super.initState();
+    _tag = '${widget.areaId}${widget.parentAreaId}';
+    _refCounts[_tag] = (_refCounts[_tag] ?? 0) + 1;
     _controller = Get.put(
       LiveAreaChildController(widget.areaId, widget.parentAreaId),
-      tag: '${widget.areaId}${widget.parentAreaId}',
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    final remaining = (_refCounts[_tag] ?? 1) - 1;
+    if (remaining <= 0) {
+      _refCounts.remove(_tag);
+      if (Get.isRegistered<LiveAreaChildController>(tag: _tag)) {
+        Get.delete<LiveAreaChildController>(tag: _tag);
+      }
+    } else {
+      _refCounts[_tag] = remaining;
+    }
+    super.dispose();
   }
 
   @override
@@ -72,14 +104,6 @@ class _LiveAreaChildPageState extends State<LiveAreaChildPage>
       ),
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
-  );
 
   Widget _buildBody(LoadingState<List<CardLiveItem>?> loadingState) {
     switch (loadingState) {

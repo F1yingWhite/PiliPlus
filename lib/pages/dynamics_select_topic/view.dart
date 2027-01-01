@@ -28,7 +28,7 @@ class SelectTopicPanel extends StatefulWidget {
     ValueChanged<double>? onCachePos,
   }) {
     return showModalBottomSheet<TopicItem?>(
-      context: Get.context!,
+      context: context,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(),
@@ -82,6 +82,18 @@ class _SelectTopicPanelState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isPureBlack = colorScheme.surface == Colors.black;
+    final inputBorder = OutlineInputBorder(
+      gapPadding: 0,
+      borderSide: isPureBlack
+          ? BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+              width: 0.5,
+            )
+          : BorderSide.none,
+      borderRadius: const BorderRadius.all(Radius.circular(25)),
+    );
     return Column(
       children: [
         SizedBox(
@@ -91,7 +103,7 @@ class _SelectTopicPanelState
               width: 32,
               height: 3,
               decoration: BoxDecoration(
-                color: theme.colorScheme.outline,
+                color: colorScheme.outline,
                 borderRadius: const BorderRadius.all(Radius.circular(3)),
               ),
             ),
@@ -105,16 +117,14 @@ class _SelectTopicPanelState
             onChanged: ctr!.add,
             decoration: InputDecoration(
               visualDensity: .standard,
-              border: const OutlineInputBorder(
-                gapPadding: 0,
-                borderSide: BorderSide.none,
-                borderRadius: BorderRadius.all(Radius.circular(25)),
-              ),
+              border: inputBorder,
+              enabledBorder: isPureBlack ? inputBorder : null,
+              focusedBorder: isPureBlack ? inputBorder : null,
               isDense: true,
               filled: true,
-              fillColor: theme.colorScheme.surface == Colors.black
-                  ? theme.colorScheme.surfaceContainerHigh
-                  : theme.colorScheme.onInverseSurface,
+              fillColor: isPureBlack
+                  ? colorScheme.surfaceContainerHigh
+                  : colorScheme.onInverseSurface,
               hintText: '搜索话题',
               hintStyle: const TextStyle(fontSize: 14),
               prefixIcon: const Padding(

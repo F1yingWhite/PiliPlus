@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class GuardItem {
   int uid;
   String username;
@@ -12,9 +15,9 @@ class GuardItem {
   });
 
   factory GuardItem.fromJson(Map<String, dynamic> json) => GuardItem(
-    uid: (json['uid'] as int?) ?? 0,
-    username: (json['username'] as String?) ?? '',
-    face: (json['face'] as String?) ?? '',
-    guardLevel: (json['guard_level'] as int?) ?? 0,
+    uid: safeToInt(json['uid']) ?? 0,
+    username: safeToString(json['username']) ?? '',
+    face: safeToString(json['face']) ?? '',
+    guardLevel: safeToInt(json['guard_level']) ?? 0,
   );
 }

@@ -43,8 +43,13 @@ class ScaledWidgetsFlutterBinding extends WidgetsFlutterBinding {
   @override
   ViewConfiguration createViewConfigurationFor(RenderView renderView) {
     final view = renderView.flutterView;
-    final devicePixelRatio = view.devicePixelRatio;
-    devicePixelRatioScaled = devicePixelRatio * _scaleFactor;
+    final dpr = view.devicePixelRatio > 0 && view.devicePixelRatio.isFinite
+        ? view.devicePixelRatio
+        : 1.0;
+    final scaleFactor = _scaleFactor > 0 && _scaleFactor.isFinite
+        ? _scaleFactor
+        : 1.0;
+    devicePixelRatioScaled = dpr * scaleFactor;
     final BoxConstraints physicalConstraints =
         BoxConstraints.fromViewConstraints(view.physicalConstraints);
     return ViewConfiguration(
@@ -97,11 +102,15 @@ class ScaledWidgetsFlutterBinding extends WidgetsFlutterBinding {
   }
 
   double _devicePixelRatioForView(int viewId) {
-    if (devicePixelRatioScaled > 0) {
+    if (devicePixelRatioScaled > 0 && devicePixelRatioScaled.isFinite) {
       return devicePixelRatioScaled;
     }
-    return (platformDispatcher.view(id: viewId)?.devicePixelRatio ?? 1.0) *
-        _scaleFactor;
+    final rawDpr = platformDispatcher.view(id: viewId)?.devicePixelRatio;
+    final dpr = rawDpr != null && rawDpr > 0 && rawDpr.isFinite ? rawDpr : 1.0;
+    final scaleFactor = _scaleFactor > 0 && _scaleFactor.isFinite
+        ? _scaleFactor
+        : 1.0;
+    return dpr * scaleFactor;
   }
 
   /// Dispatch a [PointerCancelEvent] for the given pointer soon.

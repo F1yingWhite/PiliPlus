@@ -1,18 +1,33 @@
 abstract final class DurationUtils {
   static String formatDuration(num? seconds) {
-    if (seconds == null || !seconds.isFinite || seconds == 0) {
+    if (seconds == null || !seconds.isFinite || seconds <= 0) {
       return '00:00';
     }
-    int h = seconds ~/ 3600;
-    seconds %= 3600;
-    int m = seconds ~/ 60;
-    seconds %= 60;
-    String sms = seconds is double
-        ? seconds.toStringAsFixed(3).padLeft(6, '0')
-        : seconds.toString().padLeft(2, '0');
+    if (seconds is double) {
+      final scaled = seconds * 1000;
+      if (!scaled.isFinite) {
+        return '00:00';
+      }
+      final totalMs = scaled.round();
+      final totalSec = totalMs ~/ 1000;
+      final ms = totalMs % 1000;
+      final h = totalSec ~/ 3600;
+      final m = (totalSec % 3600) ~/ 60;
+      final s = totalSec % 60;
+      final sms =
+          '${s.toString().padLeft(2, '0')}.${ms.toString().padLeft(3, '0')}';
+      return h == 0
+          ? "${m.toString().padLeft(2, '0')}:$sms"
+          : "${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:$sms";
+    }
+    final totalSec = seconds.toInt();
+    final h = totalSec ~/ 3600;
+    final m = (totalSec % 3600) ~/ 60;
+    final s = totalSec % 60;
+    final ss = s.toString().padLeft(2, '0');
     return h == 0
-        ? "${m.toString().padLeft(2, '0')}:$sms"
-        : "${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:$sms";
+        ? "${m.toString().padLeft(2, '0')}:$ss"
+        : "${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:$ss";
   }
 
   static final _splitRegex = RegExp(r'[:：]');
@@ -41,6 +56,7 @@ abstract final class DurationUtils {
       formatTimeDuration(Duration(milliseconds: endMillis - startMillis));
 
   static String formatTimeDuration(Duration duration) {
+    if (duration.isNegative) return '';
     final inDays = duration.inDays;
     final daysLeft = inDays % 365;
     final years = inDays ~/ 365;

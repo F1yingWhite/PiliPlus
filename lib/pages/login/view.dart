@@ -30,6 +30,13 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  static final List<TextInputFormatter> _noWhitespaceFormatters = [
+    FilteringTextInputFormatter.deny(RegExp(r'\s')),
+  ];
+  static final List<TextInputFormatter> _digitsOnlyFormatters = [
+    FilteringTextInputFormatter.digitsOnly,
+  ];
+
   final LoginPageController _loginPageCtr = Get.put(LoginPageController());
   // 二维码生成时间
   bool showPassword = false;
@@ -71,7 +78,8 @@ class _LoginPageState extends State<LoginPage> {
             ),
             TextButton.icon(
               onPressed: () async {
-                final authCode = _loginPageCtr.codeInfo.value.dataOrNull?.authCode;
+                final authCode =
+                    _loginPageCtr.codeInfo.value.dataOrNull?.authCode;
                 if (authCode == null) {
                   SmartDialog.showToast('请等待二维码加载完成');
                   return;
@@ -79,23 +87,28 @@ class _LoginPageState extends State<LoginPage> {
                 final renderObj = globalKey.currentContext?.findRenderObject();
                 if (renderObj is! RenderRepaintBoundary) return;
                 SmartDialog.showLoading(msg: '正在生成截图');
+                Uint8List? pngBytes;
                 try {
                   final image = await renderObj.toImage(pixelRatio: 3);
                   try {
                     final byteData = await image.toByteData(format: .png);
-                    if (byteData == null) return;
-                    final pngBytes = byteData.buffer.asUint8List();
-                    final picName =
-                        "${Constants.appName}_loginQRCode_${authCode.hashCode.toUnsigned(32).toRadixString(16)}";
-                    ImageUtils.saveByteImg(bytes: pngBytes, fileName: picName);
+                    pngBytes = byteData?.buffer.asUint8List();
                   } finally {
                     image.dispose();
                   }
                 } catch (e) {
                   SmartDialog.showToast('保存截图失败: $e');
+                  return;
                 } finally {
-                  SmartDialog.dismiss(status: SmartStatus.loading);
+                  await SmartDialog.dismiss(status: SmartStatus.loading);
                 }
+                if (pngBytes == null) return;
+                final picName =
+                    "${Constants.appName}_loginQRCode_${authCode.hashCode.toUnsigned(32).toRadixString(16)}";
+                await ImageUtils.saveByteImg(
+                  bytes: pngBytes,
+                  fileName: picName,
+                );
               },
               icon: const Icon(Icons.save),
               label: const Text('保存至相册'),
@@ -215,7 +228,7 @@ class _LoginPageState extends State<LoginPage> {
             minLines: 1,
             maxLines: 10,
             controller: _loginPageCtr.cookieTextController,
-            inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r"\s"))],
+            inputFormatters: _noWhitespaceFormatters,
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.cookie_outlined),
               border: const UnderlineInputBorder(),
@@ -255,9 +268,7 @@ class _LoginPageState extends State<LoginPage> {
                     AutofillHints.telephoneNumber,
                     AutofillHints.email,
                   ],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.deny(RegExp(r"\s")),
-                  ],
+                  inputFormatters: _noWhitespaceFormatters,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.account_box),
                     border: const UnderlineInputBorder(),
@@ -273,9 +284,7 @@ class _LoginPageState extends State<LoginPage> {
                 TextField(
                   obscureText: !showPassword,
                   keyboardType: TextInputType.visiblePassword,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.deny(RegExp(r"\s")),
-                  ],
+                  inputFormatters: _noWhitespaceFormatters,
                   controller: _loginPageCtr.passwordTextController,
                   autofillHints: const [AutofillHints.password],
                   decoration: InputDecoration(
@@ -457,9 +466,7 @@ class _LoginPageState extends State<LoginPage> {
                   child: TextField(
                     controller: _loginPageCtr.telTextController,
                     keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
+                    inputFormatters: _digitsOnlyFormatters,
                     decoration: InputDecoration(
                       border: InputBorder.none,
                       labelText: '手机号',
@@ -494,9 +501,7 @@ class _LoginPageState extends State<LoginPage> {
                       labelText: '验证码',
                     ),
                     keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
+                    inputFormatters: _digitsOnlyFormatters,
                   ),
                 ),
                 Obx(

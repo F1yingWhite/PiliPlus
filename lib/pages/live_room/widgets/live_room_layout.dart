@@ -159,32 +159,37 @@ class _RenderLiveRoomLayout extends RenderBox
     final maxHeight = constraints.maxHeight;
     size = constraints.biggest;
 
-    final __isPortrait = size.isPortrait;
+    final __isPortrait = _isPortrait || size.isPortrait;
 
     final background = this.background..layout(constraints);
     setOffset(background, .zero);
-
-    final Size appBarSize;
-    final Size playerSize;
-    Size inputSize = .zero;
-
-    final appBar = this.appBar;
-    appBarSize = Size(
-      maxWidth,
-      isFullScreen
-          ? __isPortrait
-                ? padding.top
-                : 0.0
-          : padding.top + kToolbarHeight,
-    );
-    appBar.layout(BoxConstraints.tight(appBarSize));
-    setOffset(appBar, .zero);
 
     final _LayoutType layoutType = __isPortrait
         ? isVertical
               ? .PP
               : .PH
         : .H;
+
+    final Size appBarSize;
+    final Size playerSize;
+    Size inputSize = .zero;
+
+    final appBar = this.appBar;
+    if (layoutType == .H && !isFullScreen) {
+      appBarSize = Size(
+        math.max(0.0, maxWidth - padding.horizontal),
+        padding.top + kToolbarHeight,
+      );
+      appBar.layout(BoxConstraints.tight(appBarSize));
+      setOffset(appBar, Offset(padding.left, 0.0));
+    } else {
+      appBarSize = Size(
+        maxWidth,
+        isFullScreen ? 0.0 : padding.top + kToolbarHeight,
+      );
+      appBar.layout(BoxConstraints.tight(appBarSize));
+      setOffset(appBar, .zero);
+    }
 
     switch (layoutType) {
       case .PP:
@@ -217,23 +222,32 @@ class _RenderLiveRoomLayout extends RenderBox
         }
 
       case .PH:
-        final player = this.player;
-        final playerHeight = math.max(
-          0.0,
-          isFullScreen
-              ? maxHeight - appBarSize.height
-              : maxWidth / Style.aspectRatio16x9,
-        );
-        playerSize = Size(maxWidth, playerHeight);
-        player.layout(BoxConstraints.tight(playerSize));
-        setOffset(player, Offset(0.0, appBarSize.height));
-
         if (!isFullScreen) {
           final input = this.input;
           inputSize = Size(maxWidth, _kInputHeight + padding.bottom);
           input.layout(BoxConstraints.tight(inputSize));
           setOffset(input, Offset(0.0, maxHeight - inputSize.height));
         }
+
+        final player = this.player;
+        final playerHeight = math.max(
+          0.0,
+          isFullScreen
+              ? maxHeight - appBarSize.height
+              : math.min(
+                  maxWidth / Style.aspectRatio16x9,
+                  math.max(
+                    0.0,
+                    maxHeight -
+                        appBarSize.height -
+                        inputSize.height -
+                        _kChatPadding * 2,
+                  ),
+                ),
+        );
+        playerSize = Size(maxWidth, playerHeight);
+        player.layout(BoxConstraints.tight(playerSize));
+        setOffset(player, Offset(0.0, appBarSize.height));
 
         if (!isFullScreen) {
           final chatOffsetY = appBarSize.height + playerHeight + _kChatPadding;

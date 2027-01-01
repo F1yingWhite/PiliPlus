@@ -28,7 +28,10 @@ class PgcIndexPage extends StatefulWidget {
 
 class _PgcIndexPageState extends State<PgcIndexPage>
     with AutomaticKeepAliveClientMixin {
+  static final Map<String, int> _refCounts = {};
+
   late final PgcIndexController _ctr;
+  late final String _tag;
 
   late double tagHeight;
   late ColorScheme colorScheme;
@@ -57,10 +60,26 @@ class _PgcIndexPageState extends State<PgcIndexPage>
   @override
   void initState() {
     super.initState();
+    _tag = widget.indexType.toString();
+    _refCounts[_tag] = (_refCounts[_tag] ?? 0) + 1;
     _ctr = Get.put(
       PgcIndexController(widget.indexType),
-      tag: widget.indexType.toString(),
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    final remaining = (_refCounts[_tag] ?? 1) - 1;
+    if (remaining <= 0) {
+      _refCounts.remove(_tag);
+      if (Get.isRegistered<PgcIndexController>(tag: _tag)) {
+        Get.delete<PgcIndexController>(tag: _tag);
+      }
+    } else {
+      _refCounts[_tag] = remaining;
+    }
+    super.dispose();
   }
 
   @override
@@ -85,7 +104,13 @@ class _PgcIndexPageState extends State<PgcIndexPage>
         int count =
             (response.order?.isNotEmpty == true ? 1 : 0) +
             (response.filter?.length ?? 0);
-        if (count == 0) return const SizedBox.shrink();
+        if (count == 0) {
+          return scrollErrorWidget(
+            onReload: () => _ctr
+              ..conditionState.value = LoadingState.loading()
+              ..getPgcIndexCondition(),
+          );
+        }
         return ViewSafeArea.horizontal(
           child: CustomScrollView(
             controller: _ctr.scrollController,

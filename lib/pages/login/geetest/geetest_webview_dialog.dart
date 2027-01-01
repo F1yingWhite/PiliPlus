@@ -1,5 +1,5 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/browser_ua.dart';
@@ -55,21 +55,38 @@ class GeetestWebviewDialog extends StatefulWidget {
 }
 
 class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
+  static final _validParamRegex = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+  static bool _isValidParam(String value) => _validParamRegex.hasMatch(value);
+
+  static String _safeJsString(String value) =>
+      jsonEncode(value).replaceAll('</', r'<\/');
+
+  bool get _hasValidParams =>
+      _isValidParam(widget.gt) && _isValidParam(widget.challenge);
+
   bool _done = false;
   bool _loading = true;
   bool _isProbing = false;
+  bool _fallbackTriggered = false;
   String? _loadError;
   String _lastStep = '';
   String _lastHost = '';
   int _injectAttempts = 0;
   DateTime _lastInjectAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _pollTimer;
+  Timer? _timeoutTimer;
   InAppWebViewController? _webViewController;
   late bool _webViewReady = !LoginUtils.needsLazyWebViewInit;
 
   @override
   void initState() {
     super.initState();
+    if (!_hasValidParams) {
+      _loading = false;
+      _loadError = '验证码参数无效';
+      return;
+    }
     if (!_webViewReady) {
       unawaited(
         LoginUtils.ensureWebViewReady().whenComplete(() {
@@ -126,7 +143,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     setStep('script-onload typeof=' + (typeof initGeetest4));
     if (typeof initGeetest4 !== 'function') { fail('initGeetest4 missing'); return; }
     try {
-      initGeetest4({captchaId:'${widget.gt}', product:'bind', protocol:'https://', language:'zho', hideBar:[]}, function(c){
+      initGeetest4({captchaId:${_safeJsString(widget.gt)}, product:'bind', protocol:'https://', language:'zho', hideBar:[]}, function(c){
         setStep('init-callback');
         try { c.appendTo('#cap'); } catch(e){ fail('append ' + e); return; }
         setStep('appended');
@@ -165,7 +182,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   window['geetest_' + ts] = function(d){
     setStep('config-jsonp ' + (d && d.status));
     if (!d || d.status !== 'success') { fail('config-bad ' + JSON.stringify(d || {})); return; }
-    var cfg = Object.assign({gt:'${widget.gt}', challenge:'${widget.challenge}', offline:false, new_captcha:true, product:'bind', width:'100%', https:true, protocol:'https://'}, d.data || {});
+    var cfg = Object.assign({gt:${_safeJsString(widget.gt)}, challenge:${_safeJsString(widget.challenge)}, offline:false, new_captcha:true, product:'bind', width:'100%', https:true, protocol:'https://'}, d.data || {});
     try {
       var obj = Geetest(cfg);
       obj.onSuccess(function(){ S.result = obj.getValidate(); setStep('success'); });
@@ -179,7 +196,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   s1.onload = function(){
     setStep('fullpage-onload');
     var s2 = document.createElement('script'); s2.charset = 'UTF-8';
-    s2.src = '$_v3ConfigUri?gt=${widget.gt}&callback=geetest_' + ts;
+    s2.src = ${_safeJsString('$_v3ConfigUri?gt=${Uri.encodeQueryComponent(widget.gt)}&callback=geetest_')} + ts;
     s2.onerror = function(){ fail('config-onerror'); };
     document.head.appendChild(s2);
     setStep('config-appended');
@@ -192,22 +209,27 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
 
   // ---------- Linux 用的静态 HTML ----------
 
-  static String _htmlV4(String gt) =>
-      '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-      '<style>html,body{margin:0;padding:0;background:#fff}#cap{width:100%;min-height:320px;display:flex;align-items:center;justify-content:center}#E{color:#e63946;text-align:center;padding:16px}</style>'
-      '</head><body><div id="cap"></div><div id="E"></div><script>'
-      'R=(n,o)=>window.PiliPlus.postMessage(n+":"+JSON.stringify(o));'
-      'window.onerror=function(m,s,l,c,e){R("jserror",String(m)+" @ "+l+":"+c);return false;};'
-      'function boot(){R("log","gt4 loaded");'
-      'if(typeof initGeetest4!=="function"){document.getElementById("E").textContent="验证码脚本加载失败";return;}'
-      'initGeetest4({captchaId:"$gt",product:"bind",protocol:"https://",language:"zho",hideBar:[]},function(c){'
-      'c.appendTo("#cap");c.onSuccess(function(){R("success",c.getValidate());});'
-      'c.onError(function(e){R("error",e);});c.onClose(function(){R("close",{});});c.showCaptcha();});}'
-      '</script><script src="$_v4JsUri" onload="boot()" onerror="document.getElementById(\'E\').textContent=\'验证码脚本加载失败\'"></script>'
-      '</body></html>';
+  static String _htmlV4(String gt) {
+    final safeGtJs = _safeJsString(gt);
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<style>html,body{margin:0;padding:0;background:#fff}#cap{width:100%;min-height:320px;display:flex;align-items:center;justify-content:center}#E{color:#e63946;text-align:center;padding:16px}</style>'
+        '</head><body><div id="cap"></div><div id="E"></div><script>'
+        'R=(n,o)=>window.PiliPlus.postMessage(n+":"+JSON.stringify(o));'
+        'window.onerror=function(m,s,l,c,e){R("jserror",String(m)+" @ "+l+":"+c);return false;};'
+        'function boot(){R("log","gt4 loaded");'
+        'if(typeof initGeetest4!=="function"){document.getElementById("E").textContent="验证码脚本加载失败";return;}'
+        'initGeetest4({captchaId:$safeGtJs,product:"bind",protocol:"https://",language:"zho",hideBar:[]},function(c){'
+        'c.appendTo("#cap");c.onSuccess(function(){R("success",c.getValidate());});'
+        'c.onError(function(e){R("error",e);});c.onClose(function(){R("close",{});});c.showCaptcha();});}'
+        '</script><script src="$_v4JsUri" onload="boot()" onerror="document.getElementById(\'E\').textContent=\'验证码脚本加载失败\'"></script>'
+        '</body></html>';
+  }
 
   static String _htmlV3(String gt, String challenge) {
     final ts = DateTime.now().millisecondsSinceEpoch;
+    final safeGtJs = _safeJsString(gt);
+    final safeChallengeJs = _safeJsString(challenge);
+    final encodedGt = Uri.encodeQueryComponent(gt);
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
         '<style>#E{color:red;text-align:center;padding:16px}</style>'
         '<body><div id="E"></div><script>'
@@ -215,17 +237,17 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
         'var C,S,T,t;'
         'T=()=>{if(C&&S&&!t){t=Geetest(C).onSuccess(()=>R("success",t.getValidate())).onError(o=>R("error",o)).onClose(o=>R("close",o));t.onReady(()=>t.verify())}};'
         'geetest_$ts=(d)=>{if(!d||d.status!="success"){R("error",JSON.stringify(d));return};'
-        'C=Object.assign({gt:"$gt",challenge:"$challenge",offline:false,new_captcha:true,product:"bind",width:"100%",https:true,protocol:"https://"},d.data);T()};'
+        'C=Object.assign({gt:$safeGtJs,challenge:$safeChallengeJs,offline:false,new_captcha:true,product:"bind",width:"100%",https:true,protocol:"https://"},d.data);T()};'
         'G=()=>{S=1;T()};'
         'E=()=>{document.getElementById("E").textContent="验证码加载失败";R("error","v3 script load failed")};'
         '</script>'
         '<script src="$_v3JsUri" onload="G()" onerror="E()"></script>'
-        '<script src="$_v3ConfigUri?gt=$gt&callback=geetest_$ts" onerror="E()"></script>'
+        '<script src="$_v3ConfigUri?gt=$encodedGt&callback=geetest_$ts" onerror="E()"></script>'
         '</body></html>';
   }
 
   Future<void> _inject(InAppWebViewController ctr, String how) async {
-    if (_done) return;
+    if (_done || !_hasValidParams) return;
     _injectAttempts++;
     _lastInjectAt = DateTime.now();
     try {
@@ -237,9 +259,26 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
 
   Timer? _fallbackTimer;
 
+  void _failLoad(String message) {
+    if (_done) return;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _fallbackTimer?.cancel();
+    _fallbackTimer = null;
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _loadError = message;
+    });
+  }
+
   void _startPolling(InAppWebViewController ctr) {
     _pollTimer?.cancel();
     _fallbackTimer?.cancel();
+    _timeoutTimer?.cancel();
+    _fallbackTriggered = false;
     _pollTimer = Timer.periodic(
       const Duration(milliseconds: 250),
       (_) => _probe(ctr),
@@ -247,21 +286,33 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     _fallbackTimer = Timer(const Duration(seconds: 5), () {
       if (_done || !mounted) return;
       if (_lastHost != 'passport.bilibili.com') {
-        ctr.loadUrl(
-          urlRequest: URLRequest(url: WebUri('https://passport.bilibili.com/')),
+        _fallbackTriggered = true;
+        unawaited(
+          ctr
+              .loadUrl(
+                urlRequest: URLRequest(
+                  url: WebUri('https://passport.bilibili.com/'),
+                ),
+              )
+              .catchError((_) {}),
         );
       }
+    });
+    _timeoutTimer = Timer(const Duration(seconds: 15), () {
+      if (_done || !mounted || !_loading) return;
+      _failLoad('验证码加载超时，请重试');
     });
   }
 
   void _setLoading(bool loading) {
+    if (!loading) {
+      _timeoutTimer?.cancel();
+      _timeoutTimer = null;
+      _fallbackTimer?.cancel();
+      _fallbackTimer = null;
+    }
     if (_loading == loading || !mounted) return;
     setState(() => _loading = loading);
-  }
-
-  void _setLoadError(String? message) {
-    if (_loadError == message || !mounted) return;
-    setState(() => _loadError = message);
   }
 
   Future<void> _probe(InAppWebViewController ctr) async {
@@ -302,8 +353,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
             step == 'success') {
           _setLoading(false);
         } else if (step.startsWith('fail')) {
-          _setLoading(false);
-          _setLoadError('${gt['error'] ?? '验证码加载失败'}');
+          _failLoad('${gt['error'] ?? '验证码加载失败'}');
         }
       }
       final dynamic result = gt['result'];
@@ -345,6 +395,8 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     _pollTimer = null;
     _fallbackTimer?.cancel();
     _fallbackTimer = null;
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
     _cleanupWebView();
     if (!mounted) return;
     Get.back(result: result);
@@ -357,6 +409,8 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
     _pollTimer = null;
     _fallbackTimer?.cancel();
     _fallbackTimer = null;
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
     _cleanupWebView();
     super.dispose();
   }
@@ -364,6 +418,18 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
   @override
   Widget build(BuildContext context) {
     if (Platform.isLinux) {
+      if (!_hasValidParams) {
+        return AlertDialog(
+          title: const Text('验证码'),
+          content: const Text('验证码参数无效'),
+          actions: [
+            TextButton(
+              onPressed: () => _finish(null),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      }
       final html = widget.isV4
           ? _htmlV4(widget.gt)
           : _htmlV3(widget.gt, widget.challenge);
@@ -404,7 +470,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
       child: SafeArea(
         child: Stack(
           children: [
-        if (_webViewReady)
+        if (_webViewReady && _hasValidParams)
           InAppWebView(
           webViewEnvironment: webViewEnvironment,
           initialUrlRequest: URLRequest(url: WebUri(_carrierUri)),
@@ -416,7 +482,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
             // 导致导航永远停在 about:blank（origin=null → 极验 token 无效）。
             useShouldOverrideUrlLoading: false,
             userAgent: BrowserUa.mob,
-            mixedContentMode: .MIXED_CONTENT_ALWAYS_ALLOW,
+            mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
             incognito: false,
             allowFileAccess: false,
             allowsLinkPreview: false,
@@ -436,6 +502,29 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
             overScrollMode: .NEVER,
             pageZoom: 1,
           ),
+          onReceivedError: (controller, request, error) {
+            if (_done || !mounted || request.isForMainFrame != true) return;
+            if (error.type == WebResourceErrorType.CANCELLED ||
+                (_fallbackTriggered && request.url.toString() == _carrierUri)) {
+              return;
+            }
+            if (!_fallbackTriggered) {
+              _fallbackTriggered = true;
+              _fallbackTimer?.cancel();
+              _fallbackTimer = null;
+              unawaited(
+                controller
+                    .loadUrl(
+                      urlRequest: URLRequest(
+                        url: WebUri('https://passport.bilibili.com/'),
+                      ),
+                    )
+                    .catchError((_) {}),
+              );
+              return;
+            }
+            _failLoad('验证码加载失败: ${error.description}');
+          },
           onWebViewCreated: (ctr) {
             _webViewController = ctr;
             _startPolling(ctr);

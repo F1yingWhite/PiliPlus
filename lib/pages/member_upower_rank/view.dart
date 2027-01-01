@@ -14,6 +14,7 @@ import 'package:PiliPlus/models_new/upower_rank/rank_info.dart';
 import 'package:PiliPlus/pages/member_upower_rank/controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
@@ -22,10 +23,14 @@ class UpowerRankPage extends StatefulWidget {
     super.key,
     this.privilegeType,
     this.upMid,
+    this.routeTag,
+    this.tabIndex,
   });
 
   final int? privilegeType;
   final String? upMid;
+  final String? routeTag;
+  final int? tabIndex;
 
   @override
   State<UpowerRankPage> createState() => _UpowerRankPageState();
@@ -50,9 +55,14 @@ class _UpowerRankPageState extends State<UpowerRankPage>
     with AutomaticKeepAliveClientMixin {
   String? _name;
   Object? _count;
+  late final bool _isChild = widget.routeTag != null;
   late final String _upMid;
+  late final String _routeTag = widget.routeTag ?? Utils.makeHeroTag(_upMid);
   late final String _tag;
   late final UpowerRankController _controller;
+
+  String _childTag(int? index, int? privilegeType) =>
+      '${_routeTag}_tab_${index}_$privilegeType';
 
   @override
   void initState() {
@@ -62,11 +72,13 @@ class _UpowerRankPageState extends State<UpowerRankPage>
         widget.upMid ??
         (params is Map ? params['mid']?.toString() : null) ??
         '';
-    if (widget.privilegeType == null && params is Map) {
+    if (!_isChild && params is Map) {
       _name = params['name']?.toString();
       _count = params['count'];
     }
-    _tag = '$_upMid${widget.privilegeType}';
+    _tag = _isChild
+        ? _childTag(widget.tabIndex, widget.privilegeType)
+        : '${_routeTag}_root_${widget.privilegeType}';
     _controller = Get.put(
       UpowerRankController(
         privilegeType: widget.privilegeType,
@@ -78,7 +90,9 @@ class _UpowerRankPageState extends State<UpowerRankPage>
 
   @override
   void dispose() {
-    Get.delete<UpowerRankController>(tag: _tag);
+    if (Get.isRegistered<UpowerRankController>(tag: _tag)) {
+      Get.delete<UpowerRankController>(tag: _tag);
+    }
     super.dispose();
   }
 
@@ -101,7 +115,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
         ],
       ),
     );
-    if (widget.privilegeType == null) {
+    if (!_isChild) {
       return SimpleScaffold(
         appBar: AppBar(
           title: Text('${_name ?? ''}的充电排行榜${_count == null ? '' : '($_count)'}'),
@@ -126,6 +140,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
               final tabs = _controller.tabs.value;
               return tabs != null
                   ? DefaultTabController(
+                      key: ValueKey(tabs.length),
                       length: tabs.length,
                       child: Builder(
                         builder: (context) {
@@ -151,8 +166,10 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                         _controller.animateToTop();
                                       } else {
                                         Get.find<UpowerRankController>(
-                                          tag:
-                                              '$_upMid${tabs[index].privilegeType}',
+                                          tag: _childTag(
+                                            index,
+                                            tabs[index].privilegeType,
+                                          ),
                                         ).animateToTop();
                                       }
                                     } catch (_) {}
@@ -163,14 +180,13 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                 child: tabBarView(
                                   children: [
                                     KeepAliveWrapper(child: child),
-                                    ...tabs
-                                        .skip(1)
-                                        .map(
-                                          (e) => UpowerRankPage(
-                                            privilegeType: e.privilegeType,
-                                            upMid: _upMid,
-                                          ),
-                                        ),
+                                    for (int i = 1; i < tabs.length; i++)
+                                      UpowerRankPage(
+                                        privilegeType: tabs[i].privilegeType,
+                                        upMid: _upMid,
+                                        routeTag: _routeTag,
+                                        tabIndex: i,
+                                      ),
                                   ],
                                 ),
                               ),
@@ -209,7 +225,9 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                   return Material(
                     type: MaterialType.transparency,
                     child: ListTile(
-                      onTap: () => Get.toNamed('/member?mid=${item.mid}'),
+                      onTap: item.mid != null
+                          ? () => Get.toNamed('/member?mid=${item.mid}')
+                          : null,
                       leading: SizedBox(
                         width: width,
                         child: Center(
@@ -278,5 +296,5 @@ class _UpowerRankPageState extends State<UpowerRankPage>
   }
 
   @override
-  bool get wantKeepAlive => widget.privilegeType != null;
+  bool get wantKeepAlive => _isChild;
 }

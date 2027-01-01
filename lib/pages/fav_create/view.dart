@@ -13,6 +13,7 @@ import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
@@ -94,52 +95,56 @@ class _CreateFavPageState extends State<CreateFavPage> {
         title: _mediaId != null ? const Text('编辑') : const Text('创建'),
         actions: [
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               if (_isSubmitting) return;
               if (_titleController.text.isEmpty) {
                 SmartDialog.showToast('名称不能为空');
                 return;
               }
               _isSubmitting = true;
-              FavHttp.addOrEditFolder(
-                isAdd: _mediaId == null,
-                mediaId: _mediaId,
-                title: _titleController.text,
-                privacy: _isPublic ? 0 : 1,
-                cover: _cover ?? '',
-                intro: _introController.text,
-              )
-                  .then((res) {
-                    if (res case Success(:final response)) {
-                      SmartDialog.showToast(
-                        '${_mediaId != null ? '编辑' : '创建'}成功',
-                      );
-                      if (mounted) {
-                        Get.back(result: response);
-                      }
-                    } else {
-                      res.toast();
-                    }
-                  })
-                  .whenComplete(() {
-                    _isSubmitting = false;
-                  });
+              SmartDialog.showLoading();
+              final LoadingState res;
+              try {
+                res = await FavHttp.addOrEditFolder(
+                  isAdd: _mediaId == null,
+                  mediaId: _mediaId,
+                  title: _titleController.text,
+                  privacy: _isPublic ? 0 : 1,
+                  cover: _cover ?? '',
+                  intro: _introController.text,
+                );
+              } finally {
+                SmartDialog.dismiss(status: SmartStatus.loading);
+                _isSubmitting = false;
+              }
+              if (res case Success(:final response)) {
+                SmartDialog.showToast(
+                  '${_mediaId != null ? '编辑' : '创建'}成功',
+                );
+                if (mounted) {
+                  Get.back(result: response);
+                }
+              } else {
+                res.toast();
+              }
             },
             child: const Text('完成'),
           ),
           const SizedBox(width: 16),
         ],
       ),
-      body: _mediaId != null
-          ? _isLoaded
-                ? _buildBody()
-                : _isLoading
-                ? m3eLoading
-                : scrollErrorWidget(
-                    errMsg: _errMsg,
-                    onReload: () => _getFolderInfo(true),
-                  )
-          : _buildBody(),
+      body: ViewSafeArea.horizontal(
+        child:
+            (_mediaId == null || _isLoaded
+                    ? _buildBody()
+                    : _isLoading
+                    ? m3eLoading
+                    : scrollErrorWidget(
+                        errMsg: _errMsg,
+                        onReload: () => _getFolderInfo(true),
+                      ))
+                .constraintWidth(),
+      ),
     );
   }
 
@@ -190,11 +195,13 @@ class _CreateFavPageState extends State<CreateFavPage> {
             return;
           }
         }
-        MsgHttp.uploadImage(
-          path: imgPath,
-          bucket: 'medialist',
-          dir: 'cover',
-        ).then((res) {
+        SmartDialog.showLoading();
+        try {
+          final res = await MsgHttp.uploadImage(
+            path: imgPath,
+            bucket: 'medialist',
+            dir: 'cover',
+          );
           if (context.mounted) {
             if (res case Success(:final response)) {
               _cover = response['location'];
@@ -203,10 +210,12 @@ class _CreateFavPageState extends State<CreateFavPage> {
               res.toast();
             }
           }
+        } finally {
+          SmartDialog.dismiss(status: SmartStatus.loading);
           if (PlatformUtils.isMobile) {
             File(imgPath).tryDel();
           }
-        });
+        }
       }
     } catch (e) {
       SmartDialog.showToast(e.toString());

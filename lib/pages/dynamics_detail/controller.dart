@@ -25,10 +25,10 @@ class DynamicDetailController extends CommonDynController
   int oid = 0;
   @override
   int replyType = 0;
-  late DynamicItemModel dynItem;
+  DynamicItemModel? dynItem;
   Timer? _reloadTimer;
   @override
-  MentionItem? get mentionItem => dynItem.modules.moduleAuthor?.mentionItem;
+  MentionItem? get mentionItem => dynItem?.modules.moduleAuthor?.mentionItem;
 
   @override
   dynamic get sourceId => replyType == 1 ? IdUtils.av2bv(oid) : oid;
@@ -36,16 +36,22 @@ class DynamicDetailController extends CommonDynController
   @override
   void onInit() {
     super.onInit();
-    dynItem = args['item'];
-    final commentType = dynItem.basic?.commentType;
-    final commentIdStr = dynItem.basic?.commentIdStr;
+    final rawArgs = Get.arguments;
+    final rawItem = args['item'] ?? (rawArgs is Map ? rawArgs['item'] : null);
+    if (rawItem is! DynamicItemModel) {
+      loadingState.value = const Error('动态参数无效');
+      return;
+    }
+    dynItem = rawItem;
+    final commentType = rawItem.basic?.commentType;
+    final commentIdStr = rawItem.basic?.commentIdStr;
     if (commentType != null &&
         commentType != 0 &&
         commentIdStr != null &&
         commentIdStr.isNotEmpty) {
       _init(commentIdStr, commentType);
     } else {
-      DynamicsHttp.dynamicDetail(id: dynItem.idStr).then((res) {
+      DynamicsHttp.dynamicDetail(id: rawItem.idStr).then((res) {
         if (isClosed) return;
         if (res case Success(:final response)) {
           final cIdStr = response.basic?.commentIdStr;
@@ -96,7 +102,7 @@ class DynamicDetailController extends CommonDynController
     );
     if (isClosed) return res;
     if (res.isSuccess) {
-      dynItem.modules.moduleAuthor?.badgeText = isPrivate ? null : '仅自己可见';
+      dynItem?.modules.moduleAuthor?.badgeText = isPrivate ? null : '仅自己可见';
       SmartDialog.showToast('设置成功');
     } else {
       res.toast();

@@ -50,6 +50,15 @@ class TranslucentRow extends Flex {
       extraWidth: extraWidth,
     );
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant RenderTranslucentRow renderObject,
+  ) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.extraWidth = extraWidth;
+  }
 }
 
 class RenderTranslucentRow extends RenderFlex {
@@ -67,7 +76,7 @@ class RenderTranslucentRow extends RenderFlex {
     required this.extraWidth,
   });
 
-  final double extraWidth;
+  double extraWidth;
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {

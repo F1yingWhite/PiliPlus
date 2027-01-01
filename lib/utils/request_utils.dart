@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/dynamics_tab/controller.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart'
     show BaseFavController;
 import 'package:PiliPlus/pages/group_panel/view.dart';
+import 'package:PiliPlus/pages/later/controller.dart' show BaseLaterController;
 import 'package:PiliPlus/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -511,6 +512,12 @@ abstract final class RequestUtils {
                             if (isFav) {
                               (ctr as BaseFavController).updateCount?.call(
                                 removeList.length,
+                              );
+                            } else if (ctr case final BaseLaterController
+                                laterCtr) {
+                              laterCtr.updateCount?.call(removeList.length);
+                              laterCtr.syncSiblingLaterTabs(
+                                removeList.whereType<LaterItemModel>(),
                               );
                             }
                           }

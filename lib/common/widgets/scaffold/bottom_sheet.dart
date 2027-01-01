@@ -39,10 +39,32 @@ class _MiniBottomSheetState extends BottomSheetState<BottomSheet_> {
             ..onlyAcceptDragOnThreshold = true;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _verticalDragGestureRecognizer?.gestureSettings =
+        MediaQuery.maybeGestureSettingsOf(context);
+  }
+
+  @override
+  void didUpdateWidget(BottomSheet_ oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dragHeight != widget.dragHeight) {
+      _verticalDragGestureRecognizer?.dragHeight = widget.dragHeight;
+    }
+  }
+
+  @override
   void dispose() {
+    final recognizer = _verticalDragGestureRecognizer;
+    if (recognizer != null) {
+      recognizer
+        ..onStart = null
+        ..onUpdate = null
+        ..onEnd = null
+        ..dispose();
+      _verticalDragGestureRecognizer = null;
+    }
     super.dispose();
-    _verticalDragGestureRecognizer?.dispose();
-    _verticalDragGestureRecognizer = null;
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -91,7 +113,7 @@ class _VerticalDragGestureRecognizer extends VerticalDragGestureRecognizer {
     this.dragHeight = kBottomSheetDragHeight,
   });
 
-  final double dragHeight;
+  double dragHeight;
 
   @override
   bool isPointerAllowed(PointerEvent event) {

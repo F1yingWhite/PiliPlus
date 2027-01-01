@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Likes {
   int? likeNum;
   String? skrTip;
@@ -5,7 +8,7 @@ class Likes {
   Likes({this.likeNum, this.skrTip});
 
   factory Likes.fromJson(Map<String, dynamic> json) => Likes(
-    likeNum: json['like_num'] as int?,
-    skrTip: json['skr_tip'] as String?,
+    likeNum: safeToInt(json['like_num']),
+    skrTip: safeToString(json['skr_tip']),
   );
 }

@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class TopicCreator {
   int? uid;
   String? face;
@@ -10,8 +13,8 @@ class TopicCreator {
   });
 
   factory TopicCreator.fromJson(Map<String, dynamic> json) => TopicCreator(
-    uid: json['uid'] as int?,
-    face: json['face'] as String?,
-    name: json['name'] as String?,
+    uid: safeToInt(json['uid']),
+    face: safeToString(json['face']),
+    name: safeToString(json['name']),
   );
 }

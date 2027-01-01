@@ -25,7 +25,7 @@ class AnimatedMultiHeight extends StatefulWidget {
   const AnimatedMultiHeight({
     super.key,
     required Widget this.child,
-    this.curve = Curves.linear,
+    this.curve = Curves.easeOutCubic,
     required this.duration,
     this.reverseDuration,
     this.clipBehavior = .hardEdge,
@@ -65,7 +65,7 @@ class _AnimatedMultiHeightState extends State<AnimatedMultiHeight>
 class _AnimatedMultiHeight extends SingleChildRenderObjectWidget {
   const _AnimatedMultiHeight({
     super.child,
-    this.curve = Curves.linear,
+    this.curve = Curves.easeOutCubic,
     required this.duration,
     this.reverseDuration,
     required this.vsync,
@@ -116,7 +116,7 @@ class RenderAnimatedMultiHeight extends RenderProxyBox {
     required TickerProvider vsync,
     required Duration duration,
     Duration? reverseDuration,
-    this._curve = Curves.linear,
+    this._curve = Curves.easeOutCubic,
     this._clipBehavior = .hardEdge,
     this._onEnd,
     required this._expand,

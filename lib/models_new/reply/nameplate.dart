@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Nameplate {
   int? nid;
   String? name;
@@ -16,11 +19,11 @@ class Nameplate {
   });
 
   factory Nameplate.fromJson(Map<String, dynamic> json) => Nameplate(
-    nid: json['nid'] as int?,
-    name: json['name'] as String?,
-    image: json['image'] as String?,
-    imageSmall: json['image_small'] as String?,
-    level: json['level'] as String?,
-    condition: json['condition'] as String?,
+    nid: safeToInt(json['nid']),
+    name: safeToString(json['name']),
+    image: safeToString(json['image']),
+    imageSmall: safeToString(json['image_small']),
+    level: safeToString(json['level']),
+    condition: safeToString(json['condition']),
   );
 }

@@ -505,6 +505,47 @@ extension type AndroidHelper._(jni$_.JObject _$this) implements jni$_.JObject {
     ).check();
   }
 
+  static final _id_updatePipAspectRatio = _class.staticMethodId(
+    r'updatePipAspectRatio',
+    r'(JII)V',
+  );
+
+  static final _updatePipAspectRatio =
+      jni$_.ProtectedJniExtensions.lookup<
+            jni$_.NativeFunction<
+              jni$_.JThrowablePtr Function(
+                jni$_.Pointer<jni$_.Void>,
+                jni$_.JMethodIDPtr,
+                jni$_.VarArgs<(jni$_.Int64, jni$_.Int32, jni$_.Int32)>,
+              )
+            >
+          >('globalEnv_CallStaticVoidMethod')
+          .asFunction<
+            jni$_.JThrowablePtr Function(
+              jni$_.Pointer<jni$_.Void>,
+              jni$_.JMethodIDPtr,
+              core$_.int,
+              core$_.int,
+              core$_.int,
+            )
+          >();
+
+  /// from: `static public void updatePipAspectRatio(long engineId, int width, int height)`
+  static void updatePipAspectRatio(
+    core$_.int engineId,
+    core$_.int width,
+    core$_.int height,
+  ) {
+    final _$$classRef = _class.reference;
+    _updatePipAspectRatio(
+      _$$classRef.pointer,
+      _id_updatePipAspectRatio.pointer,
+      engineId,
+      width,
+      height,
+    ).check();
+  }
+
   static final _id_updatePipActions = _class.staticMethodId(
     r'updatePipActions',
     r'(JZZ)V',
@@ -917,6 +958,22 @@ extension type AndroidHelper$ToDart._(jni$_.JObject _$this)
   /// The returned object must be released after use, by calling the [release] method.
   static set onConfigurationChanged(Runnable? value) =>
       _id_onConfigurationChanged.set(_class, Runnable.type, value);
+
+  static final _id_onPictureInPictureModeChanged = _class.staticFieldId(
+    r'onPictureInPictureModeChanged',
+    r'Ljava/lang/Runnable;',
+  );
+
+  /// from: `static public volatile java.lang.Runnable onPictureInPictureModeChanged`
+  /// The returned object must be released after use, by calling the [release] method.
+  static Runnable? get onPictureInPictureModeChanged =>
+      _id_onPictureInPictureModeChanged.getNullable(_class, Runnable.type)
+          as Runnable?;
+
+  /// from: `static public volatile java.lang.Runnable onPictureInPictureModeChanged`
+  /// The returned object must be released after use, by calling the [release] method.
+  static set onPictureInPictureModeChanged(Runnable? value) =>
+      _id_onPictureInPictureModeChanged.set(_class, Runnable.type, value);
 }
 
 final class $AndroidHelper$ToDart$Type$

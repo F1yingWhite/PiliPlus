@@ -42,6 +42,24 @@ abstract final class SubtitleUtils {
     return '$h:$m:$s$msSeparator$ms';
   }
 
+  static final RegExp _blankLineRe = RegExp(r'\n(?:[ \t]*\n)+');
+
+  static String _sanitizeCueContent(Object? raw, {bool escapeVtt = false}) {
+    var content = (raw?.toString() ?? '')
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .trim();
+    if (content.isEmpty) return '';
+    content = content.replaceAll(_blankLineRe, '\n');
+    if (escapeVtt) {
+      content = content
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;');
+    }
+    return content.replaceAll('-->', '-- >');
+  }
+
   static String _vttTimecode(num seconds) => _formatTimecode(seconds, '.');
 
   static String json2Vtt(List list) {
@@ -52,7 +70,9 @@ abstract final class SubtitleUtils {
       final from = item['from'];
       final to = item['to'];
       if (from is! num || to is! num) continue;
-      final content = (item['content']?.toString() ?? '').trim();
+      if (!from.isFinite || !to.isFinite || to < from) continue;
+      final content = _sanitizeCueContent(item['content'], escapeVtt: true);
+      if (content.isEmpty) continue;
       if (!first) sb.write('\n\n');
       first = false;
       sb.write('${_vttTimecode(from)} --> ${_vttTimecode(to)}\n$content');
@@ -70,7 +90,9 @@ abstract final class SubtitleUtils {
       final from = item['from'];
       final to = item['to'];
       if (from is! num || to is! num) continue;
-      final content = (item['content']?.toString() ?? '').trim();
+      if (!from.isFinite || !to.isFinite || to < from) continue;
+      final content = _sanitizeCueContent(item['content']);
+      if (content.isEmpty) continue;
       if (index > 0) sb.write('\n\n');
       index++;
       sb.write('$index\n${_srtTimecode(from)} --> ${_srtTimecode(to)}\n$content');

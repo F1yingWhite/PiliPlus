@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class FoldCardItem {
   int? foldCount;
   String? foldDesc;
@@ -5,7 +8,7 @@ class FoldCardItem {
   FoldCardItem({this.foldCount, this.foldDesc});
 
   factory FoldCardItem.fromJson(Map<String, dynamic> json) => FoldCardItem(
-    foldCount: json['fold_count'] as int?,
-    foldDesc: json['fold_desc'] as String?,
+    foldCount: safeToInt(json['fold_count']),
+    foldDesc: safeToString(json['fold_desc']),
   );
 }

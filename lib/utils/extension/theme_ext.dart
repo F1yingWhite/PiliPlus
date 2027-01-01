@@ -25,6 +25,10 @@ extension ColorSchemeExt on ColorScheme {
   Color get freeColor =>
       brightness.isLight ? const Color(0xFFFF7F24) : const Color(0xFFD66011);
 
+  Color get dividerBorderColor => surface == Colors.black
+      ? outlineVariant.withValues(alpha: 0.22)
+      : outline.withValues(alpha: 0.1);
+
   bool get isLight => brightness.isLight;
 
   bool get isDark => brightness.isDark;

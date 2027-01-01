@@ -36,6 +36,11 @@ class PostPanel extends CommonSlidePage {
   final VideoDetailController videoDetailController;
   final PlPlayerController plPlayerController;
 
+  static final _durationRegExp = RegExp(r'[\d:.]+');
+  static final _durationInputFormatters = [
+    FilteringTextInputFormatter.allow(_durationRegExp),
+  ];
+
   @override
   State<PostPanel> createState() => _PostPanelState();
 
@@ -128,9 +133,7 @@ class PostPanel extends CommonSlidePage {
                         )
                       : null,
                   onFieldSubmitted: (value) => Get.back(result: initV),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[\d:.]+')),
-                  ],
+                  inputFormatters: _durationInputFormatters,
                 );
                 if (PlatformUtils.isDesktop || MediaQuery.isTabletOf(context)) {
                   res = await showDialog<String>(
@@ -255,6 +258,7 @@ class _PostPanelState extends State<PostPanel>
   late final List<PostSegmentModel> list = videoDetailController.postList;
   StreamSubscription<Duration>? _previewPosSub;
   Timer? _previewTimer;
+  bool _isPosting = false;
 
   void _cancelPreview() {
     _previewTimer?.cancel();
@@ -325,25 +329,29 @@ class _PostPanelState extends State<PostPanel>
               minBottom: kFloatingActionButtonMargin,
               child: FloatingActionButton(
                 tooltip: '提交',
-                onPressed: () => showDialog(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('确定无误再提交'),
-                    actions: [
-                      TextButton(
-                        onPressed: Get.back,
-                        child: Text(
-                          '取消',
-                          style: TextStyle(color: theme.colorScheme.outline),
+                onPressed: _isPosting
+                    ? null
+                    : () => showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('确定无误再提交'),
+                          actions: [
+                            TextButton(
+                              onPressed: Get.back,
+                              child: Text(
+                                '取消',
+                                style: TextStyle(
+                                  color: theme.colorScheme.outline,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _isPosting ? null : _onPost,
+                              child: const Text('确定提交'),
+                            ),
+                          ],
                         ),
                       ),
-                      TextButton(
-                        onPressed: _onPost,
-                        child: const Text('确定提交'),
-                      ),
-                    ],
-                  ),
-                ),
                 child: const Icon(Icons.check),
               ),
             ),
@@ -384,25 +392,33 @@ class _PostPanelState extends State<PostPanel>
   }
 
   Future<void> _onPost() async {
+    if (_isPosting) return;
+    _isPosting = true;
+    if (mounted) setState(() {});
     Get.back();
-    final res = await SponsorBlock.postSkipSegments(
-      bvid: videoDetailController.bvid,
-      cid: videoDetailController.cid.value,
-      videoDuration: videoDuration,
-      segments: list,
-    );
-    if (!mounted) return;
+    try {
+      final res = await SponsorBlock.postSkipSegments(
+        bvid: videoDetailController.bvid,
+        cid: videoDetailController.cid.value,
+        videoDuration: videoDuration,
+        segments: List.of(list),
+      );
+      if (!mounted) return;
 
-    if (res case Success(:final response)) {
-      Get.back();
-      SmartDialog.showToast('提交成功');
-      list.clear();
-      videoDetailController.handleSBData(response);
-      if (videoDetailController.blockListener == null) {
-        videoDetailController.initSkip();
+      if (res case Success(:final response)) {
+        Get.back();
+        SmartDialog.showToast('提交成功');
+        list.clear();
+        videoDetailController.handleSBData(response);
+        if (videoDetailController.blockListener == null) {
+          videoDetailController.initSkip();
+        }
+      } else {
+        SmartDialog.showToast('提交失败: $res');
       }
-    } else {
-      SmartDialog.showToast('提交失败: $res');
+    } finally {
+      _isPosting = false;
+      if (mounted) setState(() {});
     }
   }
 

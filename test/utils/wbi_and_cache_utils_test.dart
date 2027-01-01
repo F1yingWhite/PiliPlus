@@ -121,8 +121,10 @@ void main() {
       'formatSize covers zero, negative, B, K, M, G, T, P boundaries and upper cap',
       () {
         expect(0.formatSize, '0.00B');
-        expect((-1).formatSize, '-1.00B');
-        expect((-1024).formatSize, '-1024.00B');
+        expect((-1).formatSize, '0.00B');
+        expect((-1024).formatSize, '0.00B');
+        expect(double.nan.formatSize, '0.00B');
+        expect(double.infinity.formatSize, '0.00B');
         expect(1.formatSize, '1.00B');
         expect(512.formatSize, '512.00B');
         expect(1023.formatSize, '1023.00B');

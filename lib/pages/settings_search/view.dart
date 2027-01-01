@@ -44,6 +44,7 @@ class _SettingsSearchPageState
 
   @override
   void onValueChanged(String value) {
+    if (!mounted) return;
     if (value.isEmpty) {
       _list.clear();
     } else {
@@ -61,6 +62,7 @@ class _SettingsSearchPageState
   @override
   void dispose() {
     _textEditingController.dispose();
+    _list.close();
     super.dispose();
   }
 

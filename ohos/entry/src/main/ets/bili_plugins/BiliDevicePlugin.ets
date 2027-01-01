@@ -191,17 +191,17 @@ class OrientationStreamHandler implements StreamHandler {
 
   private readInitialDisplayOrientation(): string {
     try {
-      // HarmonyOS display.Orientation: LANDSCAPE=1 (90° CW -> landscapeRight),
-      // LANDSCAPE_INVERTED=3 (270° / 90° CCW -> landscapeLeft).
+      // HarmonyOS display.Orientation: LANDSCAPE=1 (landscapeLeft),
+      // LANDSCAPE_INVERTED=3 (landscapeRight).
       const ori: display.Orientation = display.getDefaultDisplaySync().orientation;
       if (ori === display.Orientation.LANDSCAPE) {
-        return 'landscapeRight';
+        return 'landscapeLeft';
       }
       if (ori === display.Orientation.PORTRAIT_INVERTED) {
         return 'portraitDown';
       }
       if (ori === display.Orientation.LANDSCAPE_INVERTED) {
-        return 'landscapeLeft';
+        return 'landscapeRight';
       }
     } catch (_) {}
     return 'portraitUp';
@@ -562,10 +562,6 @@ class VolumeStreamHandler implements StreamHandler {
           this.minVolume = syncInfo.min;
           this.maxVolume = syncInfo.max;
         }
-        if (AppStorage.get<boolean>(AV_VOLUME_PANEL_READY_KEY) === true &&
-          AppStorage.get<number>(AV_VOLUME_PANEL_LEVEL_KEY) !== volumeLevel) {
-          AppStorage.setOrCreate(AV_VOLUME_PANEL_LEVEL_KEY, volumeLevel);
-        }
         const span: number = this.maxVolume - this.minVolume;
         const norm: number = span > 0
           ? Math.max(0, Math.min(1, (volumeLevel - this.minVolume) / span))
@@ -647,16 +643,37 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   private barsVisibleGen: number = 0;
   private immersiveStyleGen: number = 0;
   private colorModeOverride: string = 'system';
+  private pendingSystemColorModeSync: boolean = false;
   private supportedHapticEffects: Map<string, boolean> = new Map<string, boolean>();
   private detached: boolean = false;
 
   setMainWindow(win: window.Window | null): void {
+    if (win !== null && this.detached) {
+      return;
+    }
     if (this.mainWindow === win) {
       this.cutoutHandler.setMainWindow(win);
       if (win !== null && this.windowEventWin !== win) {
         this.attachWindowEventListener(win);
       }
       return;
+    }
+    const oldWin: window.Window | null = this.mainWindow;
+    if (oldWin !== null) {
+      if (this.brightness >= 0) {
+        this.brightnessGen++;
+        try {
+          oldWin.setWindowBrightness(-1).catch((): void => {});
+        } catch (_) {}
+      }
+      if (this.keepScreenOn) {
+        this.keepScreenOnGen++;
+        try {
+          oldWin.setWindowKeepScreenOn(false).catch((): void => {});
+        } catch (_) {}
+      }
+      this.brightness = -1;
+      this.keepScreenOn = false;
     }
     this.mainWindow = win;
     this.cutoutHandler.setMainWindow(win);
@@ -667,11 +684,29 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     }
   }
 
+  onAppForeground(): void {
+    if (this.detached) {
+      return;
+    }
+    this.orientationHandler.setForeground(true);
+  }
+
+  onAppBackground(): void {
+    this.orientationHandler.setForeground(false);
+  }
+
   isFollowingSystemColorMode(): boolean {
     return this.colorModeOverride === 'system';
   }
 
+  consumePendingSystemColorModeSync(): boolean {
+    const pending: boolean = this.pendingSystemColorModeSync;
+    this.pendingSystemColorModeSync = false;
+    return pending;
+  }
+
   applySystemBarForCurrentMode(colorMode?: ConfigurationConstant.ColorMode): void {
+    this.pendingSystemColorModeSync = false;
     let isDark: boolean = false;
     if (this.colorModeOverride === 'dark') {
       isDark = true;
@@ -712,6 +747,11 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.detached = true;
+    this.brightnessGen++;
+    this.keepScreenOnGen++;
+    this.orientationGen++;
+    this.barsVisibleGen++;
+    this.immersiveStyleGen++;
     this.methodChannel?.setMethodCallHandler(null);
     this.methodChannel = null;
     this.orientationChannel?.setStreamHandler(null);
@@ -756,6 +796,9 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       this.cutoutHandler.setMainWindow(this.mainWindow);
     } else {
       window.getLastWindow(ctx).then((win: window.Window): void => {
+        if (this.detached) {
+          return;
+        }
         if (this.abilityContext === ctx && this.mainWindow === null) {
           this.mainWindow = win;
           this.attachWindowEventListener(win);
@@ -771,14 +814,19 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     const win: window.Window | null = this.mainWindow;
     if (win !== null) {
       if (this.brightness >= 0) {
-        win.setWindowBrightness(-1).catch((): void => {});
+        try {
+          win.setWindowBrightness(-1).catch((): void => {});
+        } catch (_) {}
       }
       if (this.keepScreenOn) {
-        win.setWindowKeepScreenOn(false).catch((): void => {});
+        try {
+          win.setWindowKeepScreenOn(false).catch((): void => {});
+        } catch (_) {}
       }
     }
     this.brightness = -1;
     this.keepScreenOn = false;
+    this.pendingSystemColorModeSync = false;
     this.brightnessGen++;
     this.keepScreenOnGen++;
     this.orientationGen++;
@@ -886,16 +934,16 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
         ? call.argument('orientation') as string
         : 'auto';
       // Align with readInitialDisplayOrientation():
-      // LANDSCAPE (90° CW) = landscapeRight, LANDSCAPE_INVERTED (270° CCW) = landscapeLeft.
+      // LANDSCAPE = landscapeLeft, LANDSCAPE_INVERTED = landscapeRight.
       const orientation: window.Orientation = mode === 'portrait'
         ? window.Orientation.PORTRAIT
-        : mode === 'landscapeRight'
+        : mode === 'landscapeLeft'
           ? window.Orientation.LANDSCAPE
-          : mode === 'landscapeLeft'
+          : mode === 'landscapeRight'
             ? window.Orientation.LANDSCAPE_INVERTED
             : mode === 'sensorLandscape'
               ? window.Orientation.AUTO_ROTATION_LANDSCAPE
-              : window.Orientation.AUTO_ROTATION;
+              : window.Orientation.AUTO_ROTATION_RESTRICTED;
       const gen: number = ++this.orientationGen;
       this.getMainWindow().then(async (win: window.Window | null): Promise<void> => {
         if (win !== null && gen === this.orientationGen) {
@@ -919,6 +967,7 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
     if (method === 'setImmersiveStyle') {
+      this.pendingSystemColorModeSync = false;
       const statusLight: boolean = call.argument('statusLight') === true;
       const navLight: boolean = call.argument('navLight') === true;
       const gen: number = ++this.immersiveStyleGen;
@@ -956,6 +1005,7 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
         : mode === 'light'
           ? 'light'
           : 'system';
+      const prevMode: string = this.colorModeOverride;
       this.colorModeOverride = normalizedMode;
       const ctx: common.UIAbilityContext | null = this.abilityContext;
       if (ctx !== null) {
@@ -968,7 +1018,10 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
           ctx.getApplicationContext().setColorMode(colorMode);
         } catch (_) {}
       }
-      this.applySystemBarForCurrentMode(ctx !== null ? ctx.config.colorMode : undefined);
+      const returningToSystemFromOverride: boolean =
+        ctx !== null && normalizedMode === 'system' && prevMode !== 'system';
+      this.applySystemBarForCurrentMode(ctx?.config.colorMode);
+      this.pendingSystemColorModeSync = returningToSystemFromOverride;
       result.success(null);
       return;
     }
@@ -1094,6 +1147,9 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
   }
 
   private async getMainWindow(): Promise<window.Window | null> {
+    if (this.detached) {
+      return null;
+    }
     if (this.mainWindow !== null) {
       if (this.windowEventWin !== this.mainWindow) {
         this.attachWindowEventListener(this.mainWindow);
@@ -1104,11 +1160,15 @@ export class BiliDevicePlugin implements FlutterPlugin, AbilityAware, MethodCall
     if (ctx === null) return null;
     try {
       const win: window.Window = await window.getLastWindow(ctx);
+      if (this.detached) {
+        return null;
+      }
       if (this.abilityContext !== ctx) {
         return null;
       }
       if (this.mainWindow === null) {
         this.mainWindow = win;
+        this.cutoutHandler.setMainWindow(win);
         if (this.windowEventWin !== win) {
           this.attachWindowEventListener(win);
         }

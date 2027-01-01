@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class DanmakuBlockDataModel {
   late List<SimpleRule> rule;
@@ -29,7 +30,7 @@ class DanmakuBlockDataModel {
         }
       }
     }
-    toast = json['toast'] == '' ? null : json['toast'];
+    toast = nonNullOrEmptyString(json['toast']);
     valid = safeToInt(json['valid']);
     ver = safeToInt(json['ver']);
   }
@@ -49,6 +50,6 @@ class SimpleRule {
   SimpleRule.fromJson(Map<String, dynamic> json) {
     id = safeToInt(json['id']) ?? 0;
     type = safeToInt(json['type']) ?? 0;
-    filter = json['filter'] is String ? json['filter'] as String : '';
+    filter = safeToString(json['filter']) ?? '';
   }
 }

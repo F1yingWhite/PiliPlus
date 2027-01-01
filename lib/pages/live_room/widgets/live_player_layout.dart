@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
 import 'package:flutter/widgets.dart';
@@ -104,9 +106,18 @@ class _RenderLivePlayerLayout extends RenderBox
   }
 
   void _layoutSc(RenderBox sc) {
+    final maxWidth = math.max(
+      0.0,
+      math.min(_scWidth, size.width - _scPadding * 2 - _padding),
+    );
+    final maxHeight = math.max(0.0, size.height - _scPadding * 2);
     final scSize =
         (sc..layout(
-              BoxConstraints.tightFor(width: _scWidth),
+              BoxConstraints(
+                minWidth: maxWidth,
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+              ),
               parentUsesSize: true,
             ))
             .size;
@@ -114,7 +125,7 @@ class _RenderLivePlayerLayout extends RenderBox
       sc,
       Offset(
         _scPadding + _padding,
-        size.height - scSize.height - _scPadding,
+        math.max(_scPadding, size.height - scSize.height - _scPadding),
       ),
     );
   }

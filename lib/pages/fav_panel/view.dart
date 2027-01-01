@@ -4,6 +4,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
@@ -26,6 +27,7 @@ class FavPanel extends StatefulWidget {
 class _FavPanelState extends State<FavPanel> {
   LoadingState loadingState = LoadingState.loading();
   late ColorScheme colorScheme;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -144,7 +146,7 @@ class _FavPanelState extends State<FavPanel> {
           backgroundColor: Colors.transparent,
           leading: IconButton(
             tooltip: '关闭',
-            onPressed: Get.back,
+            onPressed: _isSubmitting ? null : Get.back,
             icon: const Icon(Icons.close_outlined),
           ),
           title: const Text('添加到收藏夹'),
@@ -178,7 +180,7 @@ class _FavPanelState extends State<FavPanel> {
         Expanded(child: _buildBody),
         Divider(
           height: 1,
-          color: colorScheme.outline.withValues(alpha: 0.1),
+          color: colorScheme.dividerBorderColor,
         ),
         ViewSafeArea.bottom(
           minLeft: 20,
@@ -190,7 +192,7 @@ class _FavPanelState extends State<FavPanel> {
             mainAxisAlignment: .end,
             children: [
               FilledButton.tonal(
-                onPressed: Get.back,
+                onPressed: _isSubmitting ? null : Get.back,
                 style: FilledButton.styleFrom(
                   visualDensity: .compact,
                   foregroundColor: colorScheme.outline,
@@ -201,10 +203,18 @@ class _FavPanelState extends State<FavPanel> {
                 child: const Text('取消'),
               ),
               FilledButton.tonal(
-                onPressed: loadingState is Success
-                    ? () {
+                onPressed: loadingState is Success && !_isSubmitting
+                    ? () async {
+                        if (_isSubmitting) return;
+                        setState(() => _isSubmitting = true);
                         feedBack();
-                        widget.ctr.actionFavVideo();
+                        try {
+                          await widget.ctr.actionFavVideo();
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isSubmitting = false);
+                          }
+                        }
                       }
                     : null,
                 style: const ButtonStyle(visualDensity: .compact),

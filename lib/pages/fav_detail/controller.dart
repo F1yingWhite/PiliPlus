@@ -69,8 +69,10 @@ mixin BaseFavController
 
   @override
   void onRemove() {
+    final context = Get.context;
+    if (context == null) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('提示'),
       content: const Text('确认删除所选收藏吗？'),
       onConfirm: () async {
@@ -197,6 +199,17 @@ class FavDetailController
         }
       }
     }
+  }
+
+  @override
+  Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    if (enableMultiSelect.value || checkedCount != 0) {
+      handleSelect();
+      rxCount.value = 0;
+      enableMultiSelect.value = false;
+    }
+    return super.onRefresh();
   }
 
   @override

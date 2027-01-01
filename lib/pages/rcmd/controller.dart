@@ -81,6 +81,7 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     page = 0;
     isEnd = false;
     return queryData();

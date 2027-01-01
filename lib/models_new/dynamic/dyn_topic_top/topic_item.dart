@@ -1,4 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class TopicItem {
   int id;
@@ -25,13 +27,13 @@ class TopicItem {
 
   factory TopicItem.fromJson(Map<String, dynamic> json) => TopicItem(
     id: safeToInt(json['id']) ?? 0,
-    name: (json['name'] as String?) ?? '',
+    name: safeToString(json['name']) ?? '',
     view: safeToInt(json['view']) ?? 0,
     discuss: safeToInt(json['discuss']) ?? 0,
     fav: safeToInt(json['fav']) ?? 0,
     like: safeToInt(json['like']) ?? 0,
-    description: json['description'] as String?,
-    isFav: json['is_fav'] as bool?,
-    isLike: json['is_like'] as bool?,
+    description: safeToString(json['description']),
+    isFav: safeToBool(json['is_fav']),
+    isLike: safeToBool(json['is_like']),
   );
 }

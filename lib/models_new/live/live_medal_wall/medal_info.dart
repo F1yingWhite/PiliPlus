@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class MedalInfo {
   int? wearingStatus;
 
@@ -6,6 +8,6 @@ class MedalInfo {
   });
 
   factory MedalInfo.fromJson(Map<String, dynamic> json) => MedalInfo(
-    wearingStatus: json['wearing_status'] as int?,
+    wearingStatus: safeToInt(json['wearing_status']),
   );
 }

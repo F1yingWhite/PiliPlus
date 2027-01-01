@@ -17,7 +17,11 @@ class MemberShopItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final belowLabels = item.belowLabels?.map((e) => e.title).join('|');
+    final belowLabels = item.belowLabels
+        ?.map((e) => e.title)
+        .whereType<String>()
+        .where((e) => e.isNotEmpty)
+        .join('|');
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: const .all(.circular(6)),
@@ -89,7 +93,7 @@ class MemberShopItem extends StatelessWidget {
                                   ),
                                 TextSpan(
                                   text:
-                                      '${netPrice.priceSymbol}${netPrice.netPrice}',
+                                      '${netPrice.priceSymbol ?? ''}${netPrice.netPrice ?? ''}',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w500,
                                   ),

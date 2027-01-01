@@ -88,7 +88,7 @@ class _ProtoReader {
   }
 
   Uint8List readBytes(int len) {
-    if (len < 0 || _pos + len > _bytes.length) {
+    if (len < 0 || len > _bytes.length - _pos) {
       throw const FormatException(
         'Unexpected EOF while reading length-delimited field',
       );

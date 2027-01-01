@@ -161,6 +161,21 @@ class BaseSearchController extends GetxController {
     }
   }
 
+  void replaceHistory(List<String> list) {
+    historyList.assignAll(list);
+    if (_isHistoryHydrated) {
+      if (historyList.isEmpty) {
+        GStorage.historyWord.delete('cacheList');
+      } else {
+        GStorage.historyWord.put('cacheList', List<String>.of(historyList));
+      }
+    } else {
+      _historyClearedBeforeHydrate = true;
+      _historyDirtyBeforeHydrate = true;
+      _removedBeforeHydrate.clear();
+    }
+  }
+
   // 获取热搜关键词
   Future<void> queryTrendingList() async {
     final res = await SearchHttp.searchTrending(limit: 10);
@@ -192,6 +207,7 @@ class SSearchController extends GetxController
   // suggestion
   bool get searchSuggestion => _baseCtr.searchSuggestion;
   late final RxList<SearchSuggestItem> searchSuggestList;
+  int _suggestGen = 0;
 
   // trending
   bool get enableTrending => _baseCtr.enableTrending;
@@ -212,6 +228,7 @@ class SSearchController extends GetxController
     final text = params['text'];
     if (text != null) {
       controller.text = text;
+      validateUid();
     }
 
     if (searchSuggestion) {
@@ -234,6 +251,7 @@ class SSearchController extends GetxController
     validateUid();
     if (searchSuggestion) {
       if (value.isEmpty) {
+        _suggestGen++;
         searchSuggestList.clear();
       } else {
         ctr!.add(value);
@@ -244,7 +262,10 @@ class SSearchController extends GetxController
   void onClear() {
     if (controller.value.text != '') {
       controller.clear();
-      if (searchSuggestion) searchSuggestList.clear();
+      if (searchSuggestion) {
+        _suggestGen++;
+        searchSuggestList.clear();
+      }
       searchFocusNode.requestFocus();
       showUidBtn.value = false;
     } else {
@@ -252,8 +273,11 @@ class SSearchController extends GetxController
     }
   }
 
+  bool _isSubmitting = false;
+
   // 搜索
   Future<void> submit() async {
+    if (_isSubmitting) return;
     if (controller.text.isEmpty) {
       if (hintText.isNullOrEmpty) return;
       controller.text = hintText!;
@@ -261,28 +285,32 @@ class SSearchController extends GetxController
     }
 
     final text = controller.text;
-
-    if (await PiliScheme.routePushFromUrl(text, selfHandle: true)) {
-      return;
-    }
-    if (isClosed) return;
-
-    if (recordSearchHistory.value) {
-      _baseCtr.addHistory(text);
-    }
-
-    searchFocusNode.unfocus();
-    Get.toNamed(
-      '/searchResult',
-      parameters: {'tag': tag, 'keyword': text},
-      arguments: {'initIndex': initIndex, 'fromSearch': true},
-    )?.then((val) {
-      if (isClosed) return;
-      searchFocusNode.requestFocus();
-      if (searchSuggestion && val is bool && val) {
-        onValueChanged(text);
+    _isSubmitting = true;
+    try {
+      if (await PiliScheme.routePushFromUrl(text, selfHandle: true)) {
+        return;
       }
-    });
+      if (isClosed) return;
+
+      if (recordSearchHistory.value) {
+        _baseCtr.addHistory(text);
+      }
+
+      searchFocusNode.unfocus();
+      Get.toNamed(
+        '/searchResult',
+        parameters: {'tag': tag, 'keyword': text},
+        arguments: {'initIndex': initIndex, 'fromSearch': true},
+      )?.then((val) {
+        if (isClosed) return;
+        searchFocusNode.requestFocus();
+        if (searchSuggestion && val is bool && val) {
+          onValueChanged(text);
+        }
+      });
+    } finally {
+      _isSubmitting = false;
+    }
   }
 
   Future<void> queryRecommendList() async {
@@ -292,22 +320,33 @@ class SSearchController extends GetxController
   }
 
   void onClickKeyword(String keyword, {bool clearSuggest = true}) {
+    if (_isSubmitting) return;
     controller.text = keyword;
     validateUid();
 
-    if (searchSuggestion && clearSuggest) searchSuggestList.clear();
+    if (searchSuggestion && clearSuggest) {
+      _suggestGen++;
+      searchSuggestList.clear();
+    }
     submit();
   }
 
   @override
   Future<void> onValueChanged(String value) async {
-    final res = await SearchHttp.searchSuggest(term: value);
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      if (response.tag?.isNotEmpty == true) {
-        searchSuggestList.value = response.tag!;
-      }
+    final gen = ++_suggestGen;
+    if (value.isEmpty) {
+      searchSuggestList.clear();
+      return;
     }
+    final res = await SearchHttp.searchSuggest(term: value);
+    if (isClosed || gen != _suggestGen || value != controller.text) return;
+    if (res case Success(:final response)) {
+      searchSuggestList.value = response.tag ?? const [];
+    }
+  }
+
+  void replaceHistory(List<String> list) {
+    _baseCtr.replaceHistory(list);
   }
 
   void onLongSelect(String word) {

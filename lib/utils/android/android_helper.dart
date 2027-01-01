@@ -1,15 +1,34 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show InternetAddress, Platform;
 import 'dart:ui';
 
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:jni/jni.dart';
 
 abstract final class PiliAndroidHelper {
-  static final isPipAvailable = AndroidHelper.isPipAvailable;
+  static bool get isPipAvailable => AndroidHelper.isPipAvailable;
+
+  static final ValueNotifier<bool> pipModeNotifier = ValueNotifier<bool>(false);
+  static bool _pipListenerInitialized = false;
+
+  static void initPipModeListener() {
+    if (!Platform.isAndroid || _pipListenerInitialized) return;
+    _pipListenerInitialized = true;
+    pipModeNotifier.value = AndroidHelper.isPipMode;
+    final func = Runnable.implement(
+      $Runnable(
+        run: () {
+          pipModeNotifier.value = AndroidHelper.isPipMode;
+        },
+      ),
+    );
+    AndroidHelper$ToDart.onPictureInPictureModeChanged = func;
+    func.release();
+  }
 
   static void biliSendCommAntifraud(
     int action,
@@ -25,14 +44,17 @@ abstract final class PiliAndroidHelper {
     int uid,
     String cookie,
   ) {
-    final jCommentText = commentText.toJString();
-    final jSourceId = sourceId.toJString();
-    final jCookie = cookie.toJString();
-    final jPictures = pictures.isEmpty
-        ? null
-        : jsonEncode(pictures).toJString();
+    final encodedPictures = pictures.isEmpty ? null : jsonEncode(pictures);
+    JString? jCommentText;
+    JString? jSourceId;
+    JString? jCookie;
+    JString? jPictures;
 
     try {
+      jCommentText = commentText.toJString();
+      jSourceId = sourceId.toJString();
+      jCookie = cookie.toJString();
+      jPictures = encodedPictures?.toJString();
       AndroidHelper.biliSendCommAntifraud(
         action,
         oid,
@@ -48,9 +70,9 @@ abstract final class PiliAndroidHelper {
         jCookie,
       );
     } finally {
-      jCommentText.release();
-      jSourceId.release();
-      jCookie.release();
+      jCommentText?.release();
+      jSourceId?.release();
+      jCookie?.release();
       jPictures?.release();
     }
   }
@@ -75,18 +97,32 @@ abstract final class PiliAndroidHelper {
     required bool autoEnter,
     required bool isLive,
     required bool isPlaying,
-  }) => AndroidHelper.enterPip(
-    PlatformDispatcher.instance.engineId!,
-    width,
-    height,
-    autoEnter,
-    isLive,
-    isPlaying,
-  );
+  }) {
+    final engineId = PlatformDispatcher.instance.engineId;
+    if (engineId == null) return;
+    AndroidHelper.enterPip(
+      engineId,
+      width,
+      height,
+      autoEnter,
+      isLive,
+      isPlaying,
+    );
+  }
 
   @pragma('vm:prefer-inline')
-  static void disableAutoEnterPip() =>
-      AndroidHelper.disableAutoEnterPip(PlatformDispatcher.instance.engineId!);
+  static void updatePipAspectRatio(int width, int height) {
+    final engineId = PlatformDispatcher.instance.engineId;
+    if (engineId == null) return;
+    AndroidHelper.updatePipAspectRatio(engineId, width, height);
+  }
+
+  @pragma('vm:prefer-inline')
+  static void disableAutoEnterPip() {
+    final engineId = PlatformDispatcher.instance.engineId;
+    if (engineId == null) return;
+    AndroidHelper.disableAutoEnterPip(engineId);
+  }
 
   static (int, int)? maxScreenSize() {
     final jIArr = AndroidHelper.maxScreenSize();
@@ -115,25 +151,104 @@ abstract final class PiliAndroidHelper {
     }
   }
 
-  static void openUrl(String url, {String domain = '*.bilibili.com'}) {
-    if (!Platform.isAndroid || DeviceUtils.sdkInt < 31) {
-      PageUtils.launchURL(url);
-      return;
+  static bool _isIpLiteral(String host) {
+    final unwrapped = host.startsWith('[') && host.endsWith(']')
+        ? host.substring(1, host.length - 1)
+        : host;
+    return InternetAddress.tryParse(unwrapped) != null;
+  }
+
+  static Set<String> _domainCandidates(String url, String? domain) {
+    if (domain != null && domain.isNotEmpty) {
+      final normalized = domain.toLowerCase();
+      if (normalized.startsWith('*.') ||
+          _isIpLiteral(normalized) ||
+          !normalized.contains('.')) {
+        return {normalized};
+      }
+      return {normalized, '*.$normalized'};
     }
-    final jDomain = domain.toJString();
-    JString? jUrl;
-    try {
-      if (AndroidHelper.isDomainVerified(jDomain)) {
-        jUrl = url.toJString();
-        final jStr = AndroidHelper.openUrl(jUrl);
-        if (jStr != null) {
-          SmartDialog.showToast(jStr.toDartString(releaseOriginal: true));
+    final rawHost = Uri.tryParse(url)?.host.toLowerCase();
+    if (rawHost == null || rawHost.isEmpty) {
+      return const {};
+    }
+    final host = rawHost.endsWith('.')
+        ? rawHost.substring(0, rawHost.length - 1)
+        : rawHost;
+    if (host.isEmpty) {
+      return const {};
+    }
+    if (_isIpLiteral(host) || !host.contains('.')) {
+      return {host};
+    }
+    final candidates = <String>{host};
+    final parts = host.split('.').where((p) => p.isNotEmpty).toList();
+    if (parts.length == 2) {
+      final registrable = '${parts[0]}.${parts[1]}';
+      candidates
+        ..add(registrable)
+        ..add('*.$registrable');
+    } else if (parts.length >= 3) {
+      final suffix3 =
+          '${parts[parts.length - 3]}.${parts[parts.length - 2]}.${parts.last}';
+      final suffix2 = '${parts[parts.length - 2]}.${parts.last}';
+      candidates
+        ..add(suffix3)
+        ..add('*.$suffix3')
+        ..add(suffix2)
+        ..add('*.$suffix2');
+    }
+    return candidates;
+  }
+
+  static bool _isAnyDomainVerified(Iterable<String> domains) {
+    for (final candidate in domains) {
+      JString? jDomain;
+      try {
+        jDomain = candidate.toJString();
+        if (AndroidHelper.isDomainVerified(jDomain)) {
+          return true;
         }
+      } finally {
+        jDomain?.release();
+      }
+    }
+    return false;
+  }
+
+  static bool openUrl(String url, {String? domain}) {
+    if (!Platform.isAndroid) {
+      PageUtils.launchURL(url);
+      return true;
+    }
+    JString? jUrl;
+    JString? jStr;
+    try {
+      final isVerified =
+          DeviceUtils.sdkInt >= 31 &&
+          _isAnyDomainVerified(_domainCandidates(url, domain));
+      final useDirectOpen = DeviceUtils.sdkInt < 31 || isVerified;
+      if (useDirectOpen) {
+        jUrl = url.toJString();
+        jStr = AndroidHelper.openUrl(jUrl);
+        if (jStr != null) {
+          if (isVerified) {
+            final err = jStr.toDartString();
+            SmartDialog.showToast(
+              err == 'package not found' ? '未找到可打开此链接的外部应用' : err,
+            );
+            return false;
+          }
+          PageUtils.launchURL(url);
+          return false;
+        }
+        return true;
       } else {
         PageUtils.launchURL(url);
+        return true;
       }
     } finally {
-      jDomain.release();
+      jStr?.release();
       jUrl?.release();
     }
   }

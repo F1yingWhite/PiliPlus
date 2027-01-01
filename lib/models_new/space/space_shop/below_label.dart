@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class BelowLabel {
   String? title;
 
@@ -6,6 +8,6 @@ class BelowLabel {
   });
 
   factory BelowLabel.fromJson(Map<String, dynamic> json) => BelowLabel(
-    title: json['title'] as String?,
+    title: safeToString(json['title']),
   );
 }

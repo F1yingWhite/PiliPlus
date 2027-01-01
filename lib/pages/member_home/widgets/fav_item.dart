@@ -52,7 +52,7 @@ class MemberFavItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title!,
+                      item.title ?? '',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

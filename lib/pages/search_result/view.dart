@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/search_panel/pgc/view.dart';
 import 'package:PiliPlus/pages/search_panel/user/view.dart';
 import 'package:PiliPlus/pages/search_panel/video/view.dart';
 import 'package:PiliPlus/pages/search_result/controller.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,18 +26,20 @@ class _SearchResultPageState extends State<SearchResultPage>
   late SearchResultController _searchResultController;
   late TabController _tabController;
   final String _tag = DateTime.now().millisecondsSinceEpoch.toString();
-  final bool _isFromSearch = Get.arguments?['fromSearch'] ?? false;
+  late final bool _isFromSearch;
   SSearchController? sSearchController;
 
   @override
   void initState() {
     super.initState();
+    final args = Get.arguments is Map ? Get.arguments as Map : null;
+    _isFromSearch = args?['fromSearch'] == true;
     _searchResultController = Get.put(
       SearchResultController(),
       tag: _tag,
     );
 
-    final rawInitIndex = Get.arguments?['initIndex'];
+    final rawInitIndex = args?['initIndex'];
     final initIndex = rawInitIndex is int
         ? rawInitIndex.clamp(0, SearchType.actives.length - 1)
         : 0;
@@ -75,7 +78,7 @@ class _SearchResultPageState extends State<SearchResultPage>
       appBar: AppBar(
         shape: Border(
           bottom: BorderSide(
-            color: theme.dividerColor.withValues(alpha: 0.08),
+            color: theme.colorScheme.dividerBorderColor,
             width: 1,
           ),
         ),

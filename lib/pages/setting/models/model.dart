@@ -228,6 +228,7 @@ SettingsModel getBanWordModel({
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           constraints: Style.dialogFixedConstraints,
           title: Text(title),
           content: Column(
@@ -282,6 +283,7 @@ SettingsModel getVideoFilterSelectModel({
   required String title,
   String? subtitle,
   String? suffix,
+  ValueGetter<String>? getSuffix,
   required String key,
   required List<int> values,
   int defaultValue = 0,
@@ -291,23 +293,26 @@ SettingsModel getVideoFilterSelectModel({
 }) {
   assert(!isFilter || onChanged != null);
   int value = GStorage.setting.get(key, defaultValue: defaultValue);
+  String? effectiveSuffix() => getSuffix?.call() ?? suffix;
   return NormalModel(
     title: '$title${isFilter ? '过滤' : ''}',
     leading: const Icon(Icons.timelapse_outlined),
     subtitle: subtitle,
     getSubtitle: subtitle == null
         ? () {
+            final currentSuffix = effectiveSuffix();
             if (isFilter) {
-              final subtitle = '过滤掉$title小于「$value${suffix ?? ""}」的视频';
+              final subtitle = '过滤掉$title小于「$value${currentSuffix ?? ""}」的视频';
               if (filterScope != null) {
                 return '作用域: $filterScope\n$subtitle';
               }
               return subtitle;
             }
-            return '当前$title:「$value${suffix ?? ""}」';
+            return '当前$title:「$value${currentSuffix ?? ""}」';
           }
         : null,
     onTap: (context, setState) async {
+      final currentSuffix = effectiveSuffix();
       final options = [...values]
         ..addIf(!values.contains(value), value)
         ..sort();
@@ -318,7 +323,12 @@ SettingsModel getVideoFilterSelectModel({
           value: value,
           values:
               options
-                  .map((e) => (e, suffix == null ? e.toString() : '$e $suffix'))
+                  .map(
+                    (e) => (
+                      e,
+                      currentSuffix == null ? e.toString() : '$e $currentSuffix',
+                    ),
+                  )
                   .toList()
                 ..add((-1, '自定义')),
         ),
@@ -335,7 +345,7 @@ SettingsModel getVideoFilterSelectModel({
                 onChanged: (value) => valueStr = value,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(suffixText: suffix),
+                decoration: InputDecoration(suffixText: currentSuffix),
               ),
               actions: [
                 TextButton(
@@ -347,19 +357,19 @@ SettingsModel getVideoFilterSelectModel({
                 ),
                 TextButton(
                   onPressed: () {
-                    try {
-                      final parsed = int.parse(valueStr);
-                      if (isFilter ? parsed < 0 : parsed <= 0) {
-                        SmartDialog.showToast(
-                          isFilter ? '请输入大于等于 0 的整数' : '请输入大于 0 的整数',
-                        );
-                        return;
-                      }
-                      result = parsed;
-                      Get.back();
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
+                    final parsed = int.tryParse(valueStr);
+                    if (parsed == null) {
+                      SmartDialog.showToast('请输入有效的数字');
+                      return;
                     }
+                    if (isFilter ? parsed < 0 : parsed <= 0) {
+                      SmartDialog.showToast(
+                        isFilter ? '请输入大于等于 0 的整数' : '请输入大于 0 的整数',
+                      );
+                      return;
+                    }
+                    result = parsed;
+                    Get.back();
                   },
                   child: const Text('确定'),
                 ),

@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Ogv {
   String? typeName;
   int? seasonId;
@@ -8,7 +11,7 @@ class Ogv {
   });
 
   factory Ogv.fromJson(Map<String, dynamic> json) => Ogv(
-    typeName: json['type_name'],
-    seasonId: json['season_id'],
+    typeName: safeToString(json['type_name']),
+    seasonId: safeToInt(json['season_id']),
   );
 }

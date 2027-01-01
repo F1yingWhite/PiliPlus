@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class WatchedShow {
   String? textLarge;
 
@@ -6,6 +8,6 @@ class WatchedShow {
   });
 
   factory WatchedShow.fromJson(Map<String, dynamic> json) => WatchedShow(
-    textLarge: json['text_large'] as String?,
+    textLarge: safeToString(json['text_large']),
   );
 }

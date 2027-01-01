@@ -21,10 +21,25 @@ class LiveDmBlockPage extends StatefulWidget {
 }
 
 class _LiveDmBlockPageState extends State<LiveDmBlockPage> {
-  final _controller = Get.put(
-    LiveDmBlockController(),
-    tag: Utils.generateRandomString(8),
-  );
+  final String _tag = Utils.generateRandomString(8);
+  late final LiveDmBlockController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.put(
+      LiveDmBlockController(),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<LiveDmBlockController>(tag: _tag)) {
+      Get.delete<LiveDmBlockController>(tag: _tag);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

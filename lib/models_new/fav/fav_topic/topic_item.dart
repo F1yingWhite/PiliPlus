@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class FavTopicItem {
   int? id;
   String? name;
@@ -8,7 +11,7 @@ class FavTopicItem {
   });
 
   factory FavTopicItem.fromJson(Map<String, dynamic> json) => FavTopicItem(
-    id: json['id'] as int?,
-    name: json['name'] as String?,
+    id: safeToInt(json['id']),
+    name: safeToString(json['name']),
   );
 }

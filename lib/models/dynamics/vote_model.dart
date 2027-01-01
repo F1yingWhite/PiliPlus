@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class SimpleVoteInfo {
   int? choiceCnt;
@@ -24,7 +25,7 @@ class SimpleVoteInfo {
   SimpleVoteInfo.fromJson(Map<String, dynamic> json) {
     choiceCnt = safeToInt(json['choice_cnt']);
     defaultShare = safeToInt(json['default_share']);
-    desc = json['desc'];
+    desc = safeToString(json['desc']);
     endTime = safeToInt(json['end_time']);
     status = safeToInt(json['status']);
     uid = safeToInt(json['uid']);
@@ -72,7 +73,7 @@ class VoteInfo extends SimpleVoteInfo {
   }) : options = options ?? <Option>[];
 
   VoteInfo.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    title = json['title'];
+    title = safeToString(json['title']);
     votePublisher = safeToInt(json['vote_publisher']);
     uid = votePublisher ?? uid;
     ctime = safeToInt(json['ctime']);
@@ -87,8 +88,8 @@ class VoteInfo extends SimpleVoteInfo {
         : <Option>[];
     optionsCnt = safeToInt(json['options_cnt']);
     voterLevel = safeToInt(json['voter_level']);
-    face = json['face'];
-    name = json['name'];
+    face = safeToString(json['face']);
+    name = safeToString(json['name']);
     type = safeToInt(json['type']);
   }
 
@@ -130,9 +131,9 @@ class Option {
 
   Option.fromJson(Map<String, dynamic> json) {
     optIdx = safeToInt(json['opt_idx']);
-    optDesc = json['opt_desc'];
+    optDesc = safeToString(json['opt_desc']);
     cnt = safeToInt(json['cnt']) ?? 0;
-    imgUrl = json['img_url'];
+    imgUrl = safeToString(json['img_url']);
   }
 
   Map<String, dynamic> toJson() => {

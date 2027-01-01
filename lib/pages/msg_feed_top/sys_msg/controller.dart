@@ -20,7 +20,11 @@ class SysMsgController
     if (cursor == null) {
       msgSysUpdateCursor(dataList.first.cursor);
     }
-    cursor = dataList.last.cursor;
+    final nextCursor = dataList.last.cursor;
+    if (nextCursor == null || nextCursor == cursor) {
+      isEnd = true;
+    }
+    cursor = nextCursor;
   }
 
   void msgSysUpdateCursor(int? cursor) {

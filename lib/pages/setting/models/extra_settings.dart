@@ -257,6 +257,7 @@ List<SettingsModel> get extraSettings => [
     switchModel: SwitchModel.split(
       defaultVal: false,
       setKey: SettingBoxKey.enableSystemProxy,
+      needReboot: true,
       onTap: _showProxyDialog,
     ),
   ),
@@ -359,19 +360,19 @@ void _showTouchSlopDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = double.parse(initialValue);
-              if (!val.isFinite || val <= 0 || val > 200) {
-                SmartDialog.showToast('请输入 0 到 200 之间的有效数值');
-                return;
-              }
-              Get.back();
-              touchSlopH = val;
-              await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = double.tryParse(initialValue);
+            if (val == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            if (!val.isFinite || val <= 0 || val > 200) {
+              SmartDialog.showToast('请输入 0 到 200 之间的有效数值');
+              return;
+            }
+            Get.back();
+            touchSlopH = val;
+            await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
+            setState();
           },
           child: const Text('确定'),
         ),
@@ -413,8 +414,12 @@ void _visitor(Element context) {
   }
 }
 
+bool _isLoadingFavFolders = false;
+
 Future<void> _showFavDialog(BuildContext context) async {
-  if (Accounts.main.isLogin) {
+  if (!Accounts.main.isLogin || _isLoadingFavFolders) return;
+  _isLoadingFavFolders = true;
+  try {
     final res = await FavHttp.allFavFolders(Accounts.main.mid);
     if (res case Success(:final response)) {
       final list = response.list;
@@ -423,7 +428,7 @@ Future<void> _showFavDialog(BuildContext context) async {
       }
       final quickFavId = Pref.quickFavId;
       if (!context.mounted) return;
-      showDialog(
+      await showDialog(
         context: context,
         builder: (context) => AlertDialog(
           clipBehavior: Clip.hardEdge,
@@ -456,6 +461,8 @@ Future<void> _showFavDialog(BuildContext context) async {
     } else {
       res.toast();
     }
+  } finally {
+    _isLoadingFavFolders = false;
   }
 }
 
@@ -511,6 +518,7 @@ void _showProxyDialog(BuildContext context) {
   showDialog(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: const Text('设置代理'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -598,21 +606,21 @@ void _showCacheDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = num.parse(valueStr);
-              if (!val.isFinite || val <= 0) {
-                SmartDialog.showToast('请输入有效的正数');
-                return;
-              }
-              Get.back();
-              await GStorage.setting.put(
-                SettingBoxKey.maxCacheSize,
-                val * 1024 * 1024,
-              );
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = num.tryParse(valueStr);
+            if (val == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            if (!val.isFinite || val <= 0) {
+              SmartDialog.showToast('请输入有效的正数');
+              return;
+            }
+            Get.back();
+            await GStorage.setting.put(
+              SettingBoxKey.maxCacheSize,
+              val * 1024 * 1024,
+            );
+            setState();
           },
           child: const Text('确定'),
         ),

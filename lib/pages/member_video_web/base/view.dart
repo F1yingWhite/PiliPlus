@@ -33,8 +33,8 @@ abstract class BaseVideoWebState<
   @override
   void initState() {
     super.initState();
-    final args = Get.arguments;
-    name = args['name'];
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    name = args['name']?.toString() ?? '';
   }
 
   List<V> get values;

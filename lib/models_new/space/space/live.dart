@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Live {
   int? roomStatus;
   int? roundStatus;
@@ -26,16 +29,16 @@ class Live {
   });
 
   factory Live.fromJson(Map<String, dynamic> json) => Live(
-    roomStatus: json['roomStatus'] as int?,
-    roundStatus: json['roundStatus'] as int?,
-    liveStatus: json['liveStatus'] as int?,
-    url: json['url'] as String?,
-    title: json['title'] as String?,
-    cover: json['cover'] as String?,
-    online: json['online'] as int?,
-    roomid: json['roomid'] as int?,
-    broadcastType: json['broadcast_type'] as int?,
-    onlineHidden: json['online_hidden'] as int?,
-    link: json['link'] as String?,
+    roomStatus: safeToInt(json['roomStatus']),
+    roundStatus: safeToInt(json['roundStatus']),
+    liveStatus: safeToInt(json['liveStatus']),
+    url: safeToString(json['url']),
+    title: safeToString(json['title']),
+    cover: safeToString(json['cover']),
+    online: safeToInt(json['online']),
+    roomid: safeToInt(json['roomid']),
+    broadcastType: safeToInt(json['broadcast_type']),
+    onlineHidden: safeToInt(json['online_hidden']),
+    link: safeToString(json['link']),
   );
 }

@@ -60,10 +60,18 @@ class FavNoteController
     }
   }
 
-  void onDisable() {
-    if (checkedCount != 0) {
-      handleSelect();
+  @override
+  Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    if (enableMultiSelect.value || checkedCount != 0 || allSelected.value) {
+      onDisable();
     }
+    return super.onRefresh();
+  }
+
+  void onDisable() {
+    handleSelect();
+    rxCount.value = 0;
     enableMultiSelect.value = false;
   }
 }

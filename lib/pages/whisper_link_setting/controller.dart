@@ -68,7 +68,13 @@ class WhisperLinkSettingController extends GetxController {
     }
   }
 
+  bool _isUpdatingPush = false;
+  bool _isUpdatingPin = false;
+  bool _isUpdatingMute = false;
+  bool _isUpdatingBlock = false;
+
   void setPush(bool isPush) {
+    if (_isUpdatingPush) return;
     if (isPush) {
       final ctx = Get.context;
       if (isClosed || ctx == null || !ctx.mounted) return;
@@ -84,68 +90,92 @@ class WhisperLinkSettingController extends GetxController {
   }
 
   Future<void> _setPush(bool isPush) async {
-    int setting = isPush ? 1 : 0;
-    final res = await MsgHttp.setPushSs(
-      setting: setting,
-      talkerUid: talkerUid,
-    );
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (sessionSs.value case Success(:final response)) {
-        response.pushSetting = setting;
-        sessionSs.refresh();
-      }
-    } else {
-      res.toast();
-    }
-  }
-
-  Future<void> setPin() async {
-    final res = isPinned.value
-        ? await ImGrpc.unpinSession(sessionId: sessionId)
-        : await ImGrpc.pinSession(sessionId: sessionId);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      isPinned.toggle();
-    } else {
-      res.toast();
-    }
-  }
-
-  Future<void> setMute(bool isMuted) async {
-    int setting = isMuted ? 0 : 1;
-    final res = await MsgHttp.setMsgDnd(
-      uid: Accounts.main.mid,
-      setting: setting,
-      dndUid: talkerUid,
-    );
-    if (isClosed) return;
-    if (res.isSuccess) {
-      final list = msgDnd.value.dataOrNull;
-      if (list != null && list.isNotEmpty) {
-        list.first.setting = setting;
-        msgDnd.refresh();
-      }
-    } else {
-      res.toast();
-    }
-  }
-
-  Future<void> setBlock(bool isBlocked) async {
-    if (isBlocked) {
-      final res = await VideoHttp.relationMod(
-        mid: talkerUid,
-        act: 6,
-        reSrc: 11,
+    if (_isUpdatingPush) return;
+    _isUpdatingPush = true;
+    try {
+      int setting = isPush ? 1 : 0;
+      final res = await MsgHttp.setPushSs(
+        setting: setting,
+        talkerUid: talkerUid,
       );
       if (isClosed) return;
       if (res.isSuccess) {
         if (sessionSs.value case Success(:final response)) {
-          response.followStatus = null;
+          response.pushSetting = setting;
           sessionSs.refresh();
         }
       } else {
         res.toast();
+      }
+    } finally {
+      _isUpdatingPush = false;
+    }
+  }
+
+  Future<void> setPin() async {
+    if (_isUpdatingPin) return;
+    _isUpdatingPin = true;
+    try {
+      final res = isPinned.value
+          ? await ImGrpc.unpinSession(sessionId: sessionId)
+          : await ImGrpc.pinSession(sessionId: sessionId);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        isPinned.toggle();
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isUpdatingPin = false;
+    }
+  }
+
+  Future<void> setMute(bool isMuted) async {
+    if (_isUpdatingMute) return;
+    _isUpdatingMute = true;
+    try {
+      int setting = isMuted ? 0 : 1;
+      final res = await MsgHttp.setMsgDnd(
+        uid: Accounts.main.mid,
+        setting: setting,
+        dndUid: talkerUid,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        final list = msgDnd.value.dataOrNull;
+        if (list != null && list.isNotEmpty) {
+          list.first.setting = setting;
+          msgDnd.refresh();
+        }
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isUpdatingMute = false;
+    }
+  }
+
+  Future<void> setBlock(bool isBlocked) async {
+    if (_isUpdatingBlock) return;
+    if (isBlocked) {
+      _isUpdatingBlock = true;
+      try {
+        final res = await VideoHttp.relationMod(
+          mid: talkerUid,
+          act: 6,
+          reSrc: 11,
+        );
+        if (isClosed) return;
+        if (res.isSuccess) {
+          if (sessionSs.value case Success(:final response)) {
+            response.followStatus = null;
+            sessionSs.refresh();
+          }
+        } else {
+          res.toast();
+        }
+      } finally {
+        _isUpdatingBlock = false;
       }
     } else {
       final ctx = Get.context;
@@ -155,19 +185,25 @@ class WhisperLinkSettingController extends GetxController {
         title: const Text('确认拉黑该用户'),
         content: const Text('加入黑名单后，将自动解除关注关系和对该用户的合集订阅关系，禁止该用户与我互动或查看我的空间'),
         onConfirm: () async {
-          final res = await VideoHttp.relationMod(
-            mid: talkerUid,
-            act: 5,
-            reSrc: 11,
-          );
-          if (isClosed) return;
-          if (res.isSuccess) {
-            if (sessionSs.value case Success(:final response)) {
-              response.followStatus = 128;
-              sessionSs.refresh();
+          if (_isUpdatingBlock) return;
+          _isUpdatingBlock = true;
+          try {
+            final res = await VideoHttp.relationMod(
+              mid: talkerUid,
+              act: 5,
+              reSrc: 11,
+            );
+            if (isClosed) return;
+            if (res.isSuccess) {
+              if (sessionSs.value case Success(:final response)) {
+                response.followStatus = 128;
+                sessionSs.refresh();
+              }
+            } else {
+              res.toast();
             }
-          } else {
-            res.toast();
+          } finally {
+            _isUpdatingBlock = false;
           }
         },
       );

@@ -1,9 +1,9 @@
 // Pure-Dart (stdlib only) HarmonyOS pubspec_overrides.yaml & ephemeral workspace
 // generator for PiliPlus.
 //
-// Synchronized with the 91-dependency audit matrix (54 Pure Dart, 14 openharmony-sig
-// OHOS forks + 3 transitive/federated OHOS overrides, 10 direct local ohos_plugins/
-// bridges & shims (+ bili_harmony_native), 13 platform-only no-ops).
+// Synchronized with the 91-dependency audit matrix (54 Pure Dart, 13 openharmony-sig
+// OHOS forks + 2 transitive/federated OHOS overrides, 13 direct local ohos_plugins/
+// bridges & shims (+ bili_harmony_native), 11 platform-only no-ops).
 //
 // Reads upstream `pubspec.yaml` WITHOUT ever modifying it, preserves
 // non-conflicting upstream `dependency_overrides`, and generates:
@@ -88,12 +88,13 @@ class OverrideSpec {
   }
 }
 
-/// Verified `openharmony-sig` GitCode OHOS plugin overrides (14 direct + 3
+/// Verified `openharmony-sig` GitCode OHOS plugin overrides (13 direct + 2
 /// transitive/federated), synced with `@pili-sdk-audit` matrix.
 /// Note: `file_picker` (v13 static API) and `native_device_orientation`
-/// (PiliPlus `OrientationParams` fork) now use local `ohos_plugins/` overrides.
+/// (PiliPlus `OrientationParams` fork) now use local `ohos_plugins/` overrides;
+/// `audio_service` is a platform no-op because OHOS drives `BiliAvSessionPlugin` directly.
 const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
-  // Direct OHOS plugin forks (14)
+  // Direct OHOS plugin forks (13)
   'path_provider': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/flutter_packages.git',
     path: 'packages/path_provider/path_provider',
@@ -164,12 +165,6 @@ const Map<String, OverrideSpec> kOhosForkOverrides = <String, OverrideSpec>{
     url: 'https://gitcode.com/openharmony-sig/flutter_audio_session.git',
     ref: 'br_v0.2.2_ohos',
     note: 'OHOS fork from openharmony-sig/flutter_audio_session',
-  ),
-  'audio_service': OverrideSpec.git(
-    url: 'https://gitcode.com/openharmony-sig/fluttertpc_audio_service.git',
-    path: 'audio_service',
-    ref: 'br_v0.18.18_ohos',
-    note: 'OHOS fork (compatible with PiliPlus audio_handler.dart 0.18.18 API surface)',
   ),
   'image_cropper': OverrideSpec.git(
     url: 'https://gitcode.com/openharmony-sig/fluttertpc_image_cropper.git',
@@ -269,10 +264,12 @@ const Map<String, OverrideSpec> kLocalOhosPluginOverrides =
 /// and nativeapi) are now implemented in `kLocalOhosPluginOverrides`.
 const Map<String, String> kCustomBridgeNotes = <String, String>{};
 
-/// 13 desktop / Android / iOS-only plugins safely unused on OHOS.
+/// 11 desktop / Android / iOS / OHOS-bypassed plugins safely unused on OHOS.
 /// Note: `jni` (1.3.0) uses legacy `ffiPlugin` for android/linux/windows only
 /// with no `hook/build.dart`, so upstream `jni` compiles cleanly on OHOS.
 const Set<String> kPlatformNoOpPlugins = <String>{
+  // Upstream audio_service has no ohos native plugin; OHOS drives BiliAvSessionPlugin directly.
+  'audio_service',
   'audio_service_mpris',
   'dynamic_color',
   'flutter_displaymode',

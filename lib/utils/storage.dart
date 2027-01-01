@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:typed_data';
 
 import 'package:PiliPlus/models/model_owner.dart';
@@ -12,7 +13,7 @@ import 'package:PiliPlus/utils/accounts/cookie_jar_adapter.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/set_int_adapter.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as path;
 
@@ -31,10 +32,12 @@ abstract final class GStorage {
   static _DeferredBox<int>? _deferredWatchProgress;
   static Box<Uint8List>? reply;
   static Future<Box<Uint8List>?>? _replyInitFuture;
+  static String? _hiveDir;
   static bool _closed = false;
   static int _storageGen = 0;
 
   static bool get isHistoryWordReady => _historyWord != null;
+  static bool get isVideoReady => _video != null;
 
   static Box<dynamic> get historyWord =>
       _historyWord ??
@@ -63,29 +66,138 @@ abstract final class GStorage {
         ensureWatchProgressBox,
       ));
 
+  static String? _resolveHiveDir() {
+    if (_hiveDir != null) return _hiveDir;
+    try {
+      return path.join(appSupportDirPath, 'hive');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _deleteCorruptedBox(
+    String name, {
+    bool backupCorrupt = false,
+  }) async {
+    final hiveDir = _resolveHiveDir();
+    final baseNames = <String>{name.toLowerCase(), name};
+    if (backupCorrupt && hiveDir != null) {
+      for (final base in baseNames) {
+        try {
+          final file = File(path.join(hiveDir, '$base.hive'));
+          // ignore: avoid_slow_async_io
+          if (await file.exists()) {
+            final backup = File('${file.path}.corrupt');
+            // ignore: avoid_slow_async_io
+            if (await backup.exists()) {
+              await backup.delete();
+            }
+            await file.rename(backup.path);
+          }
+        } catch (_) {}
+      }
+    }
+    try {
+      await Hive.deleteBoxFromDisk(name);
+    } catch (_) {}
+    if (hiveDir != null) {
+      for (final base in baseNames) {
+        for (final ext in const ['.hive', '.hivec', '.lock']) {
+          try {
+            final file = File(path.join(hiveDir, '$base$ext'));
+            // ignore: avoid_slow_async_io
+            if (await file.exists()) {
+              try {
+                await file.delete();
+              } catch (_) {
+                final fallback = File(
+                  '${file.path}.corrupt.${DateTime.now().millisecondsSinceEpoch}',
+                );
+                await file.rename(fallback.path);
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  static bool _isCorruptionError(Object error) =>
+      error is HiveError ||
+      error is RangeError ||
+      error is FormatException ||
+      error is TypeError;
+
+  static Future<Box<T>> openBoxWithRecovery<T>(
+    String name, {
+    KeyComparator? keyComparator,
+    CompactionStrategy? compactionStrategy,
+    bool deleteOnCorrupt = true,
+    bool backupCorrupt = false,
+  }) async {
+    Future<Box<T>> open() {
+      if (keyComparator != null && compactionStrategy != null) {
+        return Hive.openBox<T>(
+          name,
+          keyComparator: keyComparator,
+          compactionStrategy: compactionStrategy,
+        );
+      } else if (keyComparator != null) {
+        return Hive.openBox<T>(name, keyComparator: keyComparator);
+      } else if (compactionStrategy != null) {
+        return Hive.openBox<T>(name, compactionStrategy: compactionStrategy);
+      }
+      return Hive.openBox<T>(name);
+    }
+
+    try {
+      return await open();
+    } catch (e) {
+      if (!_isCorruptionError(e)) {
+        rethrow;
+      }
+      if (!deleteOnCorrupt) {
+        if (kDebugMode) {
+          debugPrint('GStorage: box "$name" open failed ($e)');
+        }
+        rethrow;
+      }
+      if (kDebugMode) {
+        debugPrint('GStorage: box "$name" corrupted ($e), recreating');
+      }
+      await _deleteCorruptedBox(name, backupCorrupt: backupCorrupt);
+      return await open();
+    }
+  }
+
   static Future<void> init() async {
     _storageGen++;
     _closed = false;
-    Hive.init(path.join(appSupportDirPath, 'hive'));
+    final hiveDir = path.join(appSupportDirPath, 'hive');
+    _hiveDir = hiveDir;
+    Hive.init(hiveDir);
     regAdapter();
 
     await Future.wait([
       // 登录用户信息
-      Hive.openBox<UserInfoData>(
+      openBoxWithRecovery<UserInfoData>(
         'userInfo',
         compactionStrategy: (int entries, int deletedEntries) {
           return deletedEntries > 2;
         },
       ).then((res) => userInfo = res),
       // 本地缓存
-      Hive.openBox(
+      openBoxWithRecovery<dynamic>(
         'localCache',
         compactionStrategy: (int entries, int deletedEntries) {
           return deletedEntries > 4;
         },
       ).then((res) => localCache = res),
       // 设置
-      Hive.openBox('setting').then((res) => setting = res),
+      openBoxWithRecovery<dynamic>(
+        'setting',
+        backupCorrupt: true,
+      ).then((res) => setting = res),
       Accounts.init(),
     ]);
 
@@ -107,7 +219,7 @@ abstract final class GStorage {
     final gen = _storageGen;
     late final Future<Box<dynamic>?> future;
     future =
-        Hive.openBox(
+        openBoxWithRecovery<dynamic>(
           'historyWord',
           compactionStrategy: (int entries, int deletedEntries) {
             return deletedEntries > 10;
@@ -149,7 +261,7 @@ abstract final class GStorage {
     final gen = _storageGen;
     late final Future<Box<int>?> future;
     future =
-        Hive.openBox<int>(
+        openBoxWithRecovery<int>(
           'watchProgress',
           keyComparator: _intStrDescKeyComparator,
           compactionStrategy: (entries, deletedEntries) {
@@ -181,8 +293,8 @@ abstract final class GStorage {
 
   /// Lazily opens the reply history box after first frame so it does not add a
   /// sequential Hive open before `runApp()`.
-  static Future<Box<Uint8List>?> ensureReplyBox() {
-    if (reply != null || _closed || !Pref.saveReply) {
+  static Future<Box<Uint8List>?> ensureReplyBox({bool force = false}) {
+    if (reply != null || _closed || (!force && !Pref.saveReply)) {
       return Future.value(reply);
     }
     final existing = _replyInitFuture;
@@ -192,7 +304,7 @@ abstract final class GStorage {
     final gen = _storageGen;
     late final Future<Box<Uint8List>?> future;
     future =
-        Hive.openBox<Uint8List>(
+        openBoxWithRecovery<Uint8List>(
           'reply',
           keyComparator: _intStrDescKeyComparator,
           compactionStrategy: (entries, deletedEntries) {
@@ -228,7 +340,10 @@ abstract final class GStorage {
     final gen = _storageGen;
     late final Future<Box<dynamic>?> future;
     future =
-        Hive.openBox('video').then<Box<dynamic>?>((box) async {
+        openBoxWithRecovery<dynamic>(
+          'video',
+          backupCorrupt: true,
+        ).then<Box<dynamic>?>((box) async {
           if (gen != _storageGen || _closed || _video != null) {
             if (!identical(_video, box)) {
               await box.close();
@@ -270,10 +385,58 @@ abstract final class GStorage {
     }
   }
 
+  static const JsonEncoder _settingsJsonEncoder = JsonEncoder.withIndent(
+    '    ',
+    _toEncodable,
+  );
+
+  static Object? _toEncodable(dynamic object) {
+    if (object is Set) {
+      return object.toList();
+    }
+    if (object is Iterable) {
+      return object.toList();
+    }
+    if (object is DateTime) {
+      return object.toIso8601String();
+    }
+    if (object is Enum) {
+      return object.index;
+    }
+    if (object is RegExp) {
+      return object.pattern;
+    }
+    try {
+      return object.toJson();
+    } catch (_) {
+      return object.toString();
+    }
+  }
+
+  static Object? _normalizeMapKeys(Object? value) {
+    if (value is Map) {
+      return <String, Object?>{
+        for (final entry in value.entries)
+          entry.key.toString(): _normalizeMapKeys(entry.value),
+      };
+    }
+    if (value is Iterable) {
+      return value.map(_normalizeMapKeys).toList();
+    }
+    return value;
+  }
+
+  static Map<String, Object?> _exportBoxMap(Box<dynamic> box) {
+    return <String, Object?>{
+      for (final entry in box.toMap().entries)
+        entry.key.toString(): _normalizeMapKeys(entry.value),
+    };
+  }
+
   static String exportAllSettings() {
-    return Utils.jsonEncoder.convert({
-      setting.name: setting.toMap(),
-      video.name: video.toMap(),
+    return _settingsJsonEncoder.convert({
+      setting.name: _exportBoxMap(setting),
+      video.name: _exportBoxMap(video),
     });
   }
 
@@ -285,17 +448,65 @@ abstract final class GStorage {
     return importAllJsonSettings(decoded);
   }
 
+  static Future<void> _restoreBoxSnapshot(
+    Box<dynamic> box,
+    Map<dynamic, dynamic> snapshot,
+  ) async {
+    try {
+      await box.clear();
+      if (snapshot.isNotEmpty) {
+        await box.putAll(snapshot);
+      }
+    } catch (_) {}
+  }
+
   static Future<List<void>> importAllJsonSettings(
     Map<String, dynamic> map,
-  ) {
+  ) async {
     final settingJson = map[setting.name];
     final videoJson = map[video.name];
-    return Future.wait([
-      if (settingJson is Map)
-        setting.clear().then((_) => setting.putAll(settingJson)),
-      if (videoJson is Map)
-        video.clear().then((_) => video.putAll(videoJson)),
-    ]);
+    if (settingJson is! Map && videoJson is! Map) {
+      throw const FormatException('Invalid settings format');
+    }
+
+    if (videoJson is Map) {
+      await ensureVideoBox();
+    }
+
+    final settingSnapshot = settingJson is Map
+        ? Map<dynamic, dynamic>.of(setting.toMap())
+        : null;
+    final videoSnapshot = videoJson is Map
+        ? Map<dynamic, dynamic>.of(video.toMap())
+        : null;
+
+    var settingModified = false;
+    var videoModified = false;
+    try {
+      if (settingJson is Map) {
+        settingModified = true;
+        await setting.clear();
+        if (settingJson.isNotEmpty) {
+          await setting.putAll(settingJson);
+        }
+      }
+      if (videoJson is Map) {
+        videoModified = true;
+        await video.clear();
+        if (videoJson.isNotEmpty) {
+          await video.putAll(videoJson);
+        }
+      }
+      return const <void>[];
+    } catch (_) {
+      await Future.wait([
+        if (settingModified && settingSnapshot != null)
+          _restoreBoxSnapshot(setting, settingSnapshot),
+        if (videoModified && videoSnapshot != null)
+          _restoreBoxSnapshot(video, videoSnapshot),
+      ]);
+      rethrow;
+    }
   }
 
   static void regAdapter() {

@@ -21,6 +21,7 @@ abstract final class SearchHttp {
   @pragma('vm:notify-debugger-on-exception')
   static Future<LoadingState<SearchSuggestModel>> searchSuggest({
     required String term,
+    CancelToken? cancelToken,
   }) async {
     final res = await Request().get(
       Api.searchSuggest,
@@ -31,6 +32,7 @@ abstract final class SearchHttp {
         'web_location': 333.1365,
       }),
       options: Options(extra: const {'silent': true}),
+      cancelToken: cancelToken,
     );
     if (res.data case {
       'code': 0,
@@ -143,6 +145,7 @@ abstract final class SearchHttp {
     final res = await Request().get(
       Api.ab2c,
       queryParameters: {'aid': ?aid, 'bvid': ?bvid},
+      options: Options(extra: const {'silent': true}),
     );
     if (res.data case {'code': 0}) {
       if (res.data['data'] case final List list) {

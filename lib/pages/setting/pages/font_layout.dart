@@ -17,6 +17,8 @@
 
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
@@ -96,32 +98,45 @@ class _RenderFontLayout extends RenderBox
     final right = this.right;
 
     if (_isPortrait) {
-      final childHeight = maxHeight / 2;
+      final leftHeight = math.max(0.0, maxHeight / 2);
+      final rightHeight = math.max(
+        0.0,
+        maxHeight - leftHeight - _kDividerExtent,
+      );
       left.layout(
-        BoxConstraints.tightFor(width: maxWidth, height: childHeight),
+        BoxConstraints.tightFor(width: maxWidth, height: leftHeight),
       );
       setOffset(left, .zero);
 
       right.layout(
         BoxConstraints.tightFor(
           width: maxWidth,
-          height: childHeight - _kDividerExtent,
+          height: rightHeight,
         ),
       );
-      setOffset(right, Offset(0.0, childHeight + _kDividerExtent));
+      setOffset(
+        right,
+        Offset(0.0, math.min(maxHeight, leftHeight + _kDividerExtent)),
+      );
     } else {
-      var leftWidth = maxWidth * 0.65;
+      final leftWidth = math.max(0.0, maxWidth * 0.65);
+      final rightWidth = math.max(
+        0.0,
+        maxWidth - leftWidth - _kDividerExtent,
+      );
 
       left.layout(
         BoxConstraints.tightFor(width: leftWidth, height: maxHeight),
       );
       setOffset(left, .zero);
 
-      leftWidth += _kDividerExtent;
       right.layout(
-        BoxConstraints.tightFor(width: maxWidth - leftWidth, height: maxHeight),
+        BoxConstraints.tightFor(width: rightWidth, height: maxHeight),
       );
-      setOffset(right, Offset(leftWidth, 0.0));
+      setOffset(
+        right,
+        Offset(math.min(maxWidth, leftWidth + _kDividerExtent), 0.0),
+      );
     }
   }
 

@@ -7,7 +7,6 @@ import { BiliDevicePlugin } from '../bili_plugins/BiliDevicePlugin';
 import { BiliPipPlugin } from '../bili_plugins/BiliPipPlugin';
 import { BiliAvMuxPlugin } from '../bili_plugins/BiliAvMuxPlugin';
 import { BiliAvSessionPlugin } from '../bili_plugins/BiliAvSessionPlugin';
-import { BiliVaultPlugin } from '../bili_plugins/BiliVaultPlugin';
 import { BiliMediaExportPlugin } from '../bili_plugins/BiliMediaExportPlugin';
 
 export default class EntryAbility extends FlutterAbility {
@@ -40,6 +39,13 @@ export default class EntryAbility extends FlutterAbility {
   onForeground(): void {
     super.onForeground();
     this.playerPlugin?.onAppForeground();
+    this.devicePlugin?.onAppForeground();
+  }
+
+  onBackground(): void {
+    this.playerPlugin?.onAppBackground();
+    this.devicePlugin?.onAppBackground();
+    super.onBackground();
   }
 
   onWindowStageDestroy(): void {
@@ -54,13 +60,17 @@ export default class EntryAbility extends FlutterAbility {
     super.onConfigurationUpdate(newConfig);
     try {
       const nextColorMode: ConfigurationConstant.ColorMode | undefined = newConfig.colorMode;
-      if (nextColorMode !== undefined && nextColorMode !== this.lastColorMode) {
-        this.lastColorMode = nextColorMode;
+      if (nextColorMode !== undefined) {
+        const modeChanged: boolean = nextColorMode !== this.lastColorMode;
+        if (modeChanged) {
+          this.lastColorMode = nextColorMode;
+        }
         if (this.devicePlugin !== null) {
-          if (this.devicePlugin.isFollowingSystemColorMode()) {
+          const followingSystem: boolean = this.devicePlugin.isFollowingSystemColorMode();
+          if (followingSystem && (modeChanged || this.devicePlugin.consumePendingSystemColorModeSync())) {
             this.devicePlugin.applySystemBarForCurrentMode(nextColorMode);
           }
-        } else if (this.hostMainWindow !== null) {
+        } else if (modeChanged && this.hostMainWindow !== null) {
           this.applySystemBarContrast(this.hostMainWindow, nextColorMode);
         }
       }
@@ -85,7 +95,6 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new BiliPipPlugin());
     flutterEngine.getPlugins()?.add(new BiliAvMuxPlugin());
     flutterEngine.getPlugins()?.add(new BiliAvSessionPlugin());
-    flutterEngine.getPlugins()?.add(new BiliVaultPlugin());
     flutterEngine.getPlugins()?.add(new BiliMediaExportPlugin());
     GeneratedPluginRegistrant.registerWith(flutterEngine);
     // Disable flutter_ohos's release-mode auto-DPR shrink on RenderFlex overflow

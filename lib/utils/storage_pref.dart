@@ -379,14 +379,14 @@ abstract final class Pref {
     HwDecType.kHwdec,
   );
 
-  static String get videoSync =>
-      _getString(_setting, SettingBoxKey.videoSync, 'display-resample');
-
-  static String get autosync => _getString(
+  static String get videoSync => _getString(
     _setting,
-    SettingBoxKey.autosync,
-    Platform.isAndroid ? '30' : '0',
+    SettingBoxKey.videoSync,
+    Platform.isAndroid ? 'audio' : 'display-resample',
   );
+
+  static String get autosync =>
+      _getString(_setting, SettingBoxKey.autosync, '0');
 
   static CDNService get defaultCDNService {
     if (_setting.get(SettingBoxKey.CDNService) case final String cdnName) {
@@ -934,8 +934,9 @@ abstract final class Pref {
       _getBool(_setting, SettingBoxKey.enableLongShowControl, false);
 
   static double get bufferSize {
-    final value = _getDouble(_setting, SettingBoxKey.bufferSize, 4.0);
-    return value.isFinite && value > 0 ? value : 4.0;
+    final defaultValue = Platform.isAndroid ? 16.0 : 4.0;
+    final value = _getDouble(_setting, SettingBoxKey.bufferSize, defaultValue);
+    return value.isFinite && value > 0 ? value : defaultValue;
   }
 
   static double get bufferSec {

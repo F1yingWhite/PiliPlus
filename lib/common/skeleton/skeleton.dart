@@ -13,11 +13,14 @@ class _SharedSkeletonPulse extends Animation<double>
   static final _SharedSkeletonPulse instance = _SharedSkeletonPulse._();
 
   static const int _periodMicros = 1400000;
+  static const Duration _minStep = Duration(milliseconds: 33);
   static const double _minOpacity = 0.45;
   static const double _maxOpacity = 1.0;
 
   Ticker? _ticker;
   double _value = _maxOpacity;
+  int _lastAlpha = 255;
+  Duration? _lastNotifiedElapsed;
 
   @override
   double get value => _value;
@@ -26,9 +29,20 @@ class _SharedSkeletonPulse extends Animation<double>
   AnimationStatus get status => AnimationStatus.forward;
 
   void _onTick(Duration elapsed) {
+    final lastElapsed = _lastNotifiedElapsed;
+    if (lastElapsed != null && elapsed - lastElapsed < _minStep) {
+      return;
+    }
     final phase = (elapsed.inMicroseconds % _periodMicros) / _periodMicros;
     final t = 0.5 * (1.0 + math.cos(phase * 2.0 * math.pi));
-    _value = _minOpacity + (_maxOpacity - _minOpacity) * t;
+    final nextValue = _minOpacity + (_maxOpacity - _minOpacity) * t;
+    final nextAlpha = (nextValue * 255).round();
+    if (nextAlpha == _lastAlpha) {
+      return;
+    }
+    _lastNotifiedElapsed = elapsed;
+    _lastAlpha = nextAlpha;
+    _value = nextValue;
     notifyListeners();
   }
 
@@ -36,6 +50,8 @@ class _SharedSkeletonPulse extends Animation<double>
   void didStartListening() {
     _ticker ??= Ticker(_onTick, debugLabel: 'SharedSkeletonPulse');
     if (!_ticker!.isActive) {
+      _lastNotifiedElapsed = null;
+      _lastAlpha = (_value * 255).round();
       _ticker!.start();
     }
   }
@@ -46,6 +62,8 @@ class _SharedSkeletonPulse extends Animation<double>
     _ticker?.dispose();
     _ticker = null;
     _value = _maxOpacity;
+    _lastAlpha = 255;
+    _lastNotifiedElapsed = null;
   }
 }
 

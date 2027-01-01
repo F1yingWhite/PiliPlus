@@ -542,28 +542,30 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     }
 
     final Size childSize;
-    final bool isLongPic;
+    bool isLongPic = false;
     double? minScale, maxScale;
     if (_imageInfo != null) {
       final imgWidth = _imageInfo!.image.width.toDouble();
       final imgHeight = _imageInfo!.image.height.toDouble();
-      if (imgWidth > 0 && widget.containerSize.height > 0) {
+      if (imgWidth > 0 &&
+          widget.containerSize.width > 0 &&
+          widget.containerSize.height > 0) {
         final imgRatio = imgHeight / imgWidth;
-        isLongPic =
-            imgRatio > Style.imgMaxRatio &&
-            imgHeight > widget.containerSize.height;
-        if (isLongPic) {
+        if (imgRatio > Style.imgMaxRatio &&
+            imgHeight > widget.containerSize.height) {
           final compatWidth = math.min(650.0, widget.containerSize.width);
-          minScale = compatWidth / widget.containerSize.height * imgRatio;
-          maxScale = math.max(widget.maxScale, minScale * 3);
+          final computedMinScale =
+              compatWidth / widget.containerSize.height * imgRatio;
+          if (computedMinScale > 0 && computedMinScale.isFinite) {
+            isLongPic = true;
+            minScale = computedMinScale;
+            maxScale = math.max(widget.maxScale, minScale * 3);
+          }
         }
-      } else {
-        isLongPic = false;
       }
       childSize = Size(imgWidth, imgHeight);
     } else {
       childSize = .zero;
-      isLongPic = false;
     }
     Widget image = Viewer(
       minScale: minScale ?? widget.minScale,

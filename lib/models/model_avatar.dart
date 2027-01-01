@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class Avatar extends Owner {
   Pendant? pendant;
@@ -23,7 +24,7 @@ class Pendant {
   String? image;
 
   Pendant.fromJson(Map<String, dynamic> json) {
-    image = json['image'];
+    image = safeToString(json['image']);
   }
 }
 
@@ -33,7 +34,7 @@ class BaseOfficialVerify {
 
   BaseOfficialVerify.fromJson(Map<String, dynamic> json) {
     type = safeToInt(json['type']);
-    desc = json['desc'];
+    desc = safeToString(json['desc']);
   }
 }
 
@@ -55,6 +56,6 @@ class Label {
   String? text;
 
   Label.fromJson(Map<String, dynamic> json) {
-    text = json['text'];
+    text = safeToString(json['text']);
   }
 }

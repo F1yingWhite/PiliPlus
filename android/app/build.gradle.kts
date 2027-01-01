@@ -1,5 +1,4 @@
-import com.android.build.gradle.internal.api.ApkVariantOutputImpl
-import org.jetbrains.kotlin.konan.properties.Properties
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -33,14 +32,23 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue("string", "shortcut_action", "com.example.piliplus.SHORTCUT")
+        resValue("string", "shortcut_package", "com.example.piliplus")
     }
 
-    packagingOptions.jniLibs.useLegacyPackaging = true
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 
     val keyProperties = Properties().also {
         val properties = rootProject.file("key.properties")
-        if (properties.exists())
-            it.load(properties.inputStream())
+        if (properties.exists()) {
+            properties.inputStream().use { stream ->
+                it.load(stream)
+            }
+        }
     }
 
     val config = keyProperties.getProperty("storeFile")?.let {
@@ -49,15 +57,14 @@ android {
             storePassword = keyProperties.getProperty("storePassword")
             keyAlias = keyProperties.getProperty("keyAlias")
             keyPassword = keyProperties.getProperty("keyPassword")
-            enableV1Signing = true
+            enableV1Signing = false
             enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     buildFeatures {
-        if (project.hasProperty("dev")) {
-            resValues = true
-        }
+        resValues = true
     }
 
     buildTypes {
@@ -72,6 +79,8 @@ android {
                     name = "app_name",
                     value = "PiliPlus dev",
                 )
+                resValue("string", "shortcut_action", "com.example.piliplus.dev.SHORTCUT")
+                resValue("string", "shortcut_package", "com.example.piliplus.dev")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -80,13 +89,8 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-        }
-    }
-
-    applicationVariants.all {
-        val variant = this
-        variant.outputs.forEach { output ->
-            (output as ApkVariantOutputImpl).versionCodeOverride = flutter.versionCode
+            resValue("string", "shortcut_action", "com.example.piliplus.debug.SHORTCUT")
+            resValue("string", "shortcut_package", "com.example.piliplus.debug")
         }
     }
 }

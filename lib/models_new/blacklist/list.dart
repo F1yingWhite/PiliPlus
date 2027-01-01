@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class BlackListItem {
   int? mid;
   int? mtime;
@@ -12,9 +15,9 @@ class BlackListItem {
   });
 
   factory BlackListItem.fromJson(Map<String, dynamic> json) => BlackListItem(
-    mid: json['mid'] as int?,
-    mtime: json['mtime'] as int?,
-    uname: json['uname'] as String?,
-    face: json['face'] as String?,
+    mid: safeToInt(json['mid']),
+    mtime: safeToInt(json['mtime']),
+    uname: safeToString(json['uname']),
+    face: safeToString(json['face']),
   );
 }

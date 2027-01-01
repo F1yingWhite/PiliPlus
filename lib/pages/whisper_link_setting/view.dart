@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
@@ -50,53 +51,59 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
     );
     return SimpleScaffold(
       appBar: AppBar(title: const Text('聊天设置')),
-      body: CustomScrollView(
-        slivers: [
-          ViewSliverSafeArea.bottom(
-            sliver: SliverList.list(
-              children: [
-                divider,
-                Obx(
-                  () => _buildUserInfo(
-                    theme,
-                    divider,
-                    _controller.userState.value,
+      body: Obx(() {
+        if (_controller.userState.value is Loading &&
+            _controller.sessionSs.value is Loading) {
+          return m3eLoading;
+        }
+        return CustomScrollView(
+          slivers: [
+            ViewSliverSafeArea.bottom(
+              sliver: SliverList.list(
+                children: [
+                  divider,
+                  Obx(
+                    () => _buildUserInfo(
+                      theme,
+                      divider,
+                      _controller.userState.value,
+                    ),
                   ),
-                ),
-                Obx(
-                  () => _buildSessionSs(
-                    theme,
-                    divider,
-                    divider2,
-                    _controller.sessionSs.value,
+                  Obx(
+                    () => _buildSessionSs(
+                      theme,
+                      divider,
+                      divider2,
+                      _controller.sessionSs.value,
+                    ),
                   ),
-                ),
-                Obx(
-                  () {
-                    if (_controller.sessionSs.value case Success(
-                      :final response,
-                    )) {
-                      return _buildBlockItem(response.followStatus == 128);
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-                divider2,
-                ListTile(
-                  dense: true,
-                  onTap: _controller.report,
-                  title: const Text('举报', style: TextStyle(fontSize: 14)),
-                  trailing: Icon(
-                    Icons.keyboard_arrow_right,
-                    color: theme.colorScheme.outline,
+                  Obx(
+                    () {
+                      if (_controller.sessionSs.value case Success(
+                        :final response,
+                      )) {
+                        return _buildBlockItem(response.followStatus == 128);
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                ),
-                divider,
-              ],
+                  divider2,
+                  ListTile(
+                    dense: true,
+                    onTap: _controller.report,
+                    title: const Text('举报', style: TextStyle(fontSize: 14)),
+                    trailing: Icon(
+                      Icons.keyboard_arrow_right,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                  divider,
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      }),
     );
   }
 
@@ -122,7 +129,7 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
     LoadingState<List<ImUserInfosData>?> loadingState,
   ) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? Column(
@@ -186,7 +193,7 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
     LoadingState<SessionSsData> loadingState,
   ) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success(:final response) => Builder(
         builder: (context) {
           late final subTitleS = TextStyle(
@@ -245,7 +252,7 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
 
   Widget _buildMuteItem(LoadingState<List<UidSetting>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? ListTile(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/draggable_sheet/dyn.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
@@ -13,7 +14,6 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/models_new/dynamic/dyn_mention/item.dart';
 import 'package:PiliPlus/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
-import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -70,7 +70,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   late final String _text;
   late final String? _uname;
 
-  late final RxBool _reply = false.obs;
+  final RxBool _reply = false.obs;
   Timer? _focusTimer;
 
   static const _durtion = Duration(milliseconds: 300);
@@ -102,9 +102,8 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   @override
   void dispose() {
     _focusTimer?.cancel();
-    Get
-      ..delete<EmotePanelController>()
-      ..delete<DynMentionController>();
+    _reply.close();
+    Get.delete<DynMentionController>();
     super.dispose();
   }
 
@@ -134,7 +133,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
       ],
     );
 
-    return AnimatedHeight(
+    final child = AnimatedHeight(
       vsync: this,
       expand: _expanded,
       curve: Curves.ease,
@@ -150,6 +149,18 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
               builder: (context, scrollController) => page(scrollController),
             )
           : page(),
+    );
+
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            hidePanel();
+          }
+        },
+        child: child,
+      ),
     );
   }
 
@@ -176,9 +187,6 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
 
   Widget _buildRefWidget() => Card(
     margin: const EdgeInsets.symmetric(horizontal: 16),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-    ),
     child: Padding(
       padding: const EdgeInsets.all(10),
       child: Row(
@@ -251,6 +259,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     maxLines: null,
     autofocus: false,
     focusNode: focusNode,
+    onChanged: onChanged,
     onSubmitted: onSubmitted,
     decoration: InputDecoration(
       hintText: '说点什么吧',
@@ -450,7 +459,12 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
 
   Future<void> _replyIfNeeded() async {
     final replyInfo = widget.replyInfo;
-    if (replyInfo == null || !_reply.value || editController.items.isEmpty) {
+    if (!mounted ||
+        replyInfo == null ||
+        replyInfo.oid == 0 ||
+        replyInfo.replyType == 0 ||
+        !_reply.value ||
+        editController.items.isEmpty) {
       return;
     }
     final Map<String, int> atNameToMid = {};
@@ -483,7 +497,6 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     SmartDialog.showLoading();
     try {
       final rawText = editController.rawText;
-      final replyFuture = _replyIfNeeded();
       List<Map<String, dynamic>>? richContent = getRichContent();
       final hasRichText = richContent != null;
       List<Map<String, dynamic>>? repostContent = widget.item?.orig != null
@@ -500,10 +513,10 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
         rawText: hasRichText ? null : editController.text,
         extraContent: richContent ?? repostContent,
       );
-      await replyFuture;
-      SmartDialog.dismiss(status: SmartStatus.loading);
       if (res case Success(:final response)) {
         hasPub = true;
+        await _replyIfNeeded();
+        SmartDialog.dismiss(status: SmartStatus.loading);
         if (mounted) {
           Get.back();
         }
@@ -516,6 +529,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
           dynText: rawText,
         );
       } else {
+        SmartDialog.dismiss(status: SmartStatus.loading);
         res.toast();
       }
     } finally {

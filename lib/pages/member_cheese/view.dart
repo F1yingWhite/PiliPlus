@@ -44,6 +44,7 @@ class _MemberCheeseState extends State<MemberCheese>
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
         slivers: [
           ViewSliverSafeArea.bottom(
             minTop: 7,
@@ -66,7 +67,7 @@ class _MemberCheeseState extends State<MemberCheese>
                 addAutomaticKeepAlives: false,
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (index >= response.length - 4) {
                     _controller.onLoadMore();
                   }
                   return MemberCheeseItem(item: response[index]);

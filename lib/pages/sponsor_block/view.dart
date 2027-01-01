@@ -57,6 +57,8 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   @override
   void dispose() {
     _textController.dispose();
+    _serverStatus.close();
+    _userInfo.close();
     super.dispose();
   }
 
@@ -110,14 +112,15 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 ),
                 TextButton(
                   onPressed: () {
-                    try {
-                      _blockLimit = double.parse(_textController.text);
-                      Get.back();
-                      setting.put(SettingBoxKey.blockLimit, _blockLimit);
-                      if (context.mounted) (context as Element).markNeedsBuild();
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
+                    final v = double.tryParse(_textController.text.trim());
+                    if (v == null || !v.isFinite || v < 0) {
+                      SmartDialog.showToast('请输入有效的非负数字');
+                      return;
                     }
+                    _blockLimit = v;
+                    Get.back();
+                    setting.put(SettingBoxKey.blockLimit, _blockLimit);
+                    if (context.mounted) (context as Element).markNeedsBuild();
                   },
                   child: const Text('确定'),
                 ),
@@ -346,6 +349,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                     _blockServer = SponsorBlockApi.server;
                     setting.delete(SettingBoxKey.blockServer);
                     _checkServerStatus();
+                    _userInfo.value = LoadingState.loading();
                     _getUserInfo();
                     if (context.mounted) (context as Element).markNeedsBuild();
                   },
@@ -360,17 +364,28 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 ),
                 TextButton(
                   onPressed: () {
-                    Get.back();
-                    final trimmed = _textController.text.trim();
-                    _blockServer = trimmed.isEmpty
-                        ? SponsorBlockApi.server
-                        : trimmed;
+                    final trimmed = _textController.text
+                        .trim()
+                        .replaceFirst(RegExp(r'/+$'), '');
                     if (trimmed.isEmpty) {
+                      Get.back();
+                      _blockServer = SponsorBlockApi.server;
                       setting.delete(SettingBoxKey.blockServer);
                     } else {
+                      final uri = Uri.tryParse(trimmed);
+                      if (uri == null ||
+                          !uri.hasScheme ||
+                          (uri.scheme != 'http' && uri.scheme != 'https') ||
+                          uri.host.isEmpty) {
+                        SmartDialog.showToast('请输入有效的服务器地址');
+                        return;
+                      }
+                      Get.back();
+                      _blockServer = trimmed;
                       setting.put(SettingBoxKey.blockServer, _blockServer);
                     }
                     _checkServerStatus();
+                    _userInfo.value = LoadingState.loading();
                     _getUserInfo();
                     if (context.mounted) (context as Element).markNeedsBuild();
                   },
@@ -530,6 +545,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           ),
           dividerL,
           SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemCount: _blockSettings.length,
             itemBuilder: (context, index) =>
                 _buildItem(theme, index, _blockSettings[index]),

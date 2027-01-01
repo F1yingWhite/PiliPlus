@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MemberTagItemModel {
   MemberTagItemModel({
     this.count,
@@ -12,10 +15,10 @@ class MemberTagItemModel {
   String? tip;
 
   MemberTagItemModel.fromJson(Map<String, dynamic> json) {
-    count = json['count'];
-    name = json['name'];
-    tagid = json['tagid'];
-    tip = json['tip'];
+    count = safeToInt(json['count']);
+    name = safeToString(json['name']);
+    tagid = safeToInt(json['tagid']);
+    tip = safeToString(json['tip']);
   }
 
   MemberTagItemModel.fromCreate(

@@ -57,6 +57,12 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
     theme = Theme.of(context);
   }
 
+  @override
+  void dispose() {
+    _scrollRatio.close();
+    super.dispose();
+  }
+
   static const double _kOhosMaxImageDpr = 2.25;
 
   static Widget _capOhosDpr(BuildContext context, Widget child) {

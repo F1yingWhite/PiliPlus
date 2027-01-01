@@ -132,11 +132,39 @@ class MineController extends GetxController with AccountMixin {
 
   Future<void> queryUserInfo() async {
     final reqVersion = _accountVersion;
-    final res = await UserHttp.userInfo();
+    final account = Accounts.main;
+    if (!account.isLogin) return;
+    var res = await UserHttp.userInfo();
     if (isClosed ||
         reqVersion != _accountVersion ||
+        !identical(Accounts.main, account) ||
         !accountService.isLogin.value) {
       return;
+    }
+    final isUnauth = switch (res) {
+      Success(:final response) => response.isLogin != true,
+      _ => res.toString() == '账号未登录',
+    };
+    if (isUnauth &&
+        account is LoginAccount &&
+        account.accessKey != null &&
+        account.refresh != null) {
+      final refreshed = await account.refreshTokenIfNeeded(force: true);
+      if (isClosed ||
+          reqVersion != _accountVersion ||
+          !identical(Accounts.main, account) ||
+          !accountService.isLogin.value) {
+        return;
+      }
+      if (refreshed) {
+        res = await UserHttp.userInfo();
+        if (isClosed ||
+            reqVersion != _accountVersion ||
+            !identical(Accounts.main, account) ||
+            !accountService.isLogin.value) {
+          return;
+        }
+      }
     }
     if (res case Success(:final response)) {
       if (response.isLogin == true) {
@@ -148,21 +176,25 @@ class MineController extends GetxController with AccountMixin {
           ..face.value = response.face ?? ''
           ..isLogin.value = true;
       } else {
-        _onLogoutMain();
+        _onLogoutMain(account);
         return;
       }
     } else {
       final errMsg = res.toString();
       SmartDialog.showToast(errMsg);
       if (errMsg == '账号未登录') {
-        _onLogoutMain();
+        _onLogoutMain(account);
         return;
       }
     }
     queryUserStatOwner();
   }
 
-  void _onLogoutMain() => Accounts.deleteAll({Accounts.main});
+  void _onLogoutMain(Account account) {
+    if (identical(Accounts.main, account)) {
+      Accounts.deleteAll({account});
+    }
+  }
 
   Future<void> queryUserStatOwner() async {
     final reqVersion = _accountVersion;
@@ -370,6 +402,7 @@ mixin MineRefreshMixin<R, T> on CommonListController<R, T> {
 
   @override
   Future<void> onRefresh({bool isManual = true}) {
+    if (isLoading) return Future.syncValue(null);
     count = null;
     if (isManual) {
       return super.onRefresh().whenComplete(() {
@@ -435,6 +468,7 @@ class HistoryCtr extends CommonListController<HistoryData, HistoryItemModel>
 
   @override
   Future<void> onRefresh({bool isManual = true}) {
+    if (isLoading) return Future.syncValue(null);
     viewAt = null;
     max = null;
     return super.onRefresh(isManual: isManual);

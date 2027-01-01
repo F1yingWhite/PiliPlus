@@ -172,12 +172,15 @@ void main() {
     );
 
     test(
-      'ignores non-map section values without wiping existing boxes',
+      'rejects payloads with no valid map section and preserves non-map sibling boxes',
       () async {
         await GStorage.setting.put(SettingBoxKey.customColor, 7);
         await GStorage.video.put(VideoBoxKey.playSpeedDefault, 2.0);
 
-        await GStorage.importAllSettings('{"setting": "not-a-map"}');
+        await expectLater(
+          () => GStorage.importAllSettings('{"setting": "not-a-map"}'),
+          throwsA(isA<FormatException>()),
+        );
 
         expect(GStorage.setting.get(SettingBoxKey.customColor), 7);
         expect(GStorage.video.get(VideoBoxKey.playSpeedDefault), 2.0);

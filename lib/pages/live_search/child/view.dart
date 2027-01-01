@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
@@ -74,18 +76,25 @@ class _LiveSearchChildPageState extends State<LiveSearchChildPage>
     };
   }
 
-  late final roomDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(60),
-  );
+  late SliverGridDelegateWithExtentAndRatio roomDelegate;
+  late SliverGridDelegateWithMaxCrossAxisExtent userDelegate;
 
-  late final userDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    mainAxisExtent: 60,
-  );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    roomDelegate = SliverGridDelegateWithExtentAndRatio(
+      mainAxisSpacing: Style.cardSpace,
+      crossAxisSpacing: Style.cardSpace,
+      maxCrossAxisExtent: Grid.smallCardWidth,
+      childAspectRatio: Style.aspectRatio,
+      mainAxisExtent: textScaler.scale(60),
+    );
+    userDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: Grid.smallCardWidth * 2,
+      mainAxisExtent: math.max(60.0, textScaler.scale(52.0) + 12),
+    );
+  }
 
   Widget _buildBody(LoadingState<List?> loadingState) {
     return switch (loadingState) {

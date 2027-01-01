@@ -57,6 +57,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
   final key = GlobalKey<RichTextFieldState>();
   late final imagePicker = ImagePicker();
   late final RxList<PicModel> imageList;
+  CancelToken? _uploadCancelToken;
   int get limit => widget.imageLengthLimit;
 
   @override
@@ -81,6 +82,8 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
 
   @override
   void dispose() {
+    _uploadCancelToken?.cancel();
+    _uploadCancelToken = null;
     if (PlatformUtils.isMobile) {
       for (final img in imageList) {
         if (img is FilePicModel) {
@@ -88,6 +91,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
         }
       }
     }
+    imageList.close();
     super.dispose();
   }
 
@@ -160,7 +164,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
                       sourceType: .fileImage,
                     ),
                     OpusPicModel e => SourceModel(
-                      url: e.url!,
+                      url: e.url ?? '',
                       sourceType: .networkImage,
                     ),
                   },
@@ -184,15 +188,30 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
                   filterQuality: .low,
                   cacheHeight: height.cacheSize(context),
                 ),
-                OpusPicModel e => CachedNetworkImage(
-                  imageUrl: ImageUtils.thumbnailUrl(e.url!),
-                  height: height,
-                  filterQuality: .low,
-                  isCacheWidth: false,
-                  fadeInDuration: .zero,
-                  fadeOutDuration: .zero,
-                  placeholder: (_, _) => const SizedBox(width: 42),
-                ),
+                OpusPicModel e => () {
+                  final rawDpr = MediaQuery.devicePixelRatioOf(context);
+                  final effectiveDpr = PlatformUtils.isOhos
+                      ? rawDpr.clamp(1.0, 2.25)
+                      : rawDpr;
+                  final Widget img = CachedNetworkImage(
+                    imageUrl: ImageUtils.thumbnailUrl(e.url ?? ''),
+                    height: height,
+                    filterQuality: .low,
+                    isCacheWidth: false,
+                    fadeInDuration: .zero,
+                    fadeOutDuration: .zero,
+                    placeholder: (_, _) => const SizedBox(width: 42),
+                  );
+                  if (effectiveDpr != rawDpr) {
+                    return MediaQuery(
+                      data: MediaQuery.of(context).copyWith(
+                        devicePixelRatio: effectiveDpr,
+                      ),
+                      child: img,
+                    );
+                  }
+                  return img;
+                }(),
               },
             ),
           ),
@@ -228,13 +247,15 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       case FilePicModel e:
         path = e.path;
       case OpusPicModel e:
+        final url = e.url;
+        if (url == null || url.isEmpty) return;
         SmartDialog.showLoading();
         try {
           path = (await CacheManager.manager.getSingleFile(
-            e.url.http2https,
+            url.http2https,
           )).path;
         } catch (err) {
-          SmartDialog.showToast(err.toString());
+          if (mounted) SmartDialog.showToast(err.toString());
           return;
         } finally {
           await SmartDialog.dismiss(status: SmartStatus.loading);
@@ -242,27 +263,34 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
     }
     if (!mounted || path.isEmpty) return;
     late final colorScheme = ColorScheme.of(context);
-    final croppedFile = await ImageCropper.platform.cropImage(
-      sourcePath: path,
-      uiSettings: [
-        AndroidUiSettings(
-          toolbarTitle: '裁剪',
-          toolbarColor: colorScheme.secondaryContainer,
-          toolbarWidgetColor: colorScheme.onSecondaryContainer,
-          statusBarLight: colorScheme.isLight,
-        ),
-        IOSUiSettings(title: '裁剪'),
-      ],
-    );
+    final CroppedFile? croppedFile;
+    try {
+      croppedFile = await ImageCropper.platform.cropImage(
+        sourcePath: path,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: '裁剪',
+            toolbarColor: colorScheme.secondaryContainer,
+            toolbarWidgetColor: colorScheme.onSecondaryContainer,
+            statusBarLight: colorScheme.isLight,
+          ),
+          IOSUiSettings(title: '裁剪'),
+        ],
+      );
+    } catch (e) {
+      if (mounted) SmartDialog.showToast(e.toString());
+      return;
+    }
     if (croppedFile != null) {
-      if (!mounted || index >= imageList.length) {
+      final targetIndex = imageList.indexOf(image);
+      if (!mounted || targetIndex == -1) {
         File(croppedFile.path).tryDel();
         return;
       }
       if (image is FilePicModel) {
         File(image.path).tryDel();
       }
-      imageList[index] = FilePicModel(path: croppedFile.path);
+      imageList[targetIndex] = FilePicModel(path: croppedFile.path);
     }
   }
 
@@ -281,10 +309,22 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
         imageQuality: 100,
         requestFullMetadata: false,
       );
-      if (!mounted) return;
+      if (!mounted) {
+        if (PlatformUtils.isMobile) {
+          for (final file in pickedFiles) {
+            File(file.path).tryDel();
+          }
+        }
+        return;
+      }
       if (pickedFiles.isNotEmpty) {
         for (int i = 0; i < pickedFiles.length; i++) {
           if (imageList.length == limit) {
+            if (PlatformUtils.isMobile) {
+              for (final file in pickedFiles.sublist(i)) {
+                File(file.path).tryDel();
+              }
+            }
             SmartDialog.showToast('最多选择$limit张图片');
             break;
           } else {
@@ -294,7 +334,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
         callback?.call();
       }
     } catch (e) {
-      SmartDialog.showToast(e.toString());
+      if (mounted) SmartDialog.showToast(e.toString());
     }
   }
 
@@ -435,10 +475,25 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
     final oldValue = editController.value;
     final selection = oldValue.selection;
 
-    if (selection.isValid) {
-      TextEditingDelta delta;
+    if (selection.isValid || oldValue.text.isNotEmpty) {
+      final TextEditingDelta delta;
 
-      if (selection.isCollapsed) {
+      if (!selection.isValid) {
+        final offset = oldValue.text.length;
+        delta = RichTextEditingDeltaInsertion(
+          oldText: oldValue.text,
+          textInserted: text,
+          insertionOffset: offset,
+          selection: TextSelection.collapsed(
+            offset: offset + text.length,
+          ),
+          composing: TextRange.empty,
+          rawText: rawText,
+          type: type,
+          emote: emote,
+          id: id,
+        );
+      } else if (selection.isCollapsed) {
         if (type == .at && fromClick == false && selection.start > 0) {
           delta = RichTextEditingDeltaReplacement(
             oldText: oldValue.text,
@@ -566,6 +621,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
     if (imageList.isNotEmpty) {
       SmartDialog.showLoading(msg: '正在上传图片...');
       final cancelToken = CancelToken();
+      _uploadCancelToken = cancelToken;
       try {
         pictures = await Future.wait<Map<String, dynamic>>(
           imageList.map((img) async {
@@ -590,18 +646,26 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
           }),
           eagerError: true,
         );
-        SmartDialog.dismiss();
+        SmartDialog.dismiss(status: SmartStatus.loading);
       } catch (e) {
-        cancelToken.cancel();
-        SmartDialog.dismiss();
-        final msg = switch (e) {
-          Error() => e.toString(),
-          DioException() => e.message ?? e.toString(),
-          HttpException() => e.message,
-          _ => e.toString(),
-        };
-        SmartDialog.showToast(msg.isNotEmpty ? msg : '图片上传失败');
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel();
+        }
+        SmartDialog.dismiss(status: SmartStatus.loading);
+        if (mounted) {
+          final msg = switch (e) {
+            Error() => e.toString(),
+            DioException() => e.message ?? e.toString(),
+            HttpException() => e.message,
+            _ => e.toString(),
+          };
+          SmartDialog.showToast(msg.isNotEmpty ? msg : '图片上传失败');
+        }
         return;
+      } finally {
+        if (identical(_uploadCancelToken, cancelToken)) {
+          _uploadCancelToken = null;
+        }
       }
     }
     if (!mounted) return;

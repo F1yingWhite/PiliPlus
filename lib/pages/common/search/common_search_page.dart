@@ -21,6 +21,7 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
   @override
   Widget build(BuildContext context) {
     if (controller case final MultiSelectBase multiCtr) {
+      final child = _build(multiCtr);
       return Obx(() {
         final enableMultiSelect = multiCtr.enableMultiSelect.value;
         return popScope(
@@ -30,16 +31,16 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
               multiCtr.handleSelect();
             }
           },
-          child: _build(true),
+          child: child,
         );
       });
     }
-    return _build(false);
+    return _build(null);
   }
 
-  Widget _build(bool multiSelect) {
+  Widget _build(MultiSelectBase? multiCtr) {
     return SimpleScaffold(
-      appBar: _buildBar(multiSelect),
+      appBar: _buildBar(multiCtr),
       body: ViewInsetsSafeArea(
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -47,7 +48,10 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             ViewSliverSafeArea.all(
-              sliver: Obx(() => _buildBody(controller.loadingState.value)),
+              sliver: Obx(() {
+                final _ = multiCtr?.enableMultiSelect.value;
+                return _buildBody(controller.loadingState.value);
+              }),
             ),
           ],
         ),
@@ -55,12 +59,18 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
     );
   }
 
-  PreferredSizeWidget _buildBar(bool multiSelect) {
+  void _onSubmit([String? _]) {
+    if (controller.editController.value.text.isNotEmpty) {
+      controller.onReload();
+    }
+  }
+
+  Widget _buildBar(MultiSelectBase? multiCtr) {
     final AppBar bar = AppBar(
       actions: [
         IconButton(
           tooltip: '搜索',
-          onPressed: controller.onRefresh,
+          onPressed: _onSubmit,
           icon: const Icon(Icons.search_outlined, size: 22),
         ),
         ...?extraActions,
@@ -79,20 +89,20 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
           suffixIcon: IconButton(
             tooltip: '清空',
             icon: const Icon(Icons.clear, size: 22),
-            onPressed: () => controller
-              ..loadingState.value = LoadingState.loading()
-              ..onClear()
-              ..focusNode.requestFocus(),
+            onPressed: controller.onClear,
           ),
         ),
-        onSubmitted: (value) => controller.onRefresh(),
+        onSubmitted: _onSubmit,
       ),
     );
-    if (multiSelect) {
-      return MultiSelectAppBarWidget(
-        ctr: controller as MultiSelectBase,
-        actions: multiSelectActions,
-        child: bar,
+    if (multiCtr != null) {
+      return Obx(
+        () => MultiSelectAppBarWidget(
+          visible: multiCtr.enableMultiSelect.value,
+          ctr: multiCtr,
+          actions: multiSelectActions,
+          child: bar,
+        ),
       );
     }
     return bar;

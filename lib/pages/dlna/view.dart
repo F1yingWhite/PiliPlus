@@ -20,10 +20,17 @@ class DLNAPage extends StatefulWidget {
 }
 
 class _DLNAPageState extends State<DLNAPage> {
+  static final RegExp _xmlControlCharRe = RegExp(
+    r'[\x00-\x08\x0B\x0C\x0E-\x1F]',
+  );
+
   final _searcher = DLNAManager();
   final Map<String, DLNADevice> _deviceList = {};
-  late final _url = Get.parameters['url']!;
-  late final _title = Get.parameters['title'];
+  late final _url = Get.parameters['url'] ?? '';
+  late final _title = (Get.parameters['title'] ?? '').replaceAll(
+    _xmlControlCharRe,
+    '',
+  );
 
   Timer? _timer;
   StreamSubscription<Map<String, DLNADevice>>? _deviceSub;
@@ -33,6 +40,7 @@ class _DLNAPageState extends State<DLNAPage> {
   String? _searchError;
   DLNADevice? _lastDevice;
   String? _lastDeviceKey;
+  String? _castingKey;
 
   @override
   void initState() {
@@ -59,6 +67,8 @@ class _DLNAPageState extends State<DLNAPage> {
     _searchError = null;
     if (!isInit && mounted) {
       _lastDevice = null;
+      _lastDeviceKey = null;
+      _castingKey = null;
       _deviceList.clear();
       setState(() {});
     }
@@ -94,7 +104,9 @@ class _DLNAPageState extends State<DLNAPage> {
       _deviceSub = deviceManager.devices.stream.listen(
         (deviceList) {
           if (mounted) {
-            _deviceList.addAll(deviceList);
+            _deviceList
+              ..clear()
+              ..addAll(deviceList);
             setState(() {});
           }
         },
@@ -122,6 +134,7 @@ class _DLNAPageState extends State<DLNAPage> {
     _stopSearch();
     _lastDevice = null;
     _lastDeviceKey = null;
+    _castingKey = null;
     super.dispose();
   }
 
@@ -170,6 +183,7 @@ class _DLNAPageState extends State<DLNAPage> {
     if (_deviceList.isNotEmpty) {
       final keys = _deviceList.keys.toList();
       return SliverList.builder(
+        addAutomaticKeepAlives: false,
         itemCount: keys.length,
         itemBuilder: (context, index) {
           final key = keys[index];
@@ -182,27 +196,45 @@ class _DLNAPageState extends State<DLNAPage> {
             ),
             subtitle: Text(key),
             onTap: () async {
-              if (isCurr) return;
+              if (_castingKey == key) return;
+              if (_url.isEmpty) {
+                SmartDialog.showToast('无效的投屏地址');
+                return;
+              }
               final prevDevice = _lastDevice;
               final prevKey = _lastDeviceKey;
-              if (prevDevice != null) {
-                unawaited(prevDevice.pause().catchError((_) => ''));
-              }
+              var pausedPrev = false;
+              _castingKey = key;
               _lastDevice = device;
               _lastDeviceKey = key;
               setState(() {});
               try {
                 await device
-                    .setUrl(_url, title: _title ?? '')
+                    .setUrl(_url, title: _title)
                     .timeout(const Duration(seconds: 10));
                 if (!mounted || _lastDeviceKey != key) return;
+                if (prevDevice != null &&
+                    !identical(prevDevice, device) &&
+                    prevKey != key) {
+                  pausedPrev = true;
+                  unawaited(prevDevice.pause().catchError((_) => ''));
+                }
                 await device.play().timeout(const Duration(seconds: 10));
               } catch (_) {
                 if (mounted && _lastDeviceKey == key) {
-                  _lastDevice = prevDevice;
-                  _lastDeviceKey = prevKey;
+                  if (pausedPrev) {
+                    _lastDevice = null;
+                    _lastDeviceKey = null;
+                  } else {
+                    _lastDevice = prevDevice;
+                    _lastDeviceKey = prevKey;
+                  }
                   setState(() {});
                   SmartDialog.showToast('投屏失败，请检查设备连接');
+                }
+              } finally {
+                if (_castingKey == key) {
+                  _castingKey = null;
                 }
               }
             },

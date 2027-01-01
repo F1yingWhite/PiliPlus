@@ -14,6 +14,33 @@ mixin _LiveDMStreamMixin
   bool _hasPrefetched = false;
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+
+  static const int _kLiveDmWindowMs = 100;
+  static const int _kMaxLiveDmPerWindow = 16;
+  final Stopwatch _dmRateWatch = Stopwatch()..start();
+  final List<int> _dmWindowTimestamps = List<int>.filled(
+    _kMaxLiveDmPerWindow,
+    0,
+  );
+  int _dmWindowHead = 0;
+  int _dmWindowCount = 0;
+
+  bool _allowLiveDanmaku() {
+    final now = _dmRateWatch.elapsedMilliseconds;
+    final cutoff = now - _kLiveDmWindowMs;
+    while (_dmWindowCount > 0 && _dmWindowTimestamps[_dmWindowHead] <= cutoff) {
+      _dmWindowHead = (_dmWindowHead + 1) % _kMaxLiveDmPerWindow;
+      _dmWindowCount--;
+    }
+    if (_dmWindowCount >= _kMaxLiveDmPerWindow) {
+      return false;
+    }
+    final tail = (_dmWindowHead + _dmWindowCount) % _kMaxLiveDmPerWindow;
+    _dmWindowTimestamps[tail] = now;
+    _dmWindowCount++;
+    return true;
+  }
 
   late final RxString title = ''.obs;
   late final RxnString onlineCount = RxnString();
@@ -38,6 +65,20 @@ mixin _LiveDMStreamMixin
     _dmRunning = true;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    if (_connectivitySub == null) {
+      try {
+        _connectivitySub = Connectivity().onConnectivityChanged.listen(
+          (results) {
+            if (isClosed || !_dmRunning || _msgStream != null) return;
+            if (results.any((r) => r != ConnectivityResult.none)) {
+              _reconnectAttempt = 0;
+              startLiveMsgStream();
+            }
+          },
+          onError: (_) {},
+        );
+      } catch (_) {}
+    }
     if (!_hasPrefetched && messages.isEmpty) {
       _hasPrefetched = true;
       prefetchDM();
@@ -46,17 +87,18 @@ mixin _LiveDMStreamMixin
     if (_msgStream != null || _fetchingToken) {
       return;
     }
-    if (dmInfo != null) {
-      initDm(dmInfo!);
+    if (dmInfo case final info? when info.hostList.isNotEmpty) {
+      initDm(info);
       return;
     }
+    dmInfo = null;
     _fetchingToken = true;
     LiveHttp.liveRoomGetDanmakuToken(roomId: roomId).then((res) {
       _fetchingToken = false;
       if (isClosed || !_dmRunning || _msgStream != null) {
         return;
       }
-      if (res case Success(:final response)) {
+      if (res case Success(:final response) when response.hostList.isNotEmpty) {
         initDm(dmInfo = response);
       } else {
         _scheduleReconnect();
@@ -70,7 +112,11 @@ mixin _LiveDMStreamMixin
   }
 
   Future<void> initDm(LiveDmInfoData info) async {
-    if (info.hostList.isEmpty || isClosed || !_dmRunning) return;
+    if (isClosed || !_dmRunning) return;
+    if (info.hostList.isEmpty) {
+      _scheduleReconnect();
+      return;
+    }
     _msgStream?.close();
     _msgStream =
         LiveMessageStream(
@@ -104,24 +150,26 @@ mixin _LiveDMStreamMixin
 
   void addDm(dynamic msg, [DanmakuContentItem<DanmakuExtra>? item]) {
     _trimDm();
+    messages.addOnly(msg);
 
     if (plPlayerController.showDanmaku) {
       if (item != null && plPlayerController.enableShowLiveDanmaku.value) {
-        danmakuController?.addDanmaku(item);
+        if (danmakuController case final dmCtrl?) {
+          if (item.selfSend || _allowLiveDanmaku()) {
+            dmCtrl.addDanmaku(item);
+          }
+        }
       }
       if (autoScroll && !disableAutoScroll.value) {
-        messages.add(msg);
-        scrollToBottom();
-        return;
+        _scheduleDmRefresh();
       }
     }
-
-    messages.addOnly(msg);
   }
 
   @pragma('vm:notify-debugger-on-exception')
   void _danmakuListener(dynamic obj) {
     if (isClosed || !_dmRunning) return;
+    if (obj is! Map || obj['cmd'] == null) return;
     _reconnectAttempt = 0;
     try {
       // logger.i(' 原始弹幕消息 ======> ${jsonEncode(obj)}');
@@ -261,6 +309,11 @@ mixin _LiveDMStreamMixin
 
   void stopLiveMsgStream() {
     _dmRunning = false;
+    _connectivitySub?.cancel();
+    _connectivitySub = null;
+    _cancelDmRefreshTimer();
+    _dmWindowHead = 0;
+    _dmWindowCount = 0;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;

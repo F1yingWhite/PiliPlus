@@ -1,14 +1,16 @@
 import 'package:PiliPlus/models/horizontal_video_model.dart';
 import 'package:PiliPlus/models/model_video.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class SeasonArchive extends HorizontalVideoModel {
   SeasonArchive.fromJson(Map<String, dynamic> json) {
-    aid = json['aid'] as int?;
-    bvid = json['bvid'] as String?;
-    cover = json['pic'] as String?;
-    title = json['title'] as String? ?? '';
-    pubdate = json['pubdate'] as int?;
-    duration = (json['duration'] as int?) ?? -1;
+    aid = safeToInt(json['aid']);
+    bvid = safeToString(json['bvid']);
+    cover = safeToString(json['pic']);
+    title = safeToString(json['title']) ?? '';
+    pubdate = safeToInt(json['pubdate']);
+    duration = safeToInt(json['duration']) ?? -1;
     stat = json['stat'] is Map<String, dynamic>
         ? ArchiveStat.fromJson(json['stat'] as Map<String, dynamic>)
         : ArchiveStat.fromJson(const {});
@@ -18,14 +20,14 @@ class SeasonArchive extends HorizontalVideoModel {
 
 class ArchiveOwner extends BaseOwner {
   ArchiveOwner.fromJson(Map<String, dynamic> json) {
-    mid = json['upMid'] as int?;
+    mid = safeToInt(json['upMid']);
     name = '';
   }
 }
 
 class ArchiveStat extends BaseStat {
   ArchiveStat.fromJson(Map<String, dynamic> json) {
-    view = json['view'] as int?;
-    danmu = json['danmaku'] as int?;
+    view = safeToInt(json['view']);
+    danmu = safeToInt(json['danmaku']);
   }
 }

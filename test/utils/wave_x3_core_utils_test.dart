@@ -335,6 +335,9 @@ void main() {
         expect(failedKey, '');
         expect(adapter.requests, hasLength(1));
 
+        // Reset failure cooldown via invalidate() so immediate retry executes.
+        WbiSign.invalidate();
+
         // Next two concurrent calls must share one in-flight request and succeed.
         final gate = Completer<ResponseBody>();
         adapter.handler = (_) => gate.future;

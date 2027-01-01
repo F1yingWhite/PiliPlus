@@ -160,6 +160,7 @@ abstract final class MsgHttp {
     required dynamic path,
     required String bucket,
     required String dir,
+    CancelToken? cancelToken,
   }) async {
     final MultipartFile file;
     try {
@@ -175,6 +176,11 @@ abstract final class MsgHttp {
         'dir': dir,
         'csrf': Accounts.main.csrf,
       }),
+      options: Options(
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 30),
+      ),
+      cancelToken: cancelToken,
     );
     if (res.data case {'code': 0, 'data': final Map resData}) {
       return Success(resData);
@@ -203,6 +209,10 @@ abstract final class MsgHttp {
         'biz': ?biz,
         'csrf': Accounts.main.csrf,
       }),
+      options: Options(
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 30),
+      ),
       cancelToken: cancelToken,
     );
     if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {

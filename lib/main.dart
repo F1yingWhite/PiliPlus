@@ -11,6 +11,8 @@ import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
+import 'package:PiliPlus/pages/setting/pages/display_mode.dart'
+    show DisplayModeHelper;
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
@@ -41,7 +43,6 @@ import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
-import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -110,6 +111,7 @@ EdgeInsets? tmpPadding;
 Orientation? _tmpPaddingOrientation;
 int _tmpPaddingLockCount = 0;
 Timer? _tmpPaddingReleaseTimer;
+final ValueNotifier<int> _tmpPaddingVersion = ValueNotifier<int>(0);
 
 /// Holds [tmpPadding] across all `MyApp._builder` rebuilds while a translucent
 /// overlay (such as `GalleryViewer`) hides system bars, preventing the visible
@@ -136,6 +138,7 @@ void unlockTmpPadding() {
       if (_tmpPaddingLockCount == 0) {
         tmpPadding = null;
         _tmpPaddingOrientation = null;
+        _tmpPaddingVersion.value++;
       }
     });
   }
@@ -144,6 +147,10 @@ void unlockTmpPadding() {
 final ValueNotifier<EdgeInsets> _ohosCutoutPx = ValueNotifier<EdgeInsets>(
   EdgeInsets.zero,
 );
+final Listenable _ohosPaddingListenable = Listenable.merge([
+  _ohosCutoutPx,
+  _tmpPaddingVersion,
+]);
 
 EdgeInsets _parseOhosCutoutPx(Object? raw) {
   if (raw is! Map) return EdgeInsets.zero;
@@ -203,6 +210,12 @@ void main() async {
     PaintingBinding.instance.imageCache
       ..maximumSize = 150
       ..maximumSizeBytes = 48 << 20;
+  } else if (Platform.isAndroid) {
+    // Cap browse imageCache at 64MB on Android (tightened to 36MB during
+    // active video playback).
+    PaintingBinding.instance.imageCache
+      ..maximumSize = 250
+      ..maximumSizeBytes = 64 << 20;
   }
   await Future.wait([
     _initAppPath(),
@@ -225,7 +238,15 @@ void main() async {
     MaxScreenSize.init();
   }
   await Future.wait([
-    CacheManager.ensureInitialized(),
+    () async {
+      try {
+        await CacheManager.ensureInitialized();
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('CacheManager init error: $e');
+        }
+      }
+    }(),
     ?FontUtils.init(),
     if (Pref.dynamicColor) MyApp.initPlatformState(),
   ]);
@@ -253,20 +274,7 @@ void main() async {
         systemNavigationBarContrastEnforced: false,
       ),
     );
-    if (Platform.isAndroid) {
-      FlutterDisplayMode.supported.then((mode) {
-        final String? storageDisplay = GStorage.setting.get(
-          SettingBoxKey.displayMode,
-        );
-        DisplayMode? displayMode;
-        if (storageDisplay != null) {
-          displayMode = mode.firstWhereOrNull(
-            (e) => e.toString() == storageDisplay,
-          );
-        }
-        FlutterDisplayMode.setPreferredMode(displayMode ?? DisplayMode.auto);
-      });
-    } else if (Platform.isIOS) {
+    if (Platform.isIOS) {
       ScreenBrightnessPlatform.instance.setAutoReset(false);
     }
   }
@@ -292,6 +300,10 @@ void main() async {
   }
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (Platform.isAndroid) {
+      unawaited(DisplayModeHelper.applySavedMode());
+    }
+    unawaited(GStorage.ensureDeferredBoxes());
     unawaited(PathUtils.ensureDownloadPath());
     if (Platform.isIOS) {
       IOSPipHelper.init();
@@ -364,48 +376,111 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   static ColorScheme? _light, _dark;
+  static ColorScheme Function(Brightness)? _dynamicSchemeBuilder;
+  static Brightness? _deferredBrightness;
+  static bool _deferredScheduled = false;
 
-  static (ThemeData, ThemeData) getAllTheme() {
-    final dynamicColor = _light != null && _dark != null && Pref.dynamicColor;
+  static ColorScheme? _resolveDynamicColorScheme(Brightness brightness) {
+    if (!Pref.dynamicColor) return null;
+    if (brightness == Brightness.dark) {
+      return _dark ??= _dynamicSchemeBuilder?.call(Brightness.dark);
+    }
+    return _light ??= _dynamicSchemeBuilder?.call(Brightness.light);
+  }
 
-    final ColorScheme lightScheme, darkScheme;
-    if (dynamicColor) {
-      lightScheme = _light!;
-      darkScheme = _dark!;
+  static ThemeData _buildThemeForBrightness(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final dynamicScheme = _resolveDynamicColorScheme(brightness);
+
+    final ColorScheme colorScheme;
+    final bool isDynamic;
+    if (dynamicScheme != null) {
+      colorScheme = dynamicScheme;
+      isDynamic = true;
     } else {
+      isDynamic = false;
       final customColor = Pref.customColor;
       final brandColor =
           colorThemeTypes.elementAtOrNull(customColor)?.color ??
           Color(customColor);
-      final variant = Pref.schemeVariant;
-
-      lightScheme = brandColor.asColorSchemeSeed(variant, .light);
-      darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
+      colorScheme = brandColor.asColorSchemeSeed(
+        Pref.schemeVariant,
+        brightness,
+      );
     }
 
-    final light = ThemeUtils.getThemeData(
-      colorScheme: lightScheme,
-      isDynamic: dynamicColor,
+    final theme = ThemeUtils.getThemeData(
+      isDark: isDark,
+      colorScheme: colorScheme,
+      isDynamic: isDynamic,
     );
-    final dark = ThemeUtils.getThemeData(
-      isDark: true,
-      colorScheme: darkScheme,
-      isDynamic: dynamicColor,
-    );
+    if (isDark) {
+      ThemeUtils.darkTheme = theme;
+    } else {
+      ThemeUtils.lightTheme = theme;
+    }
+    return theme;
+  }
+
+  static (ThemeData, ThemeData) getAllTheme() {
+    _deferredBrightness = null;
     return (
-      ThemeUtils.lightTheme = light,
-      ThemeUtils.darkTheme = dark,
+      _buildThemeForBrightness(Brightness.light),
+      _buildThemeForBrightness(Brightness.dark),
     );
+  }
+
+  static void _scheduleDeferredTheme() {
+    if (_deferredScheduled || _deferredBrightness == null) return;
+    _deferredScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _deferredScheduled = false;
+      ensureDeferredTheme();
+    });
+  }
+
+  static void ensureDeferredTheme() {
+    final deferred = _deferredBrightness;
+    if (deferred == null) return;
+    _deferredBrightness = null;
+    final theme = _buildThemeForBrightness(deferred);
+    final rootController = Get.rootController;
+    if (deferred == Brightness.dark) {
+      rootController.darkTheme = theme;
+      if (ThemeUtils.themeMode != ThemeMode.light) {
+        rootController.update();
+      }
+    } else {
+      rootController.theme = theme;
+      if (ThemeUtils.themeMode != ThemeMode.dark) {
+        rootController.update();
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final (light, dark) = getAllTheme();
+    final themeMode = ThemeUtils.themeMode = Pref.themeMode;
+    final ThemeData light, dark;
+    switch (themeMode) {
+      case ThemeMode.light:
+        _deferredBrightness = Brightness.dark;
+        light = _buildThemeForBrightness(Brightness.light);
+        ThemeUtils.darkTheme = dark = light;
+        _scheduleDeferredTheme();
+      case ThemeMode.dark:
+        _deferredBrightness = Brightness.light;
+        dark = _buildThemeForBrightness(Brightness.dark);
+        ThemeUtils.lightTheme = light = dark;
+        _scheduleDeferredTheme();
+      case ThemeMode.system:
+        (light, dark) = getAllTheme();
+    }
     return GetMaterialApp(
       title: Constants.appName,
       theme: light,
       darkTheme: dark,
-      themeMode: ThemeUtils.themeMode = Pref.themeMode,
+      themeMode: themeMode,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       locale: const Locale("zh", "CN"),
       fallbackLocale: const Locale("zh", "CN"),
@@ -438,31 +513,30 @@ class MyApp extends StatelessWidget {
     final uiScale = Pref.uiScale;
     final mediaQuery = MediaQuery.of(context);
     final textScaler = TextScaler.linear(Pref.defaultTextScale);
-    EdgeInsets? savedTmpPadding = tmpPadding;
-    if (savedTmpPadding != null) {
-      if (_tmpPaddingOrientation != null &&
-          mediaQuery.orientation != _tmpPaddingOrientation) {
-        _tmpPaddingReleaseTimer?.cancel();
-        _tmpPaddingReleaseTimer = null;
-        tmpPadding = null;
-        _tmpPaddingOrientation = null;
-        savedTmpPadding = null;
-      } else if (_tmpPaddingLockCount == 0) {
-        if (_tmpPaddingReleaseTimer == null ||
-            mediaQuery.padding.top > 0 ||
-            mediaQuery.padding.bottom > 0) {
+
+    Widget buildWithCutout(EdgeInsets cutoutPx) {
+      EdgeInsets? savedTmpPadding = tmpPadding;
+      if (savedTmpPadding != null) {
+        if (_tmpPaddingOrientation != null &&
+            mediaQuery.orientation != _tmpPaddingOrientation) {
           _tmpPaddingReleaseTimer?.cancel();
           _tmpPaddingReleaseTimer = null;
           tmpPadding = null;
           _tmpPaddingOrientation = null;
-          if (mediaQuery.padding.top > 0 || mediaQuery.padding.bottom > 0) {
-            savedTmpPadding = null;
+          savedTmpPadding = null;
+        } else if (_tmpPaddingLockCount == 0) {
+          final hasInsets = mediaQuery.padding != EdgeInsets.zero;
+          if (_tmpPaddingReleaseTimer == null || hasInsets) {
+            _tmpPaddingReleaseTimer?.cancel();
+            _tmpPaddingReleaseTimer = null;
+            tmpPadding = null;
+            _tmpPaddingOrientation = null;
+            if (hasInsets) {
+              savedTmpPadding = null;
+            }
           }
         }
       }
-    }
-
-    Widget buildWithCutout(EdgeInsets cutoutPx) {
       final effectiveDpr = mediaQuery.devicePixelRatio * uiScale;
       final cutoutDp = effectiveDpr > 0 && cutoutPx != EdgeInsets.zero
           ? cutoutPx / effectiveDpr
@@ -532,17 +606,22 @@ class MyApp extends StatelessWidget {
     }
 
     if (PlatformUtils.isOhos) {
-      return ValueListenableBuilder<EdgeInsets>(
-        valueListenable: _ohosCutoutPx,
-        builder: (_, EdgeInsets cutoutPx, _) => buildWithCutout(cutoutPx),
+      return ListenableBuilder(
+        listenable: _ohosPaddingListenable,
+        builder: (_, _) => buildWithCutout(_ohosCutoutPx.value),
       );
     }
-    return buildWithCutout(EdgeInsets.zero);
+    return ValueListenableBuilder<int>(
+      valueListenable: _tmpPaddingVersion,
+      builder: (_, _, _) => buildWithCutout(EdgeInsets.zero),
+    );
   }
 
   /// from [DynamicColorBuilderState.initPlatformState]
   static Future<bool> initPlatformState() async {
-    if (_light != null || _dark != null) return true;
+    if (_dynamicSchemeBuilder != null || _light != null || _dark != null) {
+      return true;
+    }
     // Platform messages may fail, so we use a try/catch PlatformException.
     try {
       final colors = await DynamicColorPlugin.channel.invokeMethod(
@@ -554,8 +633,8 @@ class MyApp extends StatelessWidget {
         if (kDebugMode) {
           debugPrint('dynamic_color: Core palette detected.');
         }
-        _light = corePalettes.toColorScheme();
-        _dark = corePalettes.toColorScheme(brightness: Brightness.dark);
+        _dynamicSchemeBuilder = (brightness) =>
+            corePalettes.toColorScheme(brightness: brightness);
         return true;
       }
     } on PlatformException {
@@ -576,8 +655,8 @@ class MyApp extends StatelessWidget {
           debugPrint('dynamic_color: Accent color detected.');
         }
         final variant = Pref.schemeVariant;
-        _light = accentColor.asColorSchemeSeed(variant, .light);
-        _dark = accentColor.asColorSchemeSeed(variant, .dark);
+        _dynamicSchemeBuilder = (brightness) =>
+            accentColor.asColorSchemeSeed(variant, brightness);
         return true;
       }
     } on PlatformException {

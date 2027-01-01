@@ -1,2 +1,6 @@
+-keepattributes InnerClasses,EnclosingMethod,Signature
+-keep class com.github.dart_lang.jni.** { *; }
+-keep class com.github.dart_lang.jni_flutter.** { *; }
 -keep class com.example.piliplus.AndroidHelper { public *; }
 -keep class com.example.piliplus.AndroidHelper$ToDart { public *; }
+-keep class com.alexmercerind.mediakitandroidhelper.** { *; }

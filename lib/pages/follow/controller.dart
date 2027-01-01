@@ -4,6 +4,7 @@ import 'package:PiliPlus/models/common/follow_order_type.dart';
 import 'package:PiliPlus/models/member/tags.dart';
 import 'package:PiliPlus/pages/follow/child/child_controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -23,6 +24,7 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
   late final RxList<MemberTagItemModel> tabs = <MemberTagItemModel>[].obs;
   TabController? tabController;
   final List<TabController> _pendingDisposeControllers = [];
+  final Set<String> _pendingDeleteTags = {};
 
   late final Rx<FollowOrderType> orderType = Pref.followOrderType.obs;
 
@@ -40,15 +42,16 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
   @override
   void onInit() {
     super.onInit();
-    final Map? args = Get.arguments;
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
     final ownerMid = Accounts.main.mid;
-    final int? mid = args?['mid'];
+    final int? mid = safeToInt(args['mid']) ?? safeToInt(Get.parameters['mid']);
     this.mid = mid ?? ownerMid;
     isOwner = ownerMid == this.mid;
     if (isOwner) {
       queryFollowUpTags();
     } else {
-      final String? name = args?['name'];
+      final rawName = args['name'];
+      final String? name = rawName is String ? rawName : rawName?.toString();
       this.name = RxnString(name);
       if (name == null) {
         _queryUserName();
@@ -109,36 +112,63 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
     }
   }
 
+  final Set<int?> _pendingTagIds = {};
+
   Future<void> onUpdateTag(MemberTagItemModel item, String tagName) async {
-    final res = await MemberHttp.updateFollowTag(item.tagid!, tagName);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      item.name = tagName;
-      tabs.refresh();
-      SmartDialog.showToast('修改成功');
-    } else {
-      res.toast();
+    final tagid = item.tagid;
+    if (tagid == null || !_pendingTagIds.add(tagid)) return;
+    try {
+      final res = await MemberHttp.updateFollowTag(tagid, tagName);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        item.name = tagName;
+        tabs.refresh();
+        SmartDialog.showToast('修改成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _pendingTagIds.remove(tagid);
     }
   }
 
   Future<void> onDelTag(int index, int tagid) async {
-    final res = await MemberHttp.delFollowTag(tagid);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      final removeIdx = tabs.indexWhere((e) => e.tagid == tagid);
-      if (removeIdx != -1) {
-        tabs.removeAt(removeIdx);
-        onInitTab();
-        followState.refresh();
+    if (!_pendingTagIds.add(tagid)) return;
+    try {
+      final res = await MemberHttp.delFollowTag(tagid);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        final removeIdx = tabs.indexWhere((e) => e.tagid == tagid);
+        if (removeIdx != -1) {
+          tabs.removeAt(removeIdx);
+          onInitTab();
+          followState.refresh();
+        }
+        final childTag = '$tag$tagid';
+        _pendingDeleteTags.add(childTag);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pendingDeleteTags.remove(childTag) &&
+              Get.isRegistered<FollowChildController>(tag: childTag)) {
+            Get.delete<FollowChildController>(tag: childTag);
+          }
+        });
+        SmartDialog.showToast('删除成功');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast('删除成功');
-    } else {
-      res.toast();
+    } finally {
+      _pendingTagIds.remove(tagid);
     }
   }
 
   @override
   void onClose() {
+    for (final childTag in _pendingDeleteTags) {
+      if (Get.isRegistered<FollowChildController>(tag: childTag)) {
+        Get.delete<FollowChildController>(tag: childTag);
+      }
+    }
+    _pendingDeleteTags.clear();
     for (final controller in _pendingDisposeControllers) {
       controller.dispose();
     }

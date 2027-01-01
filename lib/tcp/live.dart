@@ -158,27 +158,81 @@ class HeartbeatPackage extends AbstractPackage<dynamic> {
 
 typedef _CompressedLivePacketArgs = ({int protocolVer, Uint8List payload});
 
-List<dynamic> _decodeCompressedLivePacket(_CompressedLivePacketArgs args) {
-  final List<int> decompressed;
-  try {
-    switch (args.protocolVer) {
-      case 2:
-        decompressed = zlib.decode(args.payload);
-      case 3:
-        decompressed = Request.brotli.convert(args.payload);
-      default:
-        return const <dynamic>[];
+const int _kMaxCompressedPayloadBytes = 512 * 1024;
+const int _kMaxDecompressedBytes = 4 * 1024 * 1024;
+const int _kMaxSubPacketsPerFrame = 2000;
+
+class _DecompressionLimitException implements Exception {
+  const _DecompressionLimitException();
+}
+
+class _BoundedBytesSink implements Sink<List<int>> {
+  _BoundedBytesSink(this.maxBytes);
+
+  final int maxBytes;
+  final BytesBuilder _builder = BytesBuilder();
+  int _totalBytes = 0;
+
+  @override
+  void add(List<int> chunk) {
+    _totalBytes += chunk.length;
+    if (_totalBytes > maxBytes) {
+      throw const _DecompressionLimitException();
     }
+    _builder.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
+}
+
+Uint8List? _decompressBounded(
+  Converter<List<int>, List<int>> decoder,
+  Uint8List payload,
+) {
+  if (payload.length > _kMaxCompressedPayloadBytes) {
+    return null;
+  }
+  final outputSink = _BoundedBytesSink(_kMaxDecompressedBytes);
+  final inputSink = decoder.startChunkedConversion(outputSink);
+  try {
+    const chunkSize = 16 * 1024;
+    for (var offset = 0; offset < payload.length; offset += chunkSize) {
+      final end = offset + chunkSize < payload.length
+          ? offset + chunkSize
+          : payload.length;
+      inputSink.add(Uint8List.sublistView(payload, offset, end));
+    }
+    inputSink.close();
+    return outputSink.takeBytes();
   } catch (_) {
+    return null;
+  }
+}
+
+List<dynamic> _decodeCompressedLivePacket(_CompressedLivePacketArgs args) {
+  if (args.payload.length > _kMaxCompressedPayloadBytes) {
+    return const <dynamic>[];
+  }
+  final Uint8List? data;
+  switch (args.protocolVer) {
+    case 2:
+      data = _decompressBounded(zlib.decoder, args.payload);
+    case 3:
+      data = _decompressBounded(Request.brotli, args.payload);
+    default:
+      return const <dynamic>[];
+  }
+  if (data == null) {
     return const <dynamic>[];
   }
 
-  final data = decompressed is Uint8List
-      ? decompressed
-      : Uint8List.fromList(decompressed);
   final messages = <dynamic>[];
   var offset = 0;
-  while (offset < data.length) {
+  var subPacketCount = 0;
+  while (offset < data.length && subPacketCount < _kMaxSubPacketsPerFrame) {
     if (data.length - offset < PackageHeaderRes.fixedHeaderSize) {
       break;
     }
@@ -190,6 +244,7 @@ List<dynamic> _decodeCompressedLivePacket(_CompressedLivePacketArgs args) {
         offset + totalSize > data.length) {
       break;
     }
+    subPacketCount++;
     try {
       final msgBody = jsonDecode(
         utf8.decode(
@@ -222,14 +277,27 @@ class LiveMessageStream {
   });
 
   static final _zlib = ZLibDecoder();
+  static const int _maxPendingAsync = 64;
+  static const Duration _kAuthTimeout = Duration(seconds: 10);
+  static const Duration _kServerActivityTimeout = Duration(seconds: 65);
 
   bool _active = true;
   WebSocketChannel? _channel;
+  WebSocketChannel? _connectingChannel;
   StreamSubscription? _socketSubscription;
   Timer? _timer;
+  Timer? _authTimer;
+  DateTime? _lastServerActivity;
   Future<void> _decodeQueue = Future<void>.value();
   int _pendingAsyncCount = 0;
   static const String logTag = "LiveStreamService";
+
+  static void _closeChannelSink(WebSocketChannel? channel) {
+    if (channel == null) return;
+    try {
+      unawaited(channel.sink.close().catchError((_) {}));
+    } catch (_) {}
+  }
 
   Future<void> init() async {
     final authPackage = AuthPackage(
@@ -254,15 +322,25 @@ class LiveMessageStream {
       Future<WebSocketChannel?> getSocket() async {
         for (final server in servers) {
           if (!_active) return null;
+          WebSocketChannel? channel;
           try {
-            final channel = WebSocketChannel.connect(Uri.parse(server));
-            await channel.ready;
+            channel = WebSocketChannel.connect(Uri.parse(server));
+            _connectingChannel = channel;
+            await channel.ready.timeout(const Duration(seconds: 10));
+            if (_connectingChannel == channel) {
+              _connectingChannel = null;
+            }
             if (!_active) {
-              channel.sink.close();
+              _closeChannelSink(channel);
               return null;
             }
             return channel;
-          } catch (_) {}
+          } catch (_) {
+            if (_connectingChannel == channel) {
+              _connectingChannel = null;
+            }
+            _closeChannelSink(channel);
+          }
         }
         throw Exception("all servers connect failed");
       }
@@ -290,6 +368,17 @@ class LiveMessageStream {
         onError: (_) => handleDrop(),
       );
       _channel?.sink.add(authPackage.marshal());
+      _authTimer?.cancel();
+      _authTimer = Timer(_kAuthTimeout, () {
+        _authTimer = null;
+        if (!_active) return;
+        if (kDebugMode) logger.w("$logTag auth timeout $hashCode");
+        final wasActive = _active;
+        close();
+        if (wasActive) {
+          onDisconnect?.call();
+        }
+      });
     } catch (e) {
       if (_active) {
         final cb = onDisconnect;
@@ -312,6 +401,7 @@ class LiveMessageStream {
   }
 
   void _enqueueAsync(FutureOr<void> Function() task) {
+    if (!_active || _pendingAsyncCount >= _maxPendingAsync) return;
     _pendingAsyncCount++;
     _decodeQueue = _decodeQueue
         .then((_) async {
@@ -320,14 +410,17 @@ class LiveMessageStream {
         })
         .catchError((_) {})
         .whenComplete(() {
-          _pendingAsyncCount--;
+          if (_pendingAsyncCount > 0) {
+            _pendingAsyncCount--;
+          }
         });
   }
 
   @pragma('vm:notify-debugger-on-exception')
   void _processingData(Uint8List data) {
     var offset = 0;
-    while (offset < data.length) {
+    var subPacketCount = 0;
+    while (offset < data.length && subPacketCount < _kMaxSubPacketsPerFrame) {
       if (!_active) return;
       final subHeader = PackageHeaderRes.fromBytesData(
         Uint8List.sublistView(data, offset),
@@ -337,6 +430,7 @@ class LiveMessageStream {
           offset + subHeader.totalSize > data.length) {
         break;
       }
+      subPacketCount++;
       if (_eventListeners.isNotEmpty) {
         try {
           final msgBody = jsonDecode(
@@ -358,30 +452,28 @@ class LiveMessageStream {
   @pragma('vm:notify-debugger-on-exception')
   void _decodeSyncPacket(int protocolVer, int headerSize, Uint8List data) {
     if (!_active) return;
-    final List<int> decompressedData;
-    try {
-      switch (protocolVer) {
-        case 0:
-        case 1:
-          _processingData(data);
-          return;
-        case 2:
-          decompressedData = _zlib.convert(
-            Uint8List.sublistView(data, headerSize),
-          );
-        case 3:
-          decompressedData = Request.brotli.convert(
-            Uint8List.sublistView(data, headerSize),
-          );
-        default:
-          return;
-      }
-      _processingData(
-        decompressedData is Uint8List
-            ? decompressedData
-            : Uint8List.fromList(decompressedData),
-      );
-    } catch (_) {}
+    final Uint8List? decompressedData;
+    switch (protocolVer) {
+      case 0:
+      case 1:
+        _processingData(data);
+        return;
+      case 2:
+        decompressedData = _decompressBounded(
+          _zlib,
+          Uint8List.sublistView(data, headerSize),
+        );
+      case 3:
+        decompressedData = _decompressBounded(
+          Request.brotli,
+          Uint8List.sublistView(data, headerSize),
+        );
+      default:
+        return;
+    }
+    if (decompressedData != null) {
+      _processingData(decompressedData);
+    }
   }
 
   Future<void> _heartBeat() async {
@@ -391,12 +483,25 @@ class LiveMessageStream {
       return;
     }
     if (kDebugMode) logger.i("$logTag 直播间信息流认证成功 $hashCode");
+    _lastServerActivity ??= DateTime.now();
     int heartBeatCount = 1;
     _timer ??= Timer.periodic(const Duration(seconds: 30), (timer) {
       if (!_active) {
         if (kDebugMode) logger.i("$logTag heartBeat inactive $hashCode");
         timer.cancel();
         close();
+        return;
+      }
+      final lastActivity = _lastServerActivity;
+      if (lastActivity != null &&
+          DateTime.now().difference(lastActivity) > _kServerActivityTimeout) {
+        if (kDebugMode) logger.w("$logTag server activity timeout $hashCode");
+        timer.cancel();
+        final wasActive = _active;
+        close();
+        if (wasActive) {
+          onDisconnect?.call();
+        }
         return;
       }
       if (kDebugMode) logger.i("$logTag heartBeat $hashCode");
@@ -411,6 +516,12 @@ class LiveMessageStream {
         _channel?.sink.add(package.marshal());
       } catch (_) {
         timer.cancel();
+        final wasActive = _active;
+        close();
+        if (wasActive) {
+          onDisconnect?.call();
+        }
+        return;
       }
       heartBeatCount++;
     });
@@ -423,20 +534,72 @@ class LiveMessageStream {
   @pragma('vm:notify-debugger-on-exception')
   void onData(dynamic data) {
     if (!_active || data is! Uint8List) return;
-    final header = PackageHeaderRes.fromBytesData(data);
-    if (header != null) {
-      //心跳包回复不用处理
-      if (header.operationCode == 3) return;
-      if (header.operationCode == 8) {
-        _heartBeat();
+    var offset = 0;
+    while (_active &&
+        data.length - offset >= PackageHeaderRes.fixedHeaderSize) {
+      final header = PackageHeaderRes.fromBytesData(
+        Uint8List.sublistView(data, offset),
+      );
+      if (header == null ||
+          header.totalSize < header.headerSize ||
+          offset + header.totalSize > data.length) {
+        break;
       }
+      _lastServerActivity = DateTime.now();
+      final end = offset + header.totalSize;
+      //心跳包回复不用处理
+      if (header.operationCode == 3) {
+        offset = end;
+        continue;
+      }
+      if (header.operationCode == 8) {
+        var authOk = true;
+        if (offset + header.headerSize < end) {
+          try {
+            final decoded = jsonDecode(
+              utf8.decode(
+                Uint8List.sublistView(data, offset + header.headerSize, end),
+              ),
+            );
+            if (decoded is Map &&
+                decoded['code'] != null &&
+                decoded['code'] != 0) {
+              authOk = false;
+            }
+          } catch (_) {
+            authOk = false;
+          }
+        }
+        if (authOk) {
+          _authTimer?.cancel();
+          _authTimer = null;
+          _heartBeat();
+          offset = end;
+          continue;
+        }
+        final wasActive = _active;
+        close();
+        if (wasActive) {
+          onDisconnect?.call();
+        }
+        return;
+      }
+      final packetLength = header.totalSize;
       final isLargeCompressed =
-          (header.protocolVer == 3 && data.length >= 2048) ||
-          (header.protocolVer == 2 && data.length >= 4096);
+          (header.protocolVer == 3 && packetLength >= 2048) ||
+          (header.protocolVer == 2 && packetLength >= 4096);
       if (isLargeCompressed) {
-        if (header.headerSize >= data.length) return;
+        final payloadLength = end - (offset + header.headerSize);
+        if (payloadLength <= 0 || payloadLength > _kMaxCompressedPayloadBytes) {
+          offset = end;
+          continue;
+        }
+        if (_pendingAsyncCount >= _maxPendingAsync) {
+          offset = end;
+          continue;
+        }
         final payload = Uint8List.fromList(
-          Uint8List.sublistView(data, header.headerSize),
+          Uint8List.sublistView(data, offset + header.headerSize, end),
         );
         final protocolVer = header.protocolVer;
         _enqueueAsync(() async {
@@ -450,28 +613,45 @@ class LiveMessageStream {
             _dispatchMessage(msgBody);
           }
         });
-        return;
+        offset = end;
+        continue;
       }
+      final packetSlice = Uint8List.sublistView(data, offset, end);
       if (_pendingAsyncCount > 0) {
-        final copy = Uint8List.fromList(data);
+        if (_pendingAsyncCount >= _maxPendingAsync) {
+          offset = end;
+          continue;
+        }
+        final copy = Uint8List.fromList(packetSlice);
         final protocolVer = header.protocolVer;
         final headerSize = header.headerSize;
         _enqueueAsync(() => _decodeSyncPacket(protocolVer, headerSize, copy));
-        return;
+        offset = end;
+        continue;
       }
-      _decodeSyncPacket(header.protocolVer, header.headerSize, data);
+      _decodeSyncPacket(header.protocolVer, header.headerSize, packetSlice);
+      offset = end;
     }
   }
 
   void close() {
     _active = false;
     if (kDebugMode) logger.i("$logTag close $hashCode");
+    _authTimer?.cancel();
+    _authTimer = null;
+    _lastServerActivity = null;
     _timer?.cancel();
     _timer = null;
     _eventListeners.clear();
     _socketSubscription?.cancel();
     _socketSubscription = null;
-    _channel?.sink.close();
+    final connecting = _connectingChannel;
+    _connectingChannel = null;
+    _closeChannelSink(connecting);
+    final channel = _channel;
     _channel = null;
+    _closeChannelSink(channel);
+    _decodeQueue = Future<void>.value();
+    _pendingAsyncCount = 0;
   }
 }

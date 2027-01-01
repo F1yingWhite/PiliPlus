@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class PgcTriple {
   num? coin;
   num? coinNumber;
@@ -18,12 +21,12 @@ class PgcTriple {
   });
 
   factory PgcTriple.fromJson(Map<String, dynamic> json) => PgcTriple(
-    coin: json["coin"],
-    coinNumber: json["coin_number"],
-    favorite: json["favorite"],
-    fmid: json["fmid"],
-    follow: json["follow"],
-    like: json["like"],
-    relation: json["relation"],
+    coin: safeToNum(json["coin"]),
+    coinNumber: safeToNum(json["coin_number"]),
+    favorite: safeToInt(json["favorite"]),
+    fmid: safeToInt(json["fmid"]),
+    follow: safeToInt(json["follow"]),
+    like: safeToInt(json["like"]),
+    relation: safeToBool(json["relation"]),
   );
 }

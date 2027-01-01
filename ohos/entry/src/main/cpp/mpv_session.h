@@ -19,8 +19,9 @@ namespace bilimpv {
 
 struct Event {
     std::string kind;
+    // For "error" / "audio-error", carries observed HTTP status (403/410) when > 0, else -1.
     double request = -1;
-    double position = 0;
+    double position = -1;
     int errorCode = 0;
 };
 
@@ -128,8 +129,10 @@ struct Session {
     bool diagnostics = true;
     std::mutex preloadMutex;
     bool preloading = false;
+    bool adoptQueued = false;
     uint64_t preloadHook = 0;
     std::atomic<bool> requiresExternalAudio{false};
+    std::mutex configMutex;
     bool trackBackupsConfigured = false;
     std::string shaderCacheDir;
     std::string activeCacheProfile;
@@ -144,6 +147,7 @@ struct Session {
     std::mutex stateMutex;
     Snapshot state;
     std::deque<Event> events;
+    int lastHttpStatus = 0;
     std::thread eventThread;
     // Owned by eventThread only. No application playback clock is maintained.
     uint64_t nextReply = 1;
@@ -179,6 +183,7 @@ std::shared_ptr<Session> BuildSession(
     const std::string &shaderCacheDir = "",
     uint32_t nativeId = 0,
     std::function<std::function<void(uint32_t)>(const std::weak_ptr<Session> &)> makeNotify = nullptr);
+void StartEventLoop(const std::shared_ptr<Session> &session);
 void AdoptNative(const std::shared_ptr<Session> &session, uint64_t surface, bool autoPlay = false);
 void OpenNative(const std::shared_ptr<Session> &session, const std::string &video,
                 const std::string &audio, const std::vector<std::string> &headers,

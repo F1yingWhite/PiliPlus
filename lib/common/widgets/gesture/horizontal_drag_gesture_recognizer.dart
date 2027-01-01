@@ -83,11 +83,10 @@ bool _computeHitSlop(
     case .invertedStylus:
     case .unknown:
     case .touch:
-      return globalDistanceMoved > settings.touchSlop! &&
-          _calcAngle(initialPosition!, lastPosition);
     case .trackpad:
-      return globalDistanceMoved > settings.touchSlop! &&
-          _calcAngle(initialPosition!, lastPosition);
+      return initialPosition != null &&
+          globalDistanceMoved > (settings.touchSlop ?? kTouchSlop) &&
+          _calcAngle(initialPosition, lastPosition);
   }
 }
 
@@ -102,7 +101,9 @@ double _calcDeviceTouchSlop() {
   final view = PlatformDispatcher.instance.views.firstOrNull;
   if (view == null) return kTouchSlop;
   final physicalTouchSlop = view.gestureSettings.physicalTouchSlop;
-  return physicalTouchSlop == null
-      ? kTouchSlop
-      : physicalTouchSlop / view.devicePixelRatio;
+  if (physicalTouchSlop == null) return kTouchSlop;
+  final dpr = view.devicePixelRatio > 0 && view.devicePixelRatio.isFinite
+      ? view.devicePixelRatio
+      : 1.0;
+  return physicalTouchSlop / dpr;
 }

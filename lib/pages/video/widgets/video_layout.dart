@@ -219,8 +219,10 @@ class _RenderVideoLayout extends RenderBox
             rightWidth = clampDouble(rightWidth, 360, 425);
             playerWidth = math.max(0.0, maxWidth - rightWidth);
           }
-          playerHeight =
-              math.max(0.0, playerWidth - padding.left) / Style.aspectRatio16x9;
+          playerHeight = math.min(
+            math.max(0.0, maxHeight - appBarSize.height - padding.bottom),
+            math.max(0.0, playerWidth - padding.left) / Style.aspectRatio16x9,
+          );
         }
 
         final player = this.player;
@@ -312,6 +314,16 @@ class _RenderVideoLayout extends RenderBox
               (_layoutType == .SH
                   ? playerHeight * Style.aspectRatio16x9
                   : playerHeight / Style.aspectRatio16x9);
+          if (_layoutType == .SH) {
+            final minRightWidth = math.min(
+              maxWidth * 0.32,
+              300.0 + padding.right,
+            );
+            playerWidth = math.min(
+              playerWidth,
+              math.max(0.0, maxWidth - minRightWidth),
+            );
+          }
           rightWidth = math.max(0.0, maxWidth - playerWidth);
         }
         final player = this.player;

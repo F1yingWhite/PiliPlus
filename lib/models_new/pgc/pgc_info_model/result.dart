@@ -11,6 +11,7 @@ import 'package:PiliPlus/models_new/pgc/pgc_info_model/stat.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/up_info.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/user_status.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:collection/collection.dart';
 
 class PgcInfoModel {
@@ -103,21 +104,21 @@ class PgcInfoModel {
   });
 
   factory PgcInfoModel.fromJson(Map<String, dynamic> json) => PgcInfoModel(
-    actors: json['actors'] as String?,
+    actors: safeToString(json['actors']),
     areas: json['areas'] is List
         ? (json['areas'] as List)
               .whereType<Map<String, dynamic>>()
               .map(Area.fromJson)
               .toList()
         : null,
-    cover: json['cover'] as String?,
+    cover: safeToString(json['cover']),
     episodes: json['episodes'] is List
         ? (json['episodes'] as List)
               .whereType<Map<String, dynamic>>()
               .map(EpisodeItem.fromJson)
               .toList()
         : null,
-    evaluate: json['evaluate'] as String?,
+    evaluate: safeToString(json['evaluate']),
     mediaId: safeToInt(json['media_id']),
     newEp: json['new_ep'] is Map<String, dynamic>
         ? NewEp.fromJson(json['new_ep'] as Map<String, dynamic>)
@@ -129,7 +130,7 @@ class PgcInfoModel {
         ? Rating.fromJson(json['rating'] as Map<String, dynamic>)
         : null,
     seasonId: safeToInt(json['season_id']),
-    seasonTitle: json['season_title'] as String?,
+    seasonTitle: safeToString(json['season_title']),
     sections: json['section'] is List
         ? (json['section'] as List)
               .whereType<Map<String, dynamic>>()
@@ -139,8 +140,8 @@ class PgcInfoModel {
     stat: json['stat'] is Map<String, dynamic>
         ? PgcStat.fromJson(json['stat'] as Map<String, dynamic>)
         : null,
-    subtitle: json['subtitle'] as String?,
-    title: json['title'] as String?,
+    subtitle: safeToString(json['subtitle']),
+    title: safeToString(json['title']),
     type: safeToInt(json['type']),
     upInfo: json['up_info'] is Map<String, dynamic>
         ? UpInfo.fromJson(json['up_info'] as Map<String, dynamic>)

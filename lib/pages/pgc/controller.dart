@@ -94,7 +94,9 @@ class PgcController
         list1[i].addAll(list2[i]);
       }
     }
-    timelineState.value = Success(list1 ?? list2);
+    timelineState.value = Success(
+      (list1 != null && list1.isNotEmpty) ? list1 : list2,
+    );
   }
 
   // 我的订阅

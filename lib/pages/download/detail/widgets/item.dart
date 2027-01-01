@@ -118,90 +118,94 @@ class _DetailItemState extends State<DetailItem> {
     final cid = entry.source?.cid ?? entry.pageData?.cid;
     final canDel = onDelete != null;
     final enableMultiSelect = controller.enableMultiSelect.value;
-    void onLongPress() => canDel && !enableMultiSelect
-        ? showDialog(
-            context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: .hardEdge,
-              contentPadding: const .symmetric(vertical: 12),
-              children: [
+    void onLongPress() {
+      if (!canDel || enableMultiSelect) return;
+      final hostContext = context;
+      showDialog(
+        context: hostContext,
+        builder: (_) => SimpleDialog(
+          clipBehavior: .hardEdge,
+          contentPadding: const .symmetric(vertical: 12),
+          children: [
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                if (!hostContext.mounted) return;
+                showConfirmDialog(
+                  context: hostContext,
+                  title: const Text('确定删除该视频？'),
+                  onConfirm: onDelete,
+                );
+              },
+              child: const Text('删除'),
+            ),
+            DialogOption(
+              onPressed: () => _onUpdate(
+                () => downloadService.downloadDanmaku(
+                  entry: entry,
+                  isUpdate: true,
+                ),
+              ),
+              child: const Text('更新弹幕'),
+            ),
+            if (entry.segments != null)
+              DialogOption(
+                onPressed: () {
+                  Get.back();
+                  if (!hostContext.mounted) return;
+                  showSegmentsDetail(hostContext);
+                },
+                child: const Text('空降片段'),
+              ),
+            if (entry.isCompleted) ...[
+              if (PlatformUtils.isOhos && !entry.audioOnly)
                 DialogOption(
                   onPressed: () {
                     Get.back();
-                    showConfirmDialog(
-                      context: context,
-                      title: const Text('确定删除该视频？'),
-                      onConfirm: onDelete,
-                    );
+                    OhosAvMuxHelper.showExportSheet(entry);
                   },
-                  child: const Text('删除'),
+                  child: const Text('导出 MP4'),
+                ),
+              if (entry.ep != null)
+                DialogOption(
+                  onPressed: () => _onUpdate(
+                    () => downloadService.updatePgcSegmentsAndVolume(entry),
+                  ),
+                  child: const Text('更新空降、音量均衡'),
+                )
+              else ...[
+                DialogOption(
+                  onPressed: () => _onUpdate(
+                    () => downloadService.updateUgcSeasonInfo(
+                      entry,
+                      refresh: true,
+                    ),
+                  ),
+                  child: const Text('更新合集信息'),
                 ),
                 DialogOption(
                   onPressed: () => _onUpdate(
-                    () => downloadService.downloadDanmaku(
-                      entry: entry,
-                      isUpdate: true,
-                    ),
+                    () => downloadService.updateUgcSegments(entry),
                   ),
-                  child: const Text('更新弹幕'),
+                  child: const Text('更新空降片段'),
                 ),
-                if (entry.segments != null)
-                  DialogOption(
-                    onPressed: () {
-                      Get.back();
-                      showSegmentsDetail(context);
-                    },
-                    child: const Text('空降片段'),
+                DialogOption(
+                  onPressed: () => _onUpdate(
+                    () => downloadService.updateUgcVolume(entry),
                   ),
-                if (entry.isCompleted) ...[
-                  if (PlatformUtils.isOhos && !entry.audioOnly)
-                    DialogOption(
-                      onPressed: () {
-                        Get.back();
-                        OhosAvMuxHelper.showExportSheet(entry);
-                      },
-                      child: const Text('导出 MP4'),
-                    ),
-                  if (entry.ep != null)
-                    DialogOption(
-                      onPressed: () => _onUpdate(
-                        () => downloadService.updatePgcSegmentsAndVolume(entry),
-                      ),
-                      child: const Text('更新空降、音量均衡'),
-                    )
-                  else ...[
-                    DialogOption(
-                      onPressed: () => _onUpdate(
-                        () => downloadService.updateUgcSeasonInfo(
-                          entry,
-                          refresh: true,
-                        ),
-                      ),
-                      child: const Text('更新合集信息'),
-                    ),
-                    DialogOption(
-                      onPressed: () => _onUpdate(
-                        () => downloadService.updateUgcSegments(entry),
-                      ),
-                      child: const Text('更新空降片段'),
-                    ),
-                    DialogOption(
-                      onPressed: () => _onUpdate(
-                        () => downloadService.updateUgcVolume(entry),
-                      ),
-                      child: const Text('更新音量均衡'),
-                    ),
-                  ],
-                  DialogOption(
-                    onPressed: () =>
-                        _onUpdate(() => downloadService.updatePlayInfo(entry)),
-                    child: const Text('更新字幕、分段信息'),
-                  ),
-                ],
+                  child: const Text('更新音量均衡'),
+                ),
               ],
-            ),
-          )
-        : null;
+              DialogOption(
+                onPressed: () =>
+                    _onUpdate(() => downloadService.updatePlayInfo(entry)),
+                child: const Text('更新字幕、分段信息'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     final coverUri = File(
       path.join(entry.entryDirPath, PathUtils.coverName),

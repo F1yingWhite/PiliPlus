@@ -59,12 +59,12 @@ class LiveController extends CommonListController
 
   @override
   bool customHandleResponse(bool isRefresh, Success response) {
+    final res = response.response;
+    if (res is LiveIndexData && res.hasMore == 0) {
+      isEnd = true;
+    }
     if (isRefresh) {
-      final res = response.response;
       if (res is LiveIndexData) {
-        if (res.hasMore == 0) {
-          isEnd = true;
-        }
         topState.value = Pair(
           first: res.followItem,
           second: res.areaItem,
@@ -127,7 +127,19 @@ class LiveController extends CommonListController
       final idx = response.areaItem?.cardData?.areaEntranceV3?.list?.indexWhere(
         (e) => e.areaV2Id == areaId && e.areaV2ParentId == parentAreaId,
       );
-      areaIndex.value = (idx != null && idx >= 0) ? idx + 1 : 0;
+      if (idx != null && idx >= 0) {
+        areaIndex.value = idx + 1;
+      } else if (areaIndex.value != 0) {
+        areaIndex.value = 0;
+        areaId = null;
+        parentAreaId = null;
+        sortType = null;
+        newTags = null;
+        tagIndex.value = 0;
+        onReload();
+      } else {
+        areaIndex.value = 0;
+      }
     }
   }
 

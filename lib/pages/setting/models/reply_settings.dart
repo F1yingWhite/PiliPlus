@@ -34,7 +34,9 @@ List<SettingsModel> get replySettings => [
     subtitle: '0行为不折叠',
     leading: const Icon(Icons.compress),
     getTrailing: (theme) => Text(
-      '${ReplyItemGrpc.replyLengthLimit}行',
+      ReplyItemGrpc.replyLengthLimit == null
+          ? '不折叠'
+          : '${ReplyItemGrpc.replyLengthLimit}行',
       style: theme.textTheme.titleSmall,
     ),
     onTap: _showReplyLengthDialog,
@@ -138,7 +140,7 @@ List<SettingsModel> get replySettings => [
 ];
 
 void _showReplyLengthDialog(BuildContext context, VoidCallback setState) {
-  String replyLengthLimit = ReplyItemGrpc.replyLengthLimit.toString();
+  String replyLengthLimit = (ReplyItemGrpc.replyLengthLimit ?? 0).toString();
   showDialog(
     context: context,
     builder: (context) => AlertDialog(
@@ -161,15 +163,15 @@ void _showReplyLengthDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = int.parse(replyLengthLimit);
-              Get.back();
-              ReplyItemGrpc.replyLengthLimit = val == 0 ? null : val;
-              await GStorage.setting.put(SettingBoxKey.replyLengthLimit, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = int.tryParse(replyLengthLimit);
+            if (val == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            Get.back();
+            ReplyItemGrpc.replyLengthLimit = val == 0 ? null : val;
+            await GStorage.setting.put(SettingBoxKey.replyLengthLimit, val);
+            setState();
           },
           child: const Text('确定'),
         ),
@@ -224,12 +226,12 @@ Future<void> _showReplyAtBlockDialog(
         ),
         TextButton(
           onPressed: () {
-            try {
-              final count = int.parse(countStr!);
-              onChanged(count > 0 ? count : null);
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final count = int.tryParse(countStr ?? '');
+            if (count == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            onChanged(count > 0 ? count : null);
           },
           child: const Text('确认'),
         ),

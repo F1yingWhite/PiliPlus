@@ -24,10 +24,25 @@ class LikeDetailPage extends StatefulWidget {
 }
 
 class _LikeDetailPageState extends State<LikeDetailPage> {
-  final LikeDetailController _controller = Get.put(
-    LikeDetailController(),
-    tag: Utils.generateRandomString(8),
-  );
+  final String _tag = Utils.generateRandomString(8);
+  late final LikeDetailController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.put(
+      LikeDetailController(),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<LikeDetailController>(tag: _tag)) {
+      Get.delete<LikeDetailController>(tag: _tag);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,13 +80,16 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
           ),
         );
       case Success(:final response):
+        final dividerColor = theme.colorScheme.outlineVariant.withValues(
+          alpha: theme.colorScheme.surface == Colors.black ? 0.35 : 0.25,
+        );
         final Widget content;
         if (response != null && response.isNotEmpty) {
           final divider = Divider(
             indent: 72,
             endIndent: 20,
             height: 6,
-            color: Colors.grey.withValues(alpha: 0.1),
+            color: dividerColor,
           );
           content = SliverList.separated(
             addAutomaticKeepAlives: false,
@@ -94,7 +112,7 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
               SliverToBoxAdapter(
                 child: Divider(
                   height: 1,
-                  color: Colors.grey.withValues(alpha: 0.1),
+                  color: dividerColor,
                 ),
               ),
               content,
@@ -118,7 +136,7 @@ class _LikeDetailPageState extends State<LikeDetailPage> {
             PiliScheme.routePushFromUrl(_controller.uri!);
           }
         },
-        title: Text('${card.business}: ${card.title}'),
+        title: Text('${card.business ?? ''}: ${card.title ?? ''}'),
       ),
     );
   }

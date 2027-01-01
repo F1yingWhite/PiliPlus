@@ -18,7 +18,6 @@
 // ignore_for_file: library_private_types_in_public_api
 
 import 'package:PiliPlus/common/widgets/slotted_helper.dart';
-import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
 import 'package:flutter/widgets.dart';
 
@@ -108,11 +107,7 @@ class _RenderVideoVLayout extends RenderBox
     if (appBar != null) {
       final appBarSize = Size(
         maxWidth,
-        isFullScreen
-            ? size.isPortrait
-                  ? padding.top
-                  : 0.0
-            : padding.top,
+        isFullScreen ? 0.0 : padding.top,
       );
       appBar.layout(BoxConstraints.tight(appBarSize));
       setOffset(appBar, .zero);

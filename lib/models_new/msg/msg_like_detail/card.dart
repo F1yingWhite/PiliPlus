@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MsgLikeDetailCard {
   String? business;
   String? title;
@@ -9,7 +11,7 @@ class MsgLikeDetailCard {
 
   factory MsgLikeDetailCard.fromJson(Map<String, dynamic> json) =>
       MsgLikeDetailCard(
-        business: json['business'] as String?,
-        title: json['title'] as String?,
+        business: safeToString(json['business']),
+        title: safeToString(json['title']),
       );
 }

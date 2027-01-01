@@ -179,6 +179,12 @@ class VideoReplyReplyController extends ReplyController
 
   @override
   Future<void> onReload() {
+    _cancelReplyTimer();
+    _inflightReply = null;
+    showReplyTree = false;
+    replyTree.value = null;
+    progress.value = 0;
+    removedReply.clear();
     if (loadingState.value.isSuccess) {
       index.value = null;
     }
@@ -261,11 +267,13 @@ class VideoReplyReplyController extends ReplyController
 
   Timer? _replyTimer;
   Future<void>? _inflightReply;
+  int _fetchGen = 0;
   final progress = RxDouble(0);
 
   bool get inFetchReply => _replyTimer != null || _inflightReply != null;
 
   void _cancelReplyTimer() {
+    _fetchGen++;
     _replyTimer?.cancel();
     _replyTimer = null;
   }
@@ -281,6 +289,7 @@ class VideoReplyReplyController extends ReplyController
   }
 
   Future<void> _fetchNextReply() async {
+    final gen = _fetchGen;
     final prevPage = page;
     final prevOffset = nextOffset;
     final hadFoldCard = foldCard != null;
@@ -292,9 +301,11 @@ class VideoReplyReplyController extends ReplyController
         await queryData(false);
       }
     } finally {
-      _inflightReply = null;
+      if (gen == _fetchGen) {
+        _inflightReply = null;
+      }
     }
-    if (!isClosed) {
+    if (!isClosed && gen == _fetchGen) {
       if (isEnd && foldCard == null) {
         buildTree();
       } else {
@@ -337,26 +348,36 @@ class VideoReplyReplyController extends ReplyController
 
   @override
   void queryBySort() {
-    if (showReplyTree) return;
+    if (showReplyTree || sortType.value == ReplySortType.select) return;
+    final wasFetching = inFetchReply;
+    _cancelReplyTimer();
+    if (wasFetching) {
+      _inflightReply = null;
+      isLoading = false;
+    }
     super.queryBySort();
   }
 
   @override
   Future<void> onRefresh() async {
-    if (showReplyTree) return Future.syncValue(null);
-    if (_inflightReply != null) {
-      await _inflightReply;
-      if (isClosed || showReplyTree) return;
-    }
+    final inflight = _inflightReply;
     _cancelReplyTimer();
+    _inflightReply = null;
+    if (inflight != null) {
+      await inflight;
+      if (isClosed) return;
+    }
+    showReplyTree = false;
     replyTree.value = null;
     progress.value = 0;
+    removedReply.clear();
     return super.onRefresh();
   }
 
   @override
   void onClose() {
     _cancelReplyTimer();
+    _inflightReply = null;
     listController.dispose();
     super.onClose();
   }

@@ -1,8 +1,10 @@
 // edit from package:dio_cookie_manager
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/constants.dart';
+import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -10,6 +12,7 @@ import 'package:PiliPlus/utils/accounts/api_type.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:collection/collection.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -55,9 +58,13 @@ class AccountManager extends Interceptor {
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final path = options.path;
 
+    if (options.extra['account'] is NoAccount || _skipCookie(options.uri)) {
+      return handler.next(options);
+    }
+
     final account = _bindRequestAccount(options);
 
-    if (account is NoAccount || _skipCookie(path)) return handler.next(options);
+    if (account is NoAccount) return handler.next(options);
 
     if (!account.isLogin && path == Api.heartBeat) {
       return handler.reject(
@@ -101,23 +108,38 @@ class AccountManager extends Interceptor {
           .then((cookies) {
             final previousCookies = options.headers[HttpHeaders.cookieHeader];
             final mergedCookies = <String, Cookie>{};
-            if (previousCookies is String && previousCookies.isNotEmpty) {
-              for (final raw in previousCookies.split(';')) {
-                final trimmed = raw.trim();
-                if (trimmed.isEmpty) continue;
-                try {
-                  final cookie = Cookie.fromSetCookieValue(trimmed);
-                  mergedCookies[cookie.name] = cookie;
-                } catch (_) {}
+            void addPreviousCookies() {
+              if (previousCookies is String && previousCookies.isNotEmpty) {
+                for (final raw in previousCookies.split(';')) {
+                  final trimmed = raw.trim();
+                  if (trimmed.isEmpty) continue;
+                  try {
+                    final cookie = Cookie.fromSetCookieValue(trimmed);
+                    mergedCookies[cookie.name] = cookie;
+                  } catch (_) {}
+                }
               }
             }
-            for (final cookie in cookies) {
-              mergedCookies[cookie.name] = cookie;
+
+            final preferJarCookies =
+                options.extra['_rt'] != null || options.extra['_rd'] == true;
+            if (preferJarCookies) {
+              addPreviousCookies();
+              for (final cookie in cookies) {
+                mergedCookies[cookie.name] = cookie;
+              }
+            } else {
+              for (final cookie in cookies) {
+                mergedCookies[cookie.name] = cookie;
+              }
+              addPreviousCookies();
             }
             final newCookies = getCookies(mergedCookies.values.toList());
-            options.headers[HttpHeaders.cookieHeader] = newCookies.isNotEmpty
-                ? newCookies
-                : '';
+            if (newCookies.isNotEmpty) {
+              options.headers[HttpHeaders.cookieHeader] = newCookies;
+            } else {
+              options.headers.remove(HttpHeaders.cookieHeader);
+            }
             handler.next(options);
           })
           .catchError((Object e, StackTrace s) {
@@ -143,6 +165,28 @@ class AccountManager extends Interceptor {
     }
   }
 
+  static const _riskRecoveryCooldown = Duration(seconds: 60);
+  static final Map<int, DateTime> _last412RecoveryAt = <int, DateTime>{};
+
+  static void _trigger412Recovery(Account account) {
+    final now = DateTime.now();
+    final key = account.mid;
+    final last = _last412RecoveryAt[key];
+    if (last != null && now.difference(last) < _riskRecoveryCooldown) {
+      return;
+    }
+    _last412RecoveryAt[key] = now;
+    WbiSign.invalidate();
+    account.activated = false;
+    if (account is AnonymousAccount) {
+      unawaited(
+        account.refreshBuvid().then((_) => Request.buvidActive(account)),
+      );
+    } else {
+      unawaited(Request.buvidActive(account));
+    }
+  }
+
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     final options = err.requestOptions;
@@ -154,6 +198,9 @@ class AccountManager extends Interceptor {
 
     if (err.response case final res?) {
       if (_boundRequestAccount(options) case final account?) {
+        if (res.statusCode == 412) {
+          _trigger412Recovery(account);
+        }
         _saveCookies(account, res).then(
           (_) => handler.next(err),
           onError: (Object e, StackTrace s) => handler.next(
@@ -223,6 +270,14 @@ class AccountManager extends Interceptor {
     return true;
   }
 
+  static Future<void> saveResponseCookies(Response response) async {
+    if (_boundRequestAccount(response.requestOptions) case final account?) {
+      try {
+        await _saveCookies(account, response);
+      } catch (_) {}
+    }
+  }
+
   static Future<void> _saveCookies(Account account, Response response) async {
     final setCookies = response.headers[HttpHeaders.setCookieHeader];
     if (setCookies == null || setCookies.isEmpty) {
@@ -245,11 +300,14 @@ class AccountManager extends Interceptor {
     final isRedirectRequest = statusCode >= 300 && statusCode < 400;
     final originalUri = response.requestOptions.uri;
     final realUri = originalUri.resolveUri(response.realUri);
-    final redirectUris = isRedirectRequest && locations.isNotEmpty
-        ? locations
-              .map((location) => response.realUri.resolve(location))
-              .toList(growable: false)
-        : const <Uri>[];
+    final redirectUris = <Uri>[];
+    if (isRedirectRequest && locations.isNotEmpty) {
+      for (final location in locations) {
+        try {
+          redirectUris.add(realUri.resolve(location));
+        } catch (_) {}
+      }
+    }
     final targetUris = <Uri>[realUri, ...redirectUris];
     List<Map<String, String>>? beforeSnapshots;
     if (account is LoginAccount) {
@@ -282,8 +340,27 @@ class AccountManager extends Interceptor {
     }
   }
 
-  static bool _skipCookie(String path) {
-    return path.contains('hdslb.com') || path.contains('biliimg.com');
+  static bool _matchesDomain(String host, String domain) {
+    return host == domain || host.endsWith('.$domain');
+  }
+
+  static bool _skipCookie(Uri uri) {
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    if (_matchesDomain(host, 'bilivideo.com') ||
+        _matchesDomain(host, 'bilivideo.cn') ||
+        _matchesDomain(host, 'bilivideo.net') ||
+        _matchesDomain(host, 'akamaized.net') ||
+        _matchesDomain(host, 'hdslb.com') ||
+        _matchesDomain(host, 'biliimg.com')) {
+      return true;
+    }
+    final isBilibiliHost =
+        _matchesDomain(host, 'bilibili.com') ||
+        _matchesDomain(host, 'biligame.com') ||
+        _matchesDomain(host, 'b23.tv') ||
+        _matchesDomain(host, 'bili2233.cn');
+    return !isBilibiliHost;
   }
 
   static Account _findAccount(String path) => ApiType.loginApi.contains(path)
@@ -301,13 +378,16 @@ class AccountManager extends Interceptor {
     if (account is! Account ||
         account is NoAccount ||
         path.startsWith(HttpString.appBaseUrl) ||
-        _skipCookie(path)) {
+        _skipCookie(options.uri)) {
       return null;
     }
     return account;
   }
 
   static Future<String> dioError(DioException error) async {
+    if (error.response?.statusCode == 412) {
+      return '请求被风控拦截(412)，请稍后重试';
+    }
     switch (error.type) {
       case .badCertificate:
         return '证书有误！';

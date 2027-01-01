@@ -20,6 +20,7 @@ class MemberDynamicsController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     offset = '';
     return super.onRefresh();
   }
@@ -34,9 +35,15 @@ class MemberDynamicsController
 
   @override
   List<DynamicItemModel>? getDataList(DynamicsDataModel response) {
-    offset = response.offset?.isNotEmpty == true ? response.offset! : '-1';
-    if (response.hasMore == false) {
+    final nextOffset = response.offset;
+    if (response.hasMore == false ||
+        nextOffset == null ||
+        nextOffset.isEmpty ||
+        nextOffset == offset) {
       isEnd = true;
+      offset = '-1';
+    } else {
+      offset = nextOffset;
     }
     return response.items;
   }
@@ -48,51 +55,69 @@ class MemberDynamicsController
         mid: mid,
       );
 
+  final Set<String> _pendingRemoveIds = {};
+  final Set<String> _pendingTopIds = {};
+
   Future<void> onRemove(dynamic dynamicId) async {
-    final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (loadingState.value case Success(response: final list?)) {
-        list.removeWhere((item) => item.idStr == dynamicId);
-        loadingState.refresh();
+    final id = dynamicId?.toString();
+    if (id == null || !_pendingRemoveIds.add(id)) return;
+    try {
+      final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        if (loadingState.value case Success(response: final list?)) {
+          list.removeWhere((item) => item.idStr == dynamicId);
+          loadingState.refresh();
+        }
+        SmartDialog.showToast('删除成功');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast('删除成功');
-    } else {
-      res.toast();
+    } finally {
+      _pendingRemoveIds.remove(id);
     }
   }
 
   Future<void> onSetTop(bool isTop, Object dynamicId) async {
-    final res = await (isTop
-        ? DynamicsHttp.rmTop(dynamicId: dynamicId)
-        : DynamicsHttp.setTop(dynamicId: dynamicId));
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (loadingState.value case Success(response: final list?)
-          when list.isNotEmpty) {
-        if (isTop) {
-          list[0].modules
-            ..moduleTag = null
-            ..moduleAuthor?.isTop = false;
-          loadingState.refresh();
-        } else {
-          final idx = list.indexWhere((item) => item.idStr == dynamicId);
-          if (idx != -1) {
-            list[0].modules
-              ..moduleTag = null
-              ..moduleAuthor?.isTop = false;
-            final item = list.removeAt(idx);
-            item.modules
-              ..moduleTag = ModuleTag(text: '置顶')
-              ..moduleAuthor?.isTop = true;
-            list.insert(0, item);
-            loadingState.refresh();
+    final id = dynamicId.toString();
+    if (!_pendingTopIds.add(id)) return;
+    try {
+      final res = await (isTop
+          ? DynamicsHttp.rmTop(dynamicId: dynamicId)
+          : DynamicsHttp.setTop(dynamicId: dynamicId));
+      if (isClosed) return;
+      if (res.isSuccess) {
+        if (loadingState.value case Success(response: final list?)
+            when list.isNotEmpty) {
+          if (isTop) {
+            final idx = list.indexWhere((e) => e.idStr == dynamicId);
+            if (idx != -1) {
+              list[idx].modules
+                ..moduleTag = null
+                ..moduleAuthor?.isTop = false;
+              loadingState.refresh();
+            }
+          } else {
+            final idx = list.indexWhere((item) => item.idStr == dynamicId);
+            if (idx != -1) {
+              list[0].modules
+                ..moduleTag = null
+                ..moduleAuthor?.isTop = false;
+              final item = list.removeAt(idx);
+              item.modules
+                ..moduleTag = ModuleTag(text: '置顶')
+                ..moduleAuthor?.isTop = true;
+              list.insert(0, item);
+              loadingState.refresh();
+            }
           }
         }
+        SmartDialog.showToast(isTop ? '取消置顶成功' : '置顶成功');
+      } else {
+        res.toast();
       }
-      SmartDialog.showToast(isTop ? '取消置顶成功' : '置顶成功');
-    } else {
-      res.toast();
+    } finally {
+      _pendingTopIds.remove(id);
     }
   }
 }

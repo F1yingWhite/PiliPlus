@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class SpaceSsMeta {
   String? cover;
   String? name;
@@ -16,10 +19,10 @@ class SpaceSsMeta {
   });
 
   factory SpaceSsMeta.fromJson(Map<String, dynamic> json) => SpaceSsMeta(
-    cover: json["cover"],
-    name: json["name"],
-    ptime: json["ptime"],
-    total: json["total"],
+    cover: safeToString(json["cover"]),
+    name: safeToString(json["name"]),
+    ptime: safeToInt(json["ptime"]),
+    total: safeToInt(json["total"]),
     seasonId: json["season_id"],
     seriesId: json["series_id"],
   );

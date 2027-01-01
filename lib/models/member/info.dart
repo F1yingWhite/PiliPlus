@@ -1,6 +1,8 @@
 import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class MemberInfoModel {
   MemberInfoModel({
@@ -33,13 +35,13 @@ class MemberInfoModel {
 
   MemberInfoModel.fromJson(Map<String, dynamic> json) {
     mid = safeToInt(json['mid']);
-    name = json['name'];
-    sex = json['sex'];
-    face = json['face'];
-    sign = json['sign'];
+    name = safeToString(json['name']);
+    sex = safeToString(json['sex']);
+    face = safeToString(json['face']);
+    sign = safeToString(json['sign']);
     level = safeToInt(json['level']);
-    isFollowed = json['is_followed'];
-    topPhoto = json['top_photo'];
+    isFollowed = safeToBool(json['is_followed']);
+    topPhoto = safeToString(json['top_photo']);
     official = json['official'] is Map<String, dynamic>
         ? BaseOfficialVerify.fromJson(json['official'])
         : null;
@@ -77,9 +79,9 @@ class LiveRoom {
   LiveRoom.fromJson(Map<String, dynamic> json) {
     roomStatus = safeToInt(json['roomStatus']);
     liveStatus = safeToInt(json['liveStatus']);
-    url = json['url'];
-    title = json['title'];
-    cover = json['cover'];
+    url = safeToString(json['url']);
+    title = safeToString(json['title']);
+    cover = safeToString(json['cover']);
     roomId = safeToInt(json['roomid']);
     roundStatus = safeToInt(json['roundStatus']);
     watchedShow = json['watched_show'] is Map<String, dynamic>

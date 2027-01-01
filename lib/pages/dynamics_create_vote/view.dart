@@ -28,6 +28,7 @@ class CreateVotePage extends StatefulWidget {
 }
 
 class _CreateVotePageState extends State<CreateVotePage> {
+  late final String _tag = Utils.generateRandomString(8);
   late final CreateVoteController _controller;
   late final imagePicker = ImagePicker();
 
@@ -38,8 +39,14 @@ class _CreateVotePageState extends State<CreateVotePage> {
     super.initState();
     _controller = Get.put(
       CreateVoteController(widget.voteId),
-      tag: Utils.generateRandomString(8),
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    Get.delete<CreateVoteController>(tag: _tag);
+    super.dispose();
   }
 
   @override
@@ -120,7 +127,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
                             onPickImg: () => EasyThrottle.throttle(
                               'picImg',
                               const Duration(milliseconds: 500),
-                              () => _onPickImg(i),
+                              () => _onPickImg(e),
                             ),
                             initialValue: e.optDesc,
                             onChanged: (value) => _controller
@@ -433,7 +440,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
     },
   );
 
-  Future<void> _onPickImg(int index) async {
+  Future<void> _onPickImg(Option option) async {
     try {
       final pickedFile = await imagePicker.pickImage(
         imageQuality: 100,
@@ -448,7 +455,7 @@ class _CreateVotePageState extends State<CreateVotePage> {
           }
           return;
         }
-        _controller.onUpload(index, path).whenComplete(() {
+        _controller.onUpload(option, path).whenComplete(() {
           if (PlatformUtils.isMobile) {
             File(path).tryDel();
           }

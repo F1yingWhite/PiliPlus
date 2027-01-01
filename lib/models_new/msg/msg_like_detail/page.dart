@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+
 class MsgLikeDetailPage {
   bool? isEnd;
 
@@ -5,6 +7,6 @@ class MsgLikeDetailPage {
 
   factory MsgLikeDetailPage.fromJson(Map<String, dynamic> json) =>
       MsgLikeDetailPage(
-        isEnd: json['is_end'] as bool?,
+        isEnd: safeToBool(json['is_end']),
       );
 }

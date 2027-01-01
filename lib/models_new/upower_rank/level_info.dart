@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class LevelInfo {
   int? privilegeType;
   String? name;
@@ -6,8 +9,8 @@ class LevelInfo {
   LevelInfo({this.privilegeType, this.name, this.memberTotal});
 
   factory LevelInfo.fromJson(Map<String, dynamic> json) => LevelInfo(
-    privilegeType: json['privilege_type'] as int?,
-    name: json['name'] as String?,
-    memberTotal: json['member_total'] as int?,
+    privilegeType: safeToInt(json['privilege_type']),
+    name: safeToString(json['name']),
+    memberTotal: safeToInt(json['member_total']),
   );
 }

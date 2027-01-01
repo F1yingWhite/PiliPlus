@@ -21,15 +21,34 @@ class ZonePage extends StatefulWidget {
 
 class _ZonePageState extends State<ZonePage>
     with AutomaticKeepAliveClientMixin, GridMixin {
+  static final Map<String, int> _refCounts = {};
+
   late final ZoneController controller;
+  late final String _tag;
 
   @override
   void initState() {
+    super.initState();
+    _tag = '${widget.rid}${widget.seasonType}';
+    _refCounts[_tag] = (_refCounts[_tag] ?? 0) + 1;
     controller = Get.put(
       ZoneController(rid: widget.rid, seasonType: widget.seasonType),
-      tag: '${widget.rid}${widget.seasonType}',
+      tag: _tag,
     );
-    super.initState();
+  }
+
+  @override
+  void dispose() {
+    final remaining = (_refCounts[_tag] ?? 1) - 1;
+    if (remaining <= 0) {
+      _refCounts.remove(_tag);
+      if (Get.isRegistered<ZoneController>(tag: _tag)) {
+        Get.delete<ZoneController>(tag: _tag);
+      }
+    } else {
+      _refCounts[_tag] = remaining;
+    }
+    super.dispose();
   }
 
   @override

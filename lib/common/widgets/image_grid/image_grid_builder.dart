@@ -21,7 +21,7 @@ import 'dart:math' as math;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart'
     show ImageModel;
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
 import 'package:flutter/gestures.dart'
     show TapGestureRecognizer, LongPressGestureRecognizer;
 import 'package:flutter/rendering.dart'
@@ -50,6 +50,7 @@ class ImageGridBuilder extends RenderObjectWidget {
   const ImageGridBuilder({
     super.key,
     required this.picArr,
+    this.heroTagPrefix,
     required this.onTap,
     required this.onSecondaryTapUp,
     required this.onLongPressStart,
@@ -57,6 +58,7 @@ class ImageGridBuilder extends RenderObjectWidget {
   });
 
   final List<ImageModel> picArr;
+  final String? heroTagPrefix;
   final ValueChanged<int> onTap;
   final OnShowMenu? onSecondaryTapUp;
   final OnShowMenu? onLongPressStart;
@@ -64,7 +66,9 @@ class ImageGridBuilder extends RenderObjectWidget {
   builder;
 
   @protected
-  bool updateShouldRebuild(ImageGridBuilder oldWidget) => true;
+  bool updateShouldRebuild(ImageGridBuilder oldWidget) =>
+      oldWidget.heroTagPrefix != heroTagPrefix ||
+      !listEquals(oldWidget.picArr, picArr);
 
   @override
   ImageGridRenderObjectElement createElement() =>
@@ -474,17 +478,11 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
 
   @override
   void update(ImageGridBuilder newWidget) {
+    final oldWidget = widget as ImageGridBuilder;
     super.update(newWidget);
-    final multiChildRenderObjectWidget = widget as ImageGridBuilder;
     assert(widget == newWidget);
-    // _children = updateChildren(
-    //   _children,
-    //   multiChildRenderObjectWidget.children,
-    //   forgottenChildren: _forgottenChildren,
-    // );
-    // _forgottenChildren.clear();
     renderObject._updateCallback(_rebuildWithConstraints);
-    if (newWidget.updateShouldRebuild(multiChildRenderObjectWidget)) {
+    if (newWidget.updateShouldRebuild(oldWidget)) {
       _needsBuild = true;
       renderObject.scheduleLayoutCallback();
     }
@@ -516,7 +514,9 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
   @override
   void unmount() {
     renderObject._callback = null;
-    // _lastPicArr = null;
+    _previousLayoutInfo = null;
+    _previousPicArr = null;
+    _previousHeroTagPrefix = null;
     super.unmount();
   }
 
@@ -524,6 +524,8 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
   // during layout. The `_previousLayoutInfo` value is compared to the new one
   // to determine whether [LayoutBuilderBase.builder] needs to be called.
   BoxConstraints? _previousLayoutInfo;
+  List<ImageModel>? _previousPicArr;
+  String? _previousHeroTagPrefix;
   bool _needsBuild = true;
 
   static const double _maxWidth = 525.0;
@@ -577,33 +579,31 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
     );
   }
 
-  // List<ImageModel>? _lastPicArr;
-  // BoxConstraints? _lastLayoutInfo;
-
-  // static bool _isSameConstraints(
-  //   BoxConstraints? lastLayoutInfo,
-  //   BoxConstraints layoutInfo,
-  // ) {
-  //   return lastLayoutInfo != null &&
-  //       (lastLayoutInfo == layoutInfo ||
-  //           (lastLayoutInfo.maxWidth >= _maxWidth &&
-  //               layoutInfo.maxWidth >= _maxWidth));
-  // }
+  static bool _isSameConstraints(
+    BoxConstraints? lastLayoutInfo,
+    BoxConstraints layoutInfo,
+  ) {
+    return lastLayoutInfo != null &&
+        (lastLayoutInfo == layoutInfo ||
+            (lastLayoutInfo.maxWidth >= _maxWidth &&
+                layoutInfo.maxWidth >= _maxWidth));
+  }
 
   void _rebuildWithConstraints(Constraints _) {
     final layoutInfo = renderObject.layoutInfo;
-    // final lastLayoutInfo = _lastLayoutInfo;
-    // _lastLayoutInfo = layoutInfo;
-
     final widget = this.widget as ImageGridBuilder;
     final picArr = widget.picArr;
-    // final lastPicArr = _lastPicArr;
-    // _lastPicArr = picArr;
+    final heroTagPrefix = widget.heroTagPrefix;
 
-    // if (_isSameConstraints(lastLayoutInfo, layoutInfo) &&
-    //     listEquals(lastPicArr, picArr)) {
-    //   return;
-    // }
+    final shouldRebuild =
+        _needsBuild ||
+        renderObject.imageGridInfo == null ||
+        !_isSameConstraints(_previousLayoutInfo, layoutInfo) ||
+        _previousHeroTagPrefix != heroTagPrefix ||
+        !listEquals(_previousPicArr, picArr);
+    if (!shouldRebuild) {
+      return;
+    }
 
     @pragma('vm:notify-debugger-on-exception')
     void updateChildCallback() {
@@ -668,15 +668,13 @@ class ImageGridRenderObjectElement extends RenderObjectElement {
       } finally {
         _needsBuild = false;
         _previousLayoutInfo = layoutInfo;
+        _previousPicArr = picArr;
+        _previousHeroTagPrefix = heroTagPrefix;
         _forgottenChildren.clear();
       }
     }
 
-    final VoidCallback? callback =
-        _needsBuild || (layoutInfo != _previousLayoutInfo)
-        ? updateChildCallback
-        : null;
-    owner!.buildScope(this, callback);
+    owner!.buildScope(this, updateChildCallback);
   }
 }
 

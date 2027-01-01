@@ -18,6 +18,7 @@ class PlDanmaku extends StatefulWidget {
   final bool isPipMode;
   final bool isFullScreen;
   final bool isFileSource;
+  final String? entryDirPath;
 
   const PlDanmaku({
     super.key,
@@ -26,6 +27,7 @@ class PlDanmaku extends StatefulWidget {
     this.isPipMode = false,
     required this.isFullScreen,
     required this.isFileSource,
+    this.entryDirPath,
   });
 
   @override
@@ -48,6 +50,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
       widget.cid,
       playerController,
       widget.isFileSource,
+      entryDirPath: widget.entryDirPath,
     );
     if (playerController.enableShowDanmaku.value) {
       if (widget.isFileSource) {
@@ -96,6 +99,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
         widget.cid,
         playerController,
         widget.isFileSource,
+        entryDirPath: widget.entryDirPath,
       );
       if (playerController.enableShowDanmaku.value) {
         if (widget.isFileSource) {
@@ -106,10 +110,23 @@ class _PlDanmakuState extends State<PlDanmaku> {
           );
         }
       }
-    } else if (widget.cid != oldWidget.cid) {
+    } else if (widget.cid != oldWidget.cid ||
+        widget.entryDirPath != oldWidget.entryDirPath) {
       latestAddedPosition = -1;
       _controller?.clear();
-      _plDanmakuController.reset(widget.cid);
+      _plDanmakuController.reset(
+        widget.cid,
+        entryDirPath: widget.entryDirPath,
+      );
+      if (playerController.enableShowDanmaku.value) {
+        if (widget.isFileSource) {
+          _plDanmakuController.initFileDmIfNeeded();
+        } else {
+          _plDanmakuController.queryDanmaku(
+            DmUtils.calcSegment(playerController.positionInMilliseconds),
+          );
+        }
+      }
     }
     if (oldWidget.notFullscreen != widget.notFullscreen &&
         !DanmakuOptions.sameFontScale) {
@@ -153,6 +170,10 @@ class _PlDanmakuState extends State<PlDanmaku> {
     int currentPosition = position.inMilliseconds;
     currentPosition -= currentPosition % 100; //取整百的毫秒数
     if (currentPosition == latestAddedPosition) {
+      return;
+    }
+    if (!_plDanmakuController.isSegmentLoaded(currentPosition)) {
+      _plDanmakuController.getCurrentDanmaku(currentPosition);
       return;
     }
     final int startPosition;
@@ -270,11 +291,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       if (dpr > 2.0) {
         return MediaQuery(
-          data: MediaQueryData(
-            devicePixelRatio: 2.0,
-            textScaler: MediaQuery.textScalerOf(context),
-            boldText: MediaQuery.boldTextOf(context),
-          ),
+          data: MediaQuery.of(context).copyWith(devicePixelRatio: 2.0),
           child: screen,
         );
       }

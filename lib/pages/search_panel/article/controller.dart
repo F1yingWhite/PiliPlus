@@ -31,9 +31,10 @@ class SearchArticleController
   void jump2Article() {
     String? cvid = _cvRegExp.matchAsPrefix(keyword)?.group(2);
     if (cvid != null) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => ArticlePage.toArticlePage(id: cvid, type: .read),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed) return;
+        ArticlePage.toArticlePage(id: cvid, type: .read);
+      });
     }
   }
 

@@ -1,6 +1,8 @@
+import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -23,11 +25,16 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   @override
   void initState() {
     super.initState();
-    final Map<String, dynamic> args = Get.arguments;
-    key = args['key'];
-    title = args['title'];
-    final List? cache = GStorage.setting.get(key);
-    list = (args['defaultBars'] as List<EnumWithLabel>)
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    key = args['key'] is String ? args['key'] as String : '';
+    title = args['title'] is String ? args['title'] as String : '';
+    final rawCache = key.isNotEmpty ? GStorage.setting.get(key) : null;
+    final List? cache = rawCache is List ? rawCache : null;
+    final rawBars = args['defaultBars'];
+    final defaultBars = rawBars is List
+        ? rawBars.whereType<EnumWithLabel>()
+        : const <EnumWithLabel>[];
+    list = defaultBars
         .map((e) => Pair(first: e, second: cache?.contains(e.index) ?? true))
         .toList();
     if (cache != null && cache.isNotEmpty) {
@@ -44,10 +51,11 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final viewPad = MediaQuery.viewPaddingOf(context);
-    padding = .only(top: 10, right: viewPad.right + 34, bottom: viewPad.bottom);
+    padding = .only(top: 10, right: 34, bottom: viewPad.bottom);
   }
 
   void saveEdit() {
+    if (key.isEmpty || list.isEmpty) return;
     final selected = list
         .where((e) => e.second)
         .map((e) => e.first.index)
@@ -60,10 +68,20 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
     SmartDialog.showToast('保存成功，下次启动时生效');
   }
 
-  void onReset() {
+  Future<void> onReset() async {
+    final confirmed = await showConfirmDialog(
+      context: context,
+      title: const Text('提示'),
+      content: Text(
+        title.isNotEmpty ? '确定将$title重置为默认布局？' : '确定重置为默认布局？',
+      ),
+    );
+    if (!confirmed || !mounted) return;
     Get.back();
-    GStorage.setting.delete(key);
-    SmartDialog.showToast('重置成功，下次启动时生效');
+    if (key.isNotEmpty) {
+      GStorage.setting.delete(key);
+      SmartDialog.showToast('重置成功，下次启动时生效');
+    }
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
@@ -73,6 +91,12 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (key.isEmpty || list.isEmpty) {
+      return SimpleScaffold(
+        appBar: AppBar(title: Text('$title编辑')),
+        body: const Center(child: Text('参数无效')),
+      );
+    }
     return SimpleScaffold(
       appBar: AppBar(
         title: Text('$title编辑'),
@@ -82,30 +106,32 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
           const SizedBox(width: 12),
         ],
       ),
-      body: ReorderableListView(
-        onReorderItem: onReorderItem,
-        proxyDecorator: proxyDecorator,
-        footer: Padding(
-          padding: padding,
-          child: const Align(
-            alignment: Alignment.centerRight,
-            child: Text('*长按拖动排序'),
+      body: ViewSafeArea.horizontal(
+        child: ReorderableListView(
+          onReorderItem: onReorderItem,
+          proxyDecorator: proxyDecorator,
+          footer: Padding(
+            padding: padding,
+            child: const Align(
+              alignment: Alignment.centerRight,
+              child: Text('*长按拖动排序'),
+            ),
           ),
+          children: list
+              .map(
+                (e) => CheckboxListTile(
+                  key: ValueKey(e.hashCode),
+                  value: e.second,
+                  onChanged: (bool? value) {
+                    e.second = value!;
+                    setState(() {});
+                  },
+                  title: Text(e.first.label),
+                  secondary: const Icon(Icons.drag_indicator_rounded),
+                ),
+              )
+              .toList(),
         ),
-        children: list
-            .map(
-              (e) => CheckboxListTile(
-                key: ValueKey(e.hashCode),
-                value: e.second,
-                onChanged: (bool? value) {
-                  e.second = value!;
-                  setState(() {});
-                },
-                title: Text(e.first.label),
-                secondary: const Icon(Icons.drag_indicator_rounded),
-              ),
-            )
-            .toList(),
       ),
     );
   }

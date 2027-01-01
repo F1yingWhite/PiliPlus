@@ -1,3 +1,8 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
+String? _safeString(dynamic value) => value is String ? value : null;
+
 sealed class BiliDownloadMediaInfo {
   const BiliDownloadMediaInfo();
 
@@ -60,37 +65,37 @@ class Type1 extends BiliDownloadMediaInfo {
   });
 
   factory Type1.fromJson(Map<String, dynamic> json) => Type1(
-    availablePeriodMilli: (json['available_period_milli'] as int?) ?? 0,
-    description: (json['description'] as String?) ?? '',
-    format: (json['format'] as String?) ?? '',
-    from: json['from'] as String?,
-    intact: (json['intact'] as bool?) ?? false,
-    isDownloaded: (json['is_downloaded'] as bool?) ?? false,
-    isResolved: (json['is_resolved'] as bool?) ?? false,
-    marlinToken: (json['marlin_token'] as String?) ?? '',
-    needLogin: (json['need_login'] as bool?) ?? false,
-    needVip: (json['need_vip'] as bool?) ?? false,
-    parseTimestampMilli: (json['parse_timestamp_milli'] as int?) ?? 0,
+    availablePeriodMilli: safeToInt(json['available_period_milli']) ?? 0,
+    description: _safeString(json['description']) ?? '',
+    format: _safeString(json['format']) ?? '',
+    from: _safeString(json['from']),
+    intact: safeToBool(json['intact']) ?? false,
+    isDownloaded: safeToBool(json['is_downloaded']) ?? false,
+    isResolved: safeToBool(json['is_resolved']) ?? false,
+    marlinToken: _safeString(json['marlin_token']) ?? '',
+    needLogin: safeToBool(json['need_login']) ?? false,
+    needVip: safeToBool(json['need_vip']) ?? false,
+    parseTimestampMilli: safeToInt(json['parse_timestamp_milli']) ?? 0,
     playerCodecConfigList: json['player_codec_config_list'] is List
         ? (json['player_codec_config_list'] as List<dynamic>)
               .whereType<Map<String, dynamic>>()
               .map(Type1PlayerCodecConfig.fromJson)
               .toList()
         : const [],
-    playerError: (json['player_error'] as int?) ?? 0,
-    quality: (json['quality'] as int?) ?? 0,
+    playerError: safeToInt(json['player_error']) ?? 0,
+    quality: safeToInt(json['quality']) ?? 0,
     segmentList: json['segment_list'] is List
         ? (json['segment_list'] as List<dynamic>)
               .whereType<Map<String, dynamic>>()
               .map(Type1Segment.fromJson)
               .toList()
         : const [],
-    timeLength: (json['time_length'] as int?) ?? 0,
-    typeTag: json['type_tag'] as String?,
-    userAgent: json['user_agent'] as String?,
-    referer: json['referer'] as String?,
-    videoCodecId: (json['video_codec_id'] as int?) ?? 0,
-    videoProject: (json['video_project'] as bool?) ?? false,
+    timeLength: safeToInt(json['time_length']) ?? 0,
+    typeTag: _safeString(json['type_tag']),
+    userAgent: _safeString(json['user_agent']),
+    referer: _safeString(json['referer']),
+    videoCodecId: safeToInt(json['video_codec_id']) ?? 0,
+    videoProject: safeToBool(json['video_project']) ?? false,
   );
 
   @override
@@ -132,8 +137,8 @@ class Type1PlayerCodecConfig {
 
   factory Type1PlayerCodecConfig.fromJson(Map<String, dynamic> json) =>
       Type1PlayerCodecConfig(
-        player: (json['player'] as String?) ?? '',
-        useIjkMediaCodec: (json['use_ijk_media_codec'] as bool?) ?? false,
+        player: _safeString(json['player']) ?? '',
+        useIjkMediaCodec: safeToBool(json['use_ijk_media_codec']) ?? false,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -165,12 +170,12 @@ class Type1Segment {
     backupUrls: json['backup_urls'] is List
         ? (json['backup_urls'] as List<dynamic>).whereType<String>().toList()
         : const [],
-    bytes: (json['bytes'] as int?) ?? 0,
-    duration: (json['duration'] as int?) ?? 0,
-    md5: (json['md5'] as String?) ?? '',
-    metaUrl: (json['meta_url'] as String?) ?? '',
-    order: (json['order'] as int?) ?? 0,
-    url: (json['url'] as String?) ?? '',
+    bytes: safeToInt(json['bytes']) ?? 0,
+    duration: safeToInt(json['duration']) ?? 0,
+    md5: _safeString(json['md5']) ?? '',
+    metaUrl: _safeString(json['meta_url']) ?? '',
+    order: safeToInt(json['order']) ?? 0,
+    url: _safeString(json['url']) ?? '',
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -206,7 +211,7 @@ class Type2 extends BiliDownloadMediaInfo {
   };
 
   factory Type2.fromJson(Map<String, dynamic> json) => Type2(
-    duration: (json['duration'] as int?) ?? 0,
+    duration: safeToInt(json['duration']) ?? 0,
     video: json['video'] is List
         ? (json['video'] as List<dynamic>)
               .whereType<Map<String, dynamic>>()
@@ -219,8 +224,8 @@ class Type2 extends BiliDownloadMediaInfo {
               .map(Type2File.fromJson)
               .toList()
         : null,
-    userAgent: json['user_agent'] as String?,
-    referer: json['referer'] as String?,
+    userAgent: _safeString(json['user_agent']),
+    referer: _safeString(json['referer']),
   );
 
   @override
@@ -263,20 +268,20 @@ class Type2File {
   });
 
   factory Type2File.fromJson(Map<String, dynamic> json) => Type2File(
-    id: (json['id'] as int?) ?? 0,
-    baseUrl: (json['base_url'] as String?) ?? '',
+    id: safeToInt(json['id']) ?? 0,
+    baseUrl: _safeString(json['base_url']) ?? '',
     backupUrl: json['backup_url'] is List
         ? (json['backup_url'] as List<dynamic>).whereType<String>().toList()
         : null,
-    bandwidth: (json['bandwidth'] as int?) ?? 0,
-    codecid: (json['codecid'] as int?) ?? 0,
-    size: (json['size'] as int?) ?? 0,
-    md5: (json['md5'] as String?) ?? '',
-    noRexcode: (json['no_rexcode'] as bool?) ?? false,
-    frameRate: json['frame_rate'] as String? ?? '',
-    width: (json['width'] as int?) ?? 1,
-    height: (json['height'] as int?) ?? 1,
-    dashDrmType: (json['dash_drm_type'] as int?) ?? 0,
+    bandwidth: safeToInt(json['bandwidth']) ?? 0,
+    codecid: safeToInt(json['codecid']) ?? 0,
+    size: safeToInt(json['size']) ?? 0,
+    md5: _safeString(json['md5']) ?? '',
+    noRexcode: safeToBool(json['no_rexcode']) ?? false,
+    frameRate: _safeString(json['frame_rate']) ?? '',
+    width: safeToInt(json['width']) ?? 1,
+    height: safeToInt(json['height']) ?? 1,
+    dashDrmType: safeToInt(json['dash_drm_type']) ?? 0,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{

@@ -6,7 +6,7 @@ import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart' show TabController;
+import 'package:material_ui/material_ui.dart' show TabController, WidgetsBinding;
 
 class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
     with GetTickerProviderStateMixin {
@@ -17,6 +17,17 @@ class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
   bool _isSavingFav = false;
 
   TabController? tabController;
+  final List<TabController> _pendingDisposeTabControllers = [];
+
+  void _scheduleDisposeTabController(TabController? ctr) {
+    if (ctr == null) return;
+    _pendingDisposeTabControllers.add(ctr);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pendingDisposeTabControllers.remove(ctr)) {
+        ctr.dispose();
+      }
+    });
+  }
 
   @override
   void onInit() {
@@ -38,7 +49,7 @@ class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
   @override
   bool customHandleResponse(bool isRefresh, Success<List<AreaList>?> response) {
     if (isClosed) return true;
-    tabController?.dispose();
+    _scheduleDisposeTabController(tabController);
     tabController = null;
     final length = response.response?.length;
     if (length != null && length != 0) {
@@ -93,6 +104,10 @@ class LiveAreaController extends CommonListController<List<AreaList>?, AreaList>
 
   @override
   void onClose() {
+    for (final ctr in _pendingDisposeTabControllers) {
+      ctr.dispose();
+    }
+    _pendingDisposeTabControllers.clear();
     tabController?.dispose();
     tabController = null;
     super.onClose();

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -19,9 +21,18 @@ import 'package:material_ui/material_ui.dart'
     hide ListTile, SliverGridDelegateWithMaxCrossAxisExtent;
 
 class BubblePage extends StatefulWidget {
-  const BubblePage({super.key, this.categoryId});
+  const BubblePage({
+    super.key,
+    this.categoryId,
+    this.scopeTag,
+    this.tribeId,
+    this.tabIndex,
+  });
 
   final String? categoryId;
+  final String? scopeTag;
+  final Object? tribeId;
+  final int? tabIndex;
 
   @override
   State<BubblePage> createState() => _BubblePageState();
@@ -29,23 +40,40 @@ class BubblePage extends StatefulWidget {
 
 class _BubblePageState extends State<BubblePage>
     with AutomaticKeepAliveClientMixin {
+  late final bool _isChild = widget.scopeTag != null;
+  late final String _scopeTag = widget.scopeTag ?? '${identityHashCode(this)}';
+  late final String _tag = _isChild
+      ? _childTag(widget.tabIndex, widget.categoryId)
+      : '$_scopeTag:root:${widget.categoryId ?? 'all'}';
   late final BubbleController _controller;
+
+  String _childTag(int? index, String? categoryId) =>
+      '$_scopeTag:tab:$index:${categoryId ?? 'all'}';
 
   @override
   void initState() {
     super.initState();
     _controller = Get.put(
-      BubbleController(widget.categoryId),
-      tag: widget.categoryId ?? 'all',
+      BubbleController(widget.categoryId, tribeId: widget.tribeId),
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<BubbleController>(tag: _tag)) {
+      Get.delete<BubbleController>(tag: _tag);
+    }
+    super.dispose();
   }
 
   BubbleController currCtr([int? index]) {
     try {
       index ??= _controller.tabController!.index;
       if (index != 0) {
+        final tabId = _controller.tabs.value![index].id;
         return Get.find<BubbleController>(
-          tag: _controller.tabs.value![index].id.toString(),
+          tag: _childTag(index, tabId),
         );
       }
     } catch (_) {}
@@ -55,6 +83,13 @@ class _BubblePageState extends State<BubblePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      mainAxisExtent: math.max(
+        56.0,
+        MediaQuery.textScalerOf(context).scale(56.0),
+      ),
+      maxCrossAxisExtent: 2 * Grid.smallCardWidth,
+    );
     Widget child = refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
@@ -62,12 +97,14 @@ class _BubblePageState extends State<BubblePage>
         controller: _controller.scrollController,
         slivers: [
           ViewSliverSafeArea.bottom(
-            sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+            sliver: Obx(
+              () => _buildBody(_controller.loadingState.value, gridDelegate),
+            ),
           ),
         ],
       ),
     );
-    if (widget.categoryId != null) {
+    if (_isChild) {
       return child;
     } else {
       child = ScaffoldLayout(
@@ -78,10 +115,13 @@ class _BubblePageState extends State<BubblePage>
           child: Obx(
             () {
               final sortInfo = _controller.sortInfo.value;
-              if (sortInfo == null || sortInfo.showSort != true) {
+              final sortItems = sortInfo?.sortItems;
+              if (sortInfo == null ||
+                  sortInfo.showSort != true ||
+                  sortItems == null) {
                 return const SizedBox.shrink();
               }
-              final item = sortInfo.sortItems?.firstWhereOrNull(
+              final item = sortItems.firstWhereOrNull(
                 (e) => e.sortType == sortInfo.curSortType,
               );
               if (item != null) {
@@ -92,7 +132,7 @@ class _BubblePageState extends State<BubblePage>
                     builder: (context) => SimpleDialog(
                       clipBehavior: .hardEdge,
                       contentPadding: const .symmetric(vertical: 12),
-                      children: sortInfo.sortItems!.map(
+                      children: sortItems.map(
                         (e) {
                           final isSelected = item.sortType == e.sortType;
                           return ListTile(
@@ -105,7 +145,7 @@ class _BubblePageState extends State<BubblePage>
                               }
                             },
                             title: Text(
-                              e.text!,
+                              e.text ?? '',
                               style: const TextStyle(fontSize: 14),
                             ),
                             trailing: isSelected
@@ -117,7 +157,7 @@ class _BubblePageState extends State<BubblePage>
                     ),
                   ),
                   icon: const Icon(Icons.sort, size: 20),
-                  label: Text(item.text!),
+                  label: Text(item.text ?? ''),
                 );
               }
               return const SizedBox.shrink();
@@ -154,16 +194,20 @@ class _BubblePageState extends State<BubblePage>
                     currCtr().scrollController.animToTop();
                   }
                 },
-                tabs: tabs.map((item) => Tab(text: item.name!)).toList(),
+                tabs: tabs.map((item) => Tab(text: item.name ?? '')).toList(),
               ),
               Expanded(
                 child: tabBarView(
                   controller: _controller.tabController,
                   children: [
                     KeepAliveWrapper(child: child),
-                    ...tabs
-                        .skip(1)
-                        .map((item) => BubblePage(categoryId: item.id)),
+                    for (int i = 1; i < tabs.length; i++)
+                      BubblePage(
+                        categoryId: tabs[i].id,
+                        scopeTag: _scopeTag,
+                        tribeId: _controller.tribeId,
+                        tabIndex: i,
+                      ),
                   ],
                 ),
               ),
@@ -174,12 +218,10 @@ class _BubblePageState extends State<BubblePage>
     );
   }
 
-  late final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    mainAxisExtent: 56,
-    maxCrossAxisExtent: 2 * Grid.smallCardWidth,
-  );
-
-  Widget _buildBody(LoadingState<List<DynList>?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List<DynList>?> loadingState,
+    SliverGridDelegateWithMaxCrossAxisExtent gridDelegate,
+  ) {
     switch (loadingState) {
       case Loading():
         return const SliverFillRemaining(child: m3eLoading);
@@ -193,23 +235,29 @@ class _BubblePageState extends State<BubblePage>
                 _controller.onLoadMore();
               }
               final item = response[index];
+              final dynId = item.dynId;
+              final timeText = item.meta?.timeText;
               return Material(
                 type: .transparency,
                 child: ListTile(
                   safeArea: false,
                   visualDensity: .standard,
                   // PageUtils.pushDynFromId(id: item.dynId);
-                  onTap: () =>
-                      ArticlePage.toArticlePage(id: item.dynId!, type: .opus),
+                  onTap: dynId == null || dynId.isEmpty
+                      ? null
+                      : () => ArticlePage.toArticlePage(
+                          id: dynId,
+                          type: .opus,
+                        ),
                   title: Text(
-                    item.title!,
+                    item.title ?? '',
                     maxLines: 1,
                     overflow: .ellipsis,
                   ),
-                  trailing: item.meta?.timeText == null
+                  trailing: timeText == null
                       ? null
                       : Text(
-                          item.meta!.timeText!,
+                          timeText,
                           style: const TextStyle(fontSize: 13),
                         ),
                 ),
@@ -228,5 +276,5 @@ class _BubblePageState extends State<BubblePage>
   }
 
   @override
-  bool get wantKeepAlive => widget.categoryId != null;
+  bool get wantKeepAlive => _isChild;
 }

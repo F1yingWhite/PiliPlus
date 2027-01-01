@@ -721,6 +721,7 @@ class UserInfoCard extends StatelessWidget {
     }
     final controller = headerControllerBuilder();
     final headerHeroSuffix = '_header_$hashCode';
+    final headerWidth = MediaQuery.sizeOf(context).width;
     return GestureDetector(
       behavior: .opaque,
       onTap: () => PageUtils.imageView(
@@ -751,6 +752,7 @@ class UserInfoCard extends StatelessWidget {
                   context,
                   CachedNetworkImage(
                     fit: .cover,
+                    width: headerWidth,
                     height: kHeaderHeight,
                     gaplessPlayback: true,
                     alignment: Alignment(0.0, img.dy),
@@ -802,7 +804,9 @@ class UserInfoCard extends StatelessWidget {
     if (PlatformUtils.isOhos &&
         MediaQuery.devicePixelRatioOf(context) > _kOhosMaxImageDpr) {
       return MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: _kOhosMaxImageDpr),
+        data: MediaQuery.of(context).copyWith(
+          devicePixelRatio: _kOhosMaxImageDpr,
+        ),
         child: child,
       );
     }
@@ -832,6 +836,7 @@ class UserInfoCard extends StatelessWidget {
           CachedNetworkImage(
             fit: .cover,
             alignment: alignment,
+            width: MediaQuery.sizeOf(context).width,
             height: kHeaderHeight,
             gaplessPlayback: true,
             imageUrl: ImageUtils.thumbnailUrl(imgUrl),

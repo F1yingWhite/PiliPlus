@@ -13,6 +13,7 @@ import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -108,13 +109,19 @@ class _SettingPageState extends State<SettingPage> {
   }
 
   @override
+  void dispose() {
+    _noAccount.close();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(title: _isPortrait ? const Text('设置') : Text(_type.title)),
       body: ViewSafeArea.horizontal(
         child: SettingLayout(
           left: _buildList(),
-          dividerColor: theme.colorScheme.outline.withValues(alpha: 0.1),
+          dividerColor: theme.colorScheme.dividerBorderColor,
           right: _isPortrait
               ? null
               : switch (_type) {

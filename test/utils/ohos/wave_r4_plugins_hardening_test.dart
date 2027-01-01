@@ -280,7 +280,8 @@ void main() {
         expect(beforeEvent, DeviceOrientation.landscapeLeft);
         expect(getOrientationCalls, 1);
 
-        // Once a native event arrives, orientation() serves the live cached orientation.
+        // Once a native event arrives, orientation(useSensor: true) serves the
+        // live cached sensor orientation, while useSensor: false still queries host.
         await _emitEvent(
           orientationEventMethodChannel.name,
           const <String, Object?>{
@@ -290,11 +291,19 @@ void main() {
         );
         expect(received, hasLength(1));
 
-        final afterEvent = await plugin.orientation(
+        final afterEventSensor = await plugin.orientation(
+          useSensor: true,
           defaultOrientation: DeviceOrientation.portraitUp,
         );
-        expect(afterEvent, DeviceOrientation.landscapeRight);
+        expect(afterEventSensor, DeviceOrientation.landscapeRight);
         expect(getOrientationCalls, 1);
+
+        final afterEventDisplay = await plugin.orientation(
+          useSensor: false,
+          defaultOrientation: DeviceOrientation.portraitUp,
+        );
+        expect(afterEventDisplay, DeviceOrientation.landscapeLeft);
+        expect(getOrientationCalls, 2);
       },
     );
 
@@ -419,7 +428,7 @@ void main() {
     );
 
     test(
-      'PlatformException(code: "14000011") returns user-cancel without falling through to exportFileWithPicker',
+      'PlatformException(code: "14000011") without cancel text is NOT misclassified as user-cancel and falls through to exportFileWithPicker',
       () async {
         final calledMethods = <String>[];
         _messenger.setMockMethodCallHandler(mediaExportChannel, (
@@ -430,7 +439,7 @@ void main() {
             return Future<Object?>.error(
               PlatformException(
                 code: '14000011',
-                message: 'User denied creation dialog',
+                message: 'System inner error',
               ),
             );
           }
@@ -445,11 +454,13 @@ void main() {
           fileName: 'clip.mp4',
         );
 
-        expect(result.isSuccess, isFalse);
-        expect(result.errorMessage, 'User denied creation dialog');
+        expect(result.isSuccess, isTrue);
         expect(
           calledMethods,
-          orderedEquals(const <String>['saveFileToGallery']),
+          orderedEquals(const <String>[
+            'saveFileToGallery',
+            'exportFileWithPicker',
+          ]),
         );
       },
     );

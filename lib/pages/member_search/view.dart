@@ -15,10 +15,25 @@ class MemberSearchPage extends StatefulWidget {
 }
 
 class _MemberSearchPageState extends State<MemberSearchPage> {
-  final _controller = Get.put(
-    MemberSearchController(),
-    tag: Utils.generateRandomString(8),
-  );
+  final String _tag = Utils.generateRandomString(8);
+  late final MemberSearchController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.put(
+      MemberSearchController(),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<MemberSearchController>(tag: _tag)) {
+      Get.delete<MemberSearchController>(tag: _tag);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

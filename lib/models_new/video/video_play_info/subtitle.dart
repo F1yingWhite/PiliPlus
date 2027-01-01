@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:path/path.dart' as path;
 
@@ -34,12 +36,13 @@ class Subtitle implements Comparable<Subtitle> {
   });
 
   Subtitle.fromJson(Map<String, dynamic> json) {
-    id = json["id"];
-    lan = json["lan"] is String ? json["lan"] as String : '';
-    type = json["type"];
+    id = safeToInt(json["id"]);
+    lan = safeToString(json["lan"]) ?? '';
+    type = safeToInt(json["type"]);
     isAi = type == 1;
-    lanDoc = '${json["lan_doc"]}${isAi ? '（AI）' : ''}';
-    subtitleUrl = json["subtitle_url"];
+    final rawLanDoc = safeToString(json["lan_doc"]);
+    lanDoc = rawLanDoc == null ? null : (isAi ? '$rawLanDoc（AI）' : rawLanDoc);
+    subtitleUrl = safeToString(json["subtitle_url"]);
   }
 
   @override
@@ -75,12 +78,12 @@ class LocalSubtitle extends Subtitle {
 
   LocalSubtitle._fromLocal(Map<String, dynamic> json, String entryDirPath)
     : super(
-        id: json["id"],
-        lan: json["lan"] is String ? json["lan"] as String : '',
+        id: safeToInt(json["id"]),
+        lan: safeToString(json["lan"]) ?? '',
       ) {
-    type = json["type"];
+    type = safeToInt(json["type"]);
     isAi = type == 1;
-    lanDoc = json["lan_doc"];
+    lanDoc = safeToString(json["lan_doc"]);
     path = toPath(entryDirPath);
   }
 

@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PopularSeriesListItem {
   int? number;
   String? name;
@@ -6,7 +9,7 @@ class PopularSeriesListItem {
 
   factory PopularSeriesListItem.fromJson(Map<String, dynamic> json) =>
       PopularSeriesListItem(
-        number: json['number'] as int?,
-        name: json['name'] as String?,
+        number: safeToInt(json['number']),
+        name: safeToString(json['name']),
       );
 }

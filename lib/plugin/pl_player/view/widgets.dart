@@ -140,6 +140,8 @@ Widget buildSeekPreviewWidget(
                 url: url,
                 x: x,
                 y: y,
+                imgXLen: imgXLen,
+                imgYLen: imgYLen,
                 imgXSize: imgXSize,
                 imgYSize: imgYSize,
                 height: height,
@@ -186,17 +188,22 @@ class VideoShotImage extends StatefulWidget {
     required this.url,
     required this.x,
     required this.y,
+    int imgXLen = 10,
+    int imgYLen = 10,
     required this.imgXSize,
     required this.imgYSize,
     required this.height,
     required this.onSetSize,
     this.position,
-  });
+  }) : imgXLen = imgXLen > 0 ? imgXLen : 10,
+       imgYLen = imgYLen > 0 ? imgYLen : 10;
 
   final PlPlayerController controller;
   final String url;
   final int x;
   final int y;
+  final int imgXLen;
+  final int imgYLen;
   final double imgXSize;
   final double imgYSize;
   final double height;
@@ -250,11 +257,17 @@ class _VideoShotImageState extends State<VideoShotImage> {
     }
   }
 
+  void _replaceImage(ui.Image? next) {
+    if (identical(_image, next)) return;
+    _image?.dispose();
+    _image = next;
+  }
+
   void _initSize() {
     if (widget.imgXSize <= 0 || widget.imgYSize <= 0) {
       if (_image != null && _image!.width > 0 && _image!.height > 0) {
-        final imgXSize = _image!.width / 10;
-        final imgYSize = _image!.height / 10;
+        final imgXSize = _image!.width / widget.imgXLen;
+        final imgYSize = _image!.height / widget.imgYLen;
         final height = widget.height;
         final width = height * imgXSize / imgYSize;
         _setRect(width, height);
@@ -291,7 +304,7 @@ class _VideoShotImageState extends State<VideoShotImage> {
     final controller = widget.controller;
     final url = widget.url;
     final cache = controller.previewCache;
-    _image = controller.getPreviewImage(url);
+    _replaceImage(controller.getPreviewImage(url));
     if (_image != null) {
       _initSizeIfNeeded();
     } else if (!cache.containsKey(url)) {
@@ -306,11 +319,20 @@ class _VideoShotImageState extends State<VideoShotImage> {
           }
           return;
         }
-        if (!controller.storePreviewImage(url, image, gen)) {
+        final keepForWidget = widget.url == url;
+        if (!controller.storePreviewImage(
+          url,
+          image,
+          gen,
+          retainHandle: keepForWidget,
+        )) {
+          if (keepForWidget) {
+            image.dispose();
+          }
           return;
         }
-        if (widget.url == url) {
-          _image = image;
+        if (keepForWidget) {
+          _replaceImage(image);
           _initSizeIfNeeded();
           setState(() {});
         }
@@ -330,11 +352,20 @@ class _VideoShotImageState extends State<VideoShotImage> {
     }
     if (oldWidget.height != widget.height ||
         oldWidget.imgXSize != widget.imgXSize ||
-        oldWidget.imgYSize != widget.imgYSize) {
+        oldWidget.imgYSize != widget.imgYSize ||
+        oldWidget.imgXLen != widget.imgXLen ||
+        oldWidget.imgYLen != widget.imgYLen) {
       _initSize();
     } else if (oldWidget.x != widget.x || oldWidget.y != widget.y) {
       _setSrcRect(widget.imgXSize, widget.imgYSize);
     }
+  }
+
+  @override
+  void dispose() {
+    _image?.dispose();
+    _image = null;
+    super.dispose();
   }
 
   late final _imgPaint = Paint()..filterQuality = FilterQuality.medium;
@@ -345,7 +376,7 @@ class _VideoShotImageState extends State<VideoShotImage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_image != null && _size.isFinite) {
+    if (_image != null && !_image!.debugDisposed && _size.isFinite) {
       return CroppedImage(
         size: _size,
         image: _image!,

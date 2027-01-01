@@ -11,6 +11,7 @@ class LiveSearchChildController
 
   final LiveSearchController controller;
   final LiveSearchType searchType;
+  String _submittedKeyword = '';
 
   @override
   void checkIsEnd(int length) {
@@ -42,10 +43,22 @@ class LiveSearchChildController
   }
 
   @override
+  Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    final text = controller.editingController.text;
+    if (text.isNotEmpty) {
+      _submittedKeyword = text;
+    }
+    return super.onRefresh();
+  }
+
+  @override
   Future<LoadingState<LiveSearchData>> customGetData() {
     return LiveHttp.liveSearch(
       page: page,
-      keyword: controller.editingController.text,
+      keyword: _submittedKeyword.isNotEmpty
+          ? _submittedKeyword
+          : controller.editingController.text,
       type: searchType,
     );
   }

@@ -55,6 +55,9 @@ class PayCoinsPage extends StatefulWidget {
   @override
   State<PayCoinsPage> createState() => _PayCoinsPageState();
 
+  static final _fadeTween = CurveTween(curve: Curves.easeOutCubic);
+  static final _fadeReverseTween = CurveTween(curve: Curves.easeInCubic);
+
   static void toPayCoinsPage({
     required OnPayCoin onPayCoin,
     required bool hasCoin,
@@ -72,7 +75,11 @@ class PayCoinsPage extends StatefulWidget {
         transitionDuration: const Duration(milliseconds: 225),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
-            opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+            opacity: animation.drive(
+              animation.status == AnimationStatus.reverse
+                  ? _fadeReverseTween
+                  : _fadeTween,
+            ),
             child: child,
           );
         },
@@ -217,11 +224,13 @@ class _PayCoinsPageState extends State<PayCoinsPage>
 
   void _onScroll(int index) {
     if (_isPaying) return;
-    _controller?.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.ease,
-    );
+    if (_controller case final ctr? when ctr.hasClients) {
+      ctr.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.ease,
+      );
+    }
     _scale();
   }
 
@@ -258,9 +267,16 @@ class _PayCoinsPageState extends State<PayCoinsPage>
                           listenable: _controller!,
                           builder: (context, child) {
                             double factor = index == 0 ? 1 : 0;
-                            if (_controller!.hasClients &&
-                                _controller!.position.hasContentDimensions) {
-                              factor = 1 - (_controller!.page! - index).abs();
+                            final page =
+                                _controller!.positions.length == 1 &&
+                                    _controller!.position.hasContentDimensions
+                                ? _controller!.page
+                                : null;
+                            if (page != null) {
+                              factor = (1 - (page - index).abs()).clamp(
+                                0.0,
+                                1.0,
+                              );
                             }
                             return ValueListenableBuilder<int>(
                               valueListenable: _pageIndex,
@@ -503,9 +519,10 @@ class _PayCoinsPageState extends State<PayCoinsPage>
   }
 
   Widget _buildCoinWidget(int index, double factor) {
+    final clampedFactor = factor.clamp(0.0, 1.0);
     final filter = _getPayFilter(index);
-    final boxSize = 70 + (factor * 30);
-    final coinSize = 35 + (factor * 15);
+    final boxSize = 70 + (clampedFactor * 30);
+    final coinSize = 35 + (clampedFactor * 15);
     return Stack(
       alignment: .center,
       clipBehavior: .none,

@@ -216,11 +216,11 @@ abstract final class PageUtils {
       height = 9;
     } else if (!_fitsInAndroidRequirements(width, height)) {
       if (height > width) {
-        width = 9;
-        height = 16;
+        width = 100;
+        height = 239;
       } else {
-        width = 16;
-        height = 9;
+        width = 239;
+        height = 100;
       }
     }
     PiliAndroidHelper.enterPip(
@@ -291,10 +291,12 @@ abstract final class PageUtils {
             }
           }
           // redirectUrl from jumpUrl
-          if (await UrlUtils.parseRedirectUrl(archive.jumpUrl.http2https)
-              case final redirectUrl?) {
-            if (viewPgcFromUri(redirectUrl)) {
-              return;
+          if (archive.jumpUrl case final jumpUrl? when jumpUrl.isNotEmpty) {
+            if (await UrlUtils.parseRedirectUrl(jumpUrl.http2https)
+                case final redirectUrl?) {
+              if (viewPgcFromUri(redirectUrl)) {
+                return;
+              }
             }
           }
         }
@@ -597,11 +599,14 @@ abstract final class PageUtils {
     return false;
   }
 
-  static EpisodeItem findEpisode(
+  static EpisodeItem? findEpisode(
     List<EpisodeItem> episodes, {
     dynamic epId,
     bool isPgc = true,
   }) {
+    if (episodes.isEmpty) {
+      return null;
+    }
     // epId episode -> progress episode -> first episode
     EpisodeItem? episode;
     if (epId != null) {
@@ -610,7 +615,7 @@ abstract final class PageUtils {
         (item) => (isPgc ? item.epId : item.id).toString() == epId,
       );
     }
-    return episode ?? episodes.first;
+    return episode ?? episodes.firstOrNull;
   }
 
   static Future<void> viewPgc({

@@ -258,6 +258,7 @@ class _VotePanelState extends State<_VotePanel> {
               child: _voteInfo.type == 1
                   ? GridView.builder(
                       shrinkWrap: true,
+                      addAutomaticKeepAlives: false,
                       padding: .zero,
                       itemCount: _voteInfo.options.length,
                       gridDelegate: SliverGridDelegateWithExtentAndRatio(
@@ -271,6 +272,7 @@ class _VotePanelState extends State<_VotePanel> {
                     )
                   : ListView.separated(
                       shrinkWrap: true,
+                      addAutomaticKeepAlives: false,
                       padding: .zero,
                       itemCount: _voteInfo.options.length,
                       itemBuilder: (context, index) => _buildOptions(index),
@@ -359,7 +361,15 @@ class _VotePanelState extends State<_VotePanel> {
       );
     }
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: .all(.circular(6))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const .all(.circular(6)),
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.16),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: Builder(
         builder: (context) {
           final opt = _voteInfo.options[index];

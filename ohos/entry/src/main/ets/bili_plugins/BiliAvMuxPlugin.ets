@@ -85,9 +85,29 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
     this.eventSink = null;
   }
 
+  private replySuccess(result: MethodResult, value: Object | null): void {
+    if (this.detached) {
+      return;
+    }
+    try {
+      result.success(value);
+    } catch (_) {}
+  }
+
+  private replyError(result: MethodResult, code: string, msg: string): void {
+    if (this.detached) {
+      return;
+    }
+    try {
+      result.error(code, msg, null);
+    } catch (_) {}
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     if (this.detached) {
-      result.error('MUX_DETACHED', 'BiliAvMuxPlugin detached', null);
+      try {
+        result.error('MUX_DETACHED', 'BiliAvMuxPlugin detached', null);
+      } catch (_) {}
       return;
     }
 
@@ -96,7 +116,7 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
         ? call.argument('path') as string
         : '';
       if (path.length === 0) {
-        result.error('MUX_PATH', 'Invalid validation path', null);
+        this.replyError(result, 'MUX_PATH', 'Invalid validation path');
         return;
       }
       if (this.isNativeReady()) {
@@ -106,78 +126,76 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
             ? rawJobId
             : '__validate_' + String(++this.nextValidationSeq);
           if (this.activeNativeJobIds.has(jobKey)) {
-            result.error('MUX_BUSY', 'Validation job is already running: ' + jobKey, null);
+            this.replyError(result, 'MUX_BUSY', 'Validation job is already running: ' + jobKey);
             return;
           }
+          let nativeJob: NativeDashMuxJob | null = null;
           try {
-            const nativeJob: NativeDashMuxJob = biliavmux.validateJob(path);
-            const currentNativeId: string = nativeJob.id;
-            if (currentNativeId.length > 0) {
-              this.activeNativeJobIds.set(jobKey, currentNativeId);
-            }
-            nativeJob.completion.then((res: NativeDashMuxResult): void => {
-              if (this.activeNativeJobIds.get(jobKey) === currentNativeId) {
-                this.activeNativeJobIds.delete(jobKey);
-              }
-              if (this.detached) {
-                return;
-              }
-              const info: Record<string, Object> = {
-                'bytes': res.bytes,
-                'videoSamples': res.videoSamples,
-                'audioSamples': res.audioSamples,
-                'details': res.details,
-              };
-              result.success(info);
-            }).catch((err: Object): void => {
-              if (this.activeNativeJobIds.get(jobKey) === currentNativeId) {
-                this.activeNativeJobIds.delete(jobKey);
-              }
-              if (this.detached) {
-                return;
-              }
-              const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
-              result.error(parsed[0], parsed[1], null);
-            });
+            nativeJob = biliavmux.validateJob(path);
           } catch (err) {
             const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
-            result.error(parsed[0], parsed[1], null);
+            this.replyError(result, parsed[0], parsed[1]);
+            return;
           }
+          if (nativeJob === null) {
+            this.replyError(result, 'MUX_INPUT', 'Validation job creation failed');
+            return;
+          }
+          const currentNativeId: string = nativeJob.id;
+          if (currentNativeId.length > 0) {
+            this.activeNativeJobIds.set(jobKey, currentNativeId);
+          }
+          nativeJob.completion.then((res: NativeDashMuxResult): void => {
+            if (this.activeNativeJobIds.get(jobKey) === currentNativeId) {
+              this.activeNativeJobIds.delete(jobKey);
+            }
+            const info: Record<string, Object> = {
+              'bytes': res.bytes,
+              'videoSamples': res.videoSamples,
+              'audioSamples': res.audioSamples,
+              'details': res.details,
+            };
+            this.replySuccess(result, info);
+          }).catch((err: Object): void => {
+            if (this.activeNativeJobIds.get(jobKey) === currentNativeId) {
+              this.activeNativeJobIds.delete(jobKey);
+            }
+            const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
+            this.replyError(result, parsed[0], parsed[1]);
+          });
           return;
         }
         if (typeof biliavmux.validate === 'function') {
+          let validatePromise: Promise<NativeDashMuxResult> | null = null;
           try {
-            biliavmux.validate(path).then((res: NativeDashMuxResult): void => {
-              if (this.detached) {
-                return;
-              }
-              const info: Record<string, Object> = {
-                'bytes': res.bytes,
-                'videoSamples': res.videoSamples,
-                'audioSamples': res.audioSamples,
-                'details': res.details,
-              };
-              result.success(info);
-            }).catch((err: Object): void => {
-              if (this.detached) {
-                return;
-              }
-              const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
-              result.error(parsed[0], parsed[1], null);
-            });
+            validatePromise = biliavmux.validate(path);
           } catch (err) {
             const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
-            result.error(parsed[0], parsed[1], null);
+            this.replyError(result, parsed[0], parsed[1]);
+            return;
           }
+          if (validatePromise === null) {
+            this.replyError(result, 'MUX_INPUT', 'Validation call failed');
+            return;
+          }
+          validatePromise.then((res: NativeDashMuxResult): void => {
+            const info: Record<string, Object> = {
+              'bytes': res.bytes,
+              'videoSamples': res.videoSamples,
+              'audioSamples': res.audioSamples,
+              'details': res.details,
+            };
+            this.replySuccess(result, info);
+          }).catch((err: Object): void => {
+            const parsed: Array<string> = this.parseNativeError(err, 'MUX_INPUT');
+            this.replyError(result, parsed[0], parsed[1]);
+          });
           return;
         }
       }
       fs.stat(path).then((stat: fs.Stat): void => {
-        if (this.detached) {
-          return;
-        }
         if (!stat.isFile() || stat.size < 16) {
-          result.error('MUX_INPUT', 'MP4 file incomplete', null);
+          this.replyError(result, 'MUX_INPUT', 'MP4 file incomplete');
           return;
         }
         const info: Record<string, Object> = {
@@ -186,12 +204,9 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
           'audioSamples': 1,
           'details': 'ohos_stat_validated',
         };
-        result.success(info);
+        this.replySuccess(result, info);
       }).catch((e: Object): void => {
-        if (this.detached) {
-          return;
-        }
-        result.error('MUX_INPUT', String(e), null);
+        this.replyError(result, 'MUX_INPUT', String(e));
       });
       return;
     }
@@ -209,7 +224,7 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
           biliavmux.cancel(nativeId);
         } catch (_) {}
       }
-      result.success(null);
+      this.replySuccess(result, null);
       return;
     }
 
@@ -228,70 +243,76 @@ export class BiliAvMuxPlugin implements FlutterPlugin, MethodCallHandler {
         : '';
 
       if (videoPath.length === 0 || audioPath.length === 0 || outputPath.length === 0) {
-        result.error('MUX_PATH', 'Invalid mux input/output path', null);
+        this.replyError(result, 'MUX_PATH', 'Invalid mux input/output path');
         return;
       }
 
       if (this.activeNativeJobIds.has(jobId)) {
-        result.error('MUX_BUSY', 'Mux job is already running: ' + jobId, null);
+        this.replyError(result, 'MUX_BUSY', 'Mux job is already running: ' + jobId);
         return;
       }
 
       const activeOwner: string | undefined = this.activeOutputPaths.get(outputPath);
       if (activeOwner !== undefined) {
-        result.error('MUX_BUSY', 'Output path is already in use by job: ' + activeOwner, null);
+        this.replyError(result, 'MUX_BUSY', 'Output path is already in use by job: ' + activeOwner);
         return;
       }
 
       if (this.isNativeReady() && typeof biliavmux.start === 'function') {
         this.removePendingEvent(jobId);
+        let nativeJob: NativeDashMuxJob | null = null;
         try {
-          const nativeJob: NativeDashMuxJob = biliavmux.start(videoPath, audioPath, outputPath);
-          const currentNativeId: string = nativeJob.id;
-          this.activeNativeJobIds.set(jobId, currentNativeId);
-          this.activeOutputPaths.set(outputPath, jobId);
-          const ack: Record<string, Object> = {
-            'jobId': jobId,
-          };
-          result.success(ack);
-
-          nativeJob.completion.then((res: NativeDashMuxResult): void => {
-            this.clearActiveJob(jobId, currentNativeId, outputPath);
-            if (this.detached) {
-              return;
-            }
-            const payload: Record<string, Object> = {
-              'jobId': jobId,
-              'ok': true,
-              'bytes': res.bytes,
-              'videoSamples': res.videoSamples,
-              'audioSamples': res.audioSamples,
-              'details': res.details,
-            };
-            this.emitCompletion(jobId, payload);
-          }).catch((err: Object): void => {
-            this.clearActiveJob(jobId, currentNativeId, outputPath);
-            if (this.detached) {
-              return;
-            }
-            const parsed: Array<string> = this.parseNativeError(err, 'MUX_INTERNAL');
-            const payload: Record<string, Object> = {
-              'jobId': jobId,
-              'ok': false,
-              'errorCode': parsed[0],
-              'message': parsed[1],
-            };
-            this.emitCompletion(jobId, payload);
-          });
-          return;
+          nativeJob = biliavmux.start(videoPath, audioPath, outputPath);
         } catch (err) {
           const parsed: Array<string> = this.parseNativeError(err, 'MUX_INTERNAL');
-          result.error(parsed[0], parsed[1], null);
+          this.replyError(result, parsed[0], parsed[1]);
           return;
         }
+        if (nativeJob === null) {
+          this.replyError(result, 'MUX_INTERNAL', 'Native mux job creation failed');
+          return;
+        }
+        const currentNativeId: string = nativeJob.id;
+        this.activeNativeJobIds.set(jobId, currentNativeId);
+        this.activeOutputPaths.set(outputPath, jobId);
+
+        nativeJob.completion.then((res: NativeDashMuxResult): void => {
+          this.clearActiveJob(jobId, currentNativeId, outputPath);
+          if (this.detached) {
+            return;
+          }
+          const payload: Record<string, Object> = {
+            'jobId': jobId,
+            'ok': true,
+            'bytes': res.bytes,
+            'videoSamples': res.videoSamples,
+            'audioSamples': res.audioSamples,
+            'details': res.details,
+          };
+          this.emitCompletion(jobId, payload);
+        }).catch((err: Object): void => {
+          this.clearActiveJob(jobId, currentNativeId, outputPath);
+          if (this.detached) {
+            return;
+          }
+          const parsed: Array<string> = this.parseNativeError(err, 'MUX_INTERNAL');
+          const payload: Record<string, Object> = {
+            'jobId': jobId,
+            'ok': false,
+            'errorCode': parsed[0],
+            'message': parsed[1],
+          };
+          this.emitCompletion(jobId, payload);
+        });
+
+        const ack: Record<string, Object> = {
+          'jobId': jobId,
+        };
+        this.replySuccess(result, ack);
+        return;
       }
 
-      result.error('MUX_UNAVAILABLE', 'Native AV muxer is unavailable', null);
+      this.replyError(result, 'MUX_UNAVAILABLE', 'Native AV muxer is unavailable');
       return;
     }
 

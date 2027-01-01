@@ -52,7 +52,23 @@ abstract final class WbiSign {
     13,
   ];
 
+  static const _failureCooldown = Duration(seconds: 15);
   static Future<String>? _future;
+  static DateTime? _lastFailedAt;
+
+  static String? _cachedMixinKey() {
+    final raw = _localCache.get(LocalCacheKey.mixinKey);
+    return raw is String && raw.isNotEmpty ? raw : null;
+  }
+
+  static void clearFailureCooldown() {
+    _lastFailedAt = null;
+  }
+
+  static void invalidate() {
+    _lastFailedAt = null;
+    unawaited(_localCache.delete(LocalCacheKey.timeStamp));
+  }
 
   // 对 imgKey 和 subKey 进行字符顺序打乱编码
   static String getMixinKey(String orig) {
@@ -61,7 +77,9 @@ abstract final class WbiSign {
 
   // 为请求参数进行 wbi 签名
   static void encWbi(Map<String, Object> params, String mixinKey) {
-    params['wts'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    params
+      ..remove('w_rid')
+      ..['wts'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     // 按照 key 重排参数
     final List<String> keys = params.keys.toList()..sort();
     final queryStr = keys
@@ -88,6 +106,11 @@ abstract final class WbiSign {
             Utils.getFileName(wbiUrls['sub_url'], fileExt: false),
       );
 
+      if (mixinKey.isEmpty) {
+        throw StateError('Empty mixinKey');
+      }
+
+      _lastFailedAt = null;
       await _localCache.put(LocalCacheKey.mixinKey, mixinKey);
       await _localCache.put(
         LocalCacheKey.timeStamp,
@@ -96,20 +119,31 @@ abstract final class WbiSign {
 
       return mixinKey;
     } catch (_) {
-      return '';
+      _lastFailedAt = DateTime.now();
+      return _cachedMixinKey() ?? '';
     }
   }
 
   static FutureOr<String> getWbiKeys() {
     final nowDate = DateTime.now();
-    final cachedDate = DateTime.fromMillisecondsSinceEpoch(
-      _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,
-    );
-    if (cachedDate.year == nowDate.year &&
-        cachedDate.month == nowDate.month &&
-        cachedDate.day == nowDate.day) {
-      final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);
-      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;
+    final nowBjt = nowDate.toUtc().add(const Duration(hours: 8));
+    final rawTs = _localCache.get(LocalCacheKey.timeStamp);
+    final ts = rawTs is int ? rawTs : 0;
+    final cachedBjt = DateTime.fromMillisecondsSinceEpoch(
+      ts,
+    ).toUtc().add(const Duration(hours: 8));
+    final cachedKey = _cachedMixinKey();
+    if (ts > 0 &&
+        cachedBjt.year == nowBjt.year &&
+        cachedBjt.month == nowBjt.month &&
+        cachedBjt.day == nowBjt.day &&
+        cachedKey != null) {
+      return cachedKey;
+    }
+    final lastFailedAt = _lastFailedAt;
+    if (lastFailedAt != null &&
+        nowDate.difference(lastFailedAt) < _failureCooldown) {
+      return cachedKey ?? '';
     }
     // Deduplicate concurrent fetches, then clear _future on both success and
     // failure so subsequent calls check the date cache (across midnight

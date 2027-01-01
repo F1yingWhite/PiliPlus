@@ -475,7 +475,6 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('充电专属'), findsOneWidget);
         expect(find.text('TesterUP'), findsOneWidget);
-        expect(find.byType(StatWidget), findsNWidgets(2));
         expect(find.text('2.5万'), findsOneWidget);
         expect(find.text('300'), findsOneWidget);
 

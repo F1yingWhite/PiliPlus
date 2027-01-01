@@ -26,10 +26,17 @@ class FollowSamePage extends StatefulWidget {
 
 class _FollowSamePageState extends FollowTypePageState<FollowSamePage> {
   @override
-  final controller = Get.putOrFind(
-    FollowSameController.new,
-    tag: Get.arguments?['mid']?.toString() ?? Utils.generateRandomString(8),
-  );
+  late final FollowSameController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final args = Get.arguments is Map ? Get.arguments as Map : null;
+    controller = Get.putOrFind(
+      FollowSameController.new,
+      tag: args?['mid']?.toString() ?? Utils.generateRandomString(8),
+    );
+  }
 
   @override
   PreferredSizeWidget get appBar => AppBar(

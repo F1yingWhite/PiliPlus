@@ -23,8 +23,11 @@ Widget? addWidget(
   required DynamicAddModel additional,
 }) {
   final type = additional.type;
+  final isPureBlack = theme.colorScheme.surface == Colors.black;
   late final Color bgColor = floor == 1
       ? theme.dividerColor.withValues(alpha: 0.08)
+      : isPureBlack
+      ? theme.colorScheme.surfaceContainerHigh
       : theme.colorScheme.surface;
   late final borderRadius = floor == 1 ? null : Style.mdRadius;
   Widget? child;
@@ -56,13 +59,13 @@ Widget? addWidget(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        ugc.title!,
+                        ugc.title ?? '',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        ugc.descSecond!,
+                        ugc.descSecond ?? '',
                         style: TextStyle(
                           color: theme.colorScheme.outline,
                           fontSize: theme.textTheme.labelMedium!.fontSize,
@@ -84,75 +87,78 @@ Widget? addWidget(
             borderRadius: borderRadius,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          reserve.title!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 1),
-                        ManagedRichText(
-                          TextSpan(
-                            style: TextStyle(
-                              color: theme.colorScheme.outline,
-                              fontSize: 13,
+              child: Builder(
+                builder: (context) {
+                  final btn = reserve.button;
+                  final isReserved = btn != null && btn.status == btn.type;
+                  final bool canJump = btn?.jumpUrl?.isNotEmpty == true;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              reserve.title!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            children: [
-                              if (reserve.desc1?.text?.isNotEmpty == true)
-                                TextSpan(
-                                  text: reserve.desc1!.text,
+                            const SizedBox(height: 1),
+                            ManagedRichText(
+                              TextSpan(
+                                style: TextStyle(
+                                  color: theme.colorScheme.outline,
+                                  fontSize: 13,
                                 ),
-                              if (reserve.desc2?.text?.isNotEmpty == true)
-                                TextSpan(
-                                  text: '    ${reserve.desc2!.text}',
-                                ),
-                              if (reserve.desc3?.text?.isNotEmpty == true) ...[
-                                const TextSpan(text: '\n'),
-                                WidgetSpan(
-                                  alignment: PlaceholderAlignment.middle,
-                                  child: Icon(
-                                    size: 17,
-                                    Icons.card_giftcard,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: ' ${reserve.desc3!.text}',
-                                  style: TextStyle(
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                  recognizer: reserve.desc3!.jumpUrl == null
-                                      ? null
-                                      : (NoDeadlineTapGestureRecognizer()
-                                          ..onTap = () {
-                                            Get.toNamed(
-                                              '/webview',
-                                              parameters: {
-                                                'url': reserve.desc3!.jumpUrl!,
-                                              },
-                                            );
-                                          }),
-                                ),
-                              ],
-                            ],
-                          ),
+                                children: [
+                                  if (reserve.desc1?.text?.isNotEmpty == true)
+                                    TextSpan(
+                                      text: reserve.desc1!.text,
+                                    ),
+                                  if (reserve.desc2?.text?.isNotEmpty == true)
+                                    TextSpan(
+                                      text: '    ${reserve.desc2!.text}',
+                                    ),
+                                  if (reserve.desc3?.text?.isNotEmpty ==
+                                      true) ...[
+                                    const TextSpan(text: '\n'),
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.middle,
+                                      child: Icon(
+                                        size: 17,
+                                        Icons.card_giftcard,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: ' ${reserve.desc3!.text}',
+                                      style: TextStyle(
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                      recognizer: reserve.desc3!.jumpUrl == null
+                                          ? null
+                                          : (NoDeadlineTapGestureRecognizer()
+                                              ..onTap = () {
+                                                Get.toNamed(
+                                                  '/webview',
+                                                  parameters: {
+                                                    'url': reserve
+                                                        .desc3!
+                                                        .jumpUrl!,
+                                                  },
+                                                );
+                                              }),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  if (reserve.button != null) ...[
-                    const SizedBox(width: 10),
-                    Builder(
-                      builder: (context) {
-                        final btn = reserve.button!;
-                        final isReserved = btn.status == btn.type;
-                        final bool canJump = btn.jumpUrl?.isNotEmpty == true;
-                        return FilledButton.tonal(
+                      ),
+                      if (btn != null) ...[
+                        const SizedBox(width: 10),
+                        FilledButton.tonal(
                           style: FilledButton.styleFrom(
                             foregroundColor: canJump
                                 ? null
@@ -194,7 +200,7 @@ Widget? addWidget(
                                       reserve
                                         ..desc2?.text = response.descUpdate
                                         ..reserveTotal = response.reserveUpdate
-                                        ..button!.status =
+                                        ..button?.status =
                                             response.finalBtnStatus;
                                       if (context.mounted) {
                                         (context as Element?)?.markNeedsBuild();
@@ -207,17 +213,16 @@ Widget? addWidget(
                                   }
                                 },
                           child: Text(
-                            btn.jumpText != null
-                                ? btn.jumpText!
-                                : isReserved
-                                ? btn.checkText!
-                                : btn.uncheckText!,
+                            btn.jumpText ??
+                                (isReserved
+                                    ? btn.checkText ?? ''
+                                    : btn.uncheckText ?? ''),
                           ),
-                        );
-                      },
-                    ),
-                  ],
-                ],
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
           );
@@ -353,7 +358,7 @@ Widget? addWidget(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              e.name!,
+                              e.name ?? '',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -437,7 +442,9 @@ Widget? addWidget(
                 Container(
                   decoration: BoxDecoration(
                     color: floor == 1
-                        ? theme.colorScheme.surface
+                        ? (isPureBlack
+                              ? theme.colorScheme.surfaceContainerHigh
+                              : theme.colorScheme.surface)
                         : theme.dividerColor.withValues(alpha: 0.08),
                     borderRadius: const BorderRadius.all(
                       Radius.circular(8),
@@ -589,7 +596,7 @@ Widget? addWidget(
                     Text(
                       maxLines: 1,
                       overflow: .ellipsis,
-                      team.name!,
+                      team.name ?? '',
                       style: const TextStyle(fontSize: 13),
                     ),
                   ],
@@ -693,7 +700,18 @@ Widget? addWidget(
       return Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Material(
-          borderRadius: borderRadius,
+          borderRadius: isPureBlack ? null : borderRadius,
+          shape: isPureBlack
+              ? RoundedRectangleBorder(
+                  borderRadius: borderRadius ?? BorderRadius.zero,
+                  side: BorderSide(
+                    width: 0.5,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.18,
+                    ),
+                  ),
+                )
+              : null,
           color: bgColor,
           child: child,
         ),

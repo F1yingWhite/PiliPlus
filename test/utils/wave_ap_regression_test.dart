@@ -221,11 +221,11 @@ void main() {
           'ohos/entry/src/main/cpp/mpv_session.cpp',
         ).readAsStringSync();
 
-        // VOD demuxer cap: 24MiB forward + 8MiB back-buffer.
-        expect(src, contains('"demuxer-max-bytes", "24MiB"'));
-        expect(src, contains('"demuxer-max-back-bytes", "8MiB"'));
-        expect(src, contains('preload ? "8MiB" : "24MiB"'));
-        expect(src, contains('preload ? "0" : "8MiB"'));
+        // VOD demuxer cap: 48MiB forward + 16MiB back-buffer.
+        expect(src, contains('"demuxer-max-bytes", "48MiB"'));
+        expect(src, contains('"demuxer-max-back-bytes", "16MiB"'));
+        expect(src, contains('preload ? "8MiB" : "48MiB"'));
+        expect(src, contains('preload ? "0" : "16MiB"'));
 
         // Preload cache profile: 8MiB forward + 0 back-buffer.
         final preloadIdx = src.indexOf('else if (profile == "preload")');
@@ -402,13 +402,16 @@ void main() {
 
   group('Wave AP3 Cold-Start Lazy Boot, Dynamic ImageCache & Binary Search', () {
     test(
-      'main.dart avoids eager setupServiceLocator/ensureDeferredBoxes/OhosPipHelper.init and caps OHOS browse imageCache at 48MiB',
+      'main.dart avoids eager setupServiceLocator/OhosPipHelper.init, defers ensureDeferredBoxes post-frame, and caps OHOS browse imageCache at 48MiB',
       () {
         final src = _resolveRepoFile('lib/main.dart').readAsStringSync();
 
         expect(src, isNot(contains('setupServiceLocator(')));
-        expect(src, isNot(contains('GStorage.ensureDeferredBoxes(')));
         expect(src, isNot(contains('OhosPipHelper.init(')));
+        final runAppIdx = src.indexOf('runApp(');
+        final deferredIdx = src.indexOf('GStorage.ensureDeferredBoxes(');
+        expect(runAppIdx, greaterThan(0));
+        expect(deferredIdx, greaterThan(runAppIdx));
         expect(src, contains('PaintingBinding.instance.imageCache'));
         expect(src, contains('..maximumSizeBytes = 48 << 20;'));
       },
@@ -442,7 +445,7 @@ void main() {
         ).readAsStringSync();
         final fnIdx = ctrl.indexOf('void updatePreviewIndex(int seconds)');
         expect(fnIdx, isNonNegative);
-        final fnBody = ctrl.substring(fnIdx, fnIdx + 700);
+        final fnBody = ctrl.substring(fnIdx, fnIdx + 1200);
         expect(fnBody, contains('while (lo < hi)'));
         expect(fnBody, contains('final mid = (lo + hi) >>> 1;'));
         expect(fnBody, contains('final index = lo > 2 ? lo - 2 : 0;'));
@@ -1151,7 +1154,9 @@ void main() {
         expect(ctrlSrc, isNot(contains('onlyPlayAudio.value || isBackgroundAudioOnly')));
 
         final mpvSrc = _resolveRepoFile('ohos/entry/src/main/cpp/mpv_session.cpp').readAsStringSync();
-        expect(mpvSrc, contains('s.lastSurfaceWidth > 0 && s.lastSurfaceHeight > 0'));
+        expect(mpvSrc, contains('surfaceWidth = s.lastSurfaceWidth;'));
+        expect(mpvSrc, contains('surfaceHeight = s.lastSurfaceHeight;'));
+        expect(mpvSrc, contains('surfaceWidth > 0 && surfaceHeight > 0'));
         expect(mpvSrc, contains('mpv_get_property(s.handle, "audio-pts"'));
 
         final abilitySrc = _resolveRepoFile('ohos/entry/src/main/ets/entryability/EntryAbility.ets').readAsStringSync();
@@ -1159,7 +1164,7 @@ void main() {
 
         final pluginSrc = _resolveRepoFile('ohos/entry/src/main/ets/bili_plugins/BiliPlayerPlugin.ets').readAsStringSync();
         expect(pluginSrc, contains('public onAppForeground(): void'));
-        expect(pluginSrc, contains('wasAudioOnly &&'));
+        expect(pluginSrc, contains('wasMpvAudioOnly &&'));
       },
     );
 
@@ -1173,7 +1178,7 @@ void main() {
         expect(mainSrc, isNot(contains('final savedTmpPadding = tmpPadding;\n    tmpPadding = null;')));
 
         final gallerySrc = _resolveRepoFile('lib/common/widgets/image_viewer/gallery_viewer.dart').readAsStringSync();
-        expect(gallerySrc, contains('lockTmpPadding(padding, MediaQuery.orientationOf(context));'));
+        expect(gallerySrc, contains('lockTmpPadding(padding, orientation);'));
         expect(gallerySrc, contains('unlockTmpPadding();'));
       },
     );

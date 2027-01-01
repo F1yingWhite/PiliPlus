@@ -18,10 +18,15 @@ part 'image_save_layout.dart';
 
 const _iconSize = 20.0;
 final _imageSaveFadeTween = CurveTween(curve: Curves.easeOutCubic);
+final _imageSaveFadeReverseTween = CurveTween(curve: Curves.easeInCubic);
 final _imageSaveScaleTween = Tween<double>(
   begin: 0.92,
   end: 1.0,
 ).chain(_imageSaveFadeTween);
+final _imageSaveScaleReverseTween = Tween<double>(
+  begin: 0.92,
+  end: 1.0,
+).chain(_imageSaveFadeReverseTween);
 
 enum _ImageCoverType {
   portrait(Style.aspectRatio3x4),
@@ -66,6 +71,9 @@ void imageSaveDialog({
           color:
               theme.dialogTheme.backgroundColor ??
               colorScheme.surfaceContainerHigh,
+          borderColor: colorScheme.surface == Colors.black
+              ? colorScheme.outlineVariant.withValues(alpha: 0.22)
+              : null,
           child: Column(
             mainAxisSize: .min,
             children: [
@@ -143,10 +151,15 @@ void imageSaveDialog({
         );
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final isReverse = animation.status == AnimationStatus.reverse;
         return FadeTransition(
-          opacity: animation.drive(_imageSaveFadeTween),
+          opacity: animation.drive(
+            isReverse ? _imageSaveFadeReverseTween : _imageSaveFadeTween,
+          ),
           child: ScaleTransition(
-            scale: animation.drive(_imageSaveScaleTween),
+            scale: animation.drive(
+              isReverse ? _imageSaveScaleReverseTween : _imageSaveScaleTween,
+            ),
             child: child,
           ),
         );

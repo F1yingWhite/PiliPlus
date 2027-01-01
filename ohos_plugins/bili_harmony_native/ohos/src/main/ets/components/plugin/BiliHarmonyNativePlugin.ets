@@ -9,15 +9,15 @@ import {
   MethodResult,
 } from '@ohos/flutter_ohos';
 import { common } from '@kit.AbilityKit';
-import { uniformTypeDescriptor as utd } from '@kit.ArkData';
+import lazy { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { window } from '@kit.ArkUI';
-import { audio } from '@kit.AudioKit';
+import lazy { audio } from '@kit.AudioKit';
 import { batteryInfo, deviceInfo } from '@kit.BasicServicesKit';
-import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
-import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { connection } from '@kit.NetworkKit';
-import { vibrator } from '@kit.SensorServiceKit';
-import { systemShare } from '@kit.ShareKit';
+import lazy { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
+import lazy { photoAccessHelper } from '@kit.MediaLibraryKit';
+import lazy { connection } from '@kit.NetworkKit';
+import lazy { vibrator } from '@kit.SensorServiceKit';
+import lazy { systemShare } from '@kit.ShareKit';
 
 const CHANNEL_NAME: string = 'com.piliplus.harmony/native';
 const WRITE_RETRY_BYTES: number = 64 * 1024;
@@ -166,6 +166,10 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
+    if (this.detached) {
+      result.error('DETACHED', 'Plugin detached', null);
+      return;
+    }
     const method: string = call.method;
 
     if (method === 'getPlatformVersion') {
@@ -260,15 +264,17 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       const mode: string = typeof call.argument('orientation') === 'string'
         ? call.argument('orientation') as string
         : 'auto';
+      // Align with BiliDevicePlugin / HarmonyOS display.Orientation:
+      // LANDSCAPE = landscapeLeft, LANDSCAPE_INVERTED = landscapeRight.
       const orientation: window.Orientation = mode === 'portrait'
         ? window.Orientation.PORTRAIT
-        : mode === 'landscapeRight'
+        : mode === 'landscapeLeft'
           ? window.Orientation.LANDSCAPE
-          : mode === 'landscapeLeft'
+          : mode === 'landscapeRight'
             ? window.Orientation.LANDSCAPE_INVERTED
             : mode === 'sensorLandscape'
               ? window.Orientation.AUTO_ROTATION_LANDSCAPE
-              : window.Orientation.AUTO_ROTATION;
+              : window.Orientation.AUTO_ROTATION_RESTRICTED;
       this.withWindow((win: window.Window): void => {
         win.setPreferredOrientation(orientation).catch((): void => {});
       });
@@ -330,6 +336,19 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
         'abi': deviceInfo.abiList,
       };
       result.success(info);
+      return;
+    }
+    if (method === 'moveToBackground') {
+      const bgCtx: common.UIAbilityContext | null = this.abilityContext;
+      if (bgCtx === null) {
+        result.success(false);
+        return;
+      }
+      bgCtx.moveAbilityToBackground().then((): void => {
+        this.replySuccess(result, true);
+      }).catch((): void => {
+        this.replySuccess(result, false);
+      });
       return;
     }
 
@@ -407,7 +426,7 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       const bytes: Uint8Array | null = rawBytes instanceof Uint8Array ? rawBytes : null;
       const fileName: string = typeof call.argument('fileName') === 'string' ? call.argument('fileName') as string : 'export.bin';
       const suffix: string = typeof call.argument('suffix') === 'string' ? call.argument('suffix') as string : '.bin';
-      if (ctx === null || bytes === null || bytes.byteLength === 0) {
+      if (ctx === null || bytes === null) {
         result.success(null);
         return;
       }
@@ -463,8 +482,12 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     const manager: audio.AudioVolumeManager = audio.getAudioManager().getVolumeManager();
     const group: audio.AudioVolumeGroupManager = await manager.getVolumeGroupManager(audio.DEFAULT_VOLUME_GROUP_ID);
     const cur: number = await group.getVolume(audio.AudioVolumeType.MEDIA);
+    const min: number = await group.getMinVolume(audio.AudioVolumeType.MEDIA);
     const max: number = await group.getMaxVolume(audio.AudioVolumeType.MEDIA);
-    return max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0.5;
+    if (Number.isFinite(cur) && Number.isFinite(min) && Number.isFinite(max) && max > min) {
+      return Math.max(0, Math.min(1, (cur - min) / (max - min)));
+    }
+    return 0.5;
   }
 
   private sanitizeExt(raw: string): string {
@@ -472,24 +495,47 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     return /^[a-z0-9]{1,8}$/.test(cleaned) ? cleaned : 'png';
   }
 
+  private sanitizeGalleryTitle(raw: string): string {
+    let cleaned: string = raw
+      .replace(/[\\\/:*?"'`<>|{}\[\].\r\n\t\x00-\x1f]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length > 64) {
+      let end: number = 64;
+      const lastCode: number = cleaned.charCodeAt(end - 1);
+      if (lastCode >= 0xD800 && lastCode <= 0xDBFF) {
+        end = 63;
+      }
+      cleaned = cleaned.substring(0, end).trim();
+    }
+    return cleaned.length > 0 ? cleaned : 'PiliPlus';
+  }
+
   private isUserCancelError(err: Object | null | undefined): boolean {
     if (err === null || err === undefined) return false;
     if (typeof err === 'object') {
       const rec: Record<string, Object> = err as Record<string, Object>;
-      const code: Object | undefined = rec['code'];
-      if (code === 14000011 || code === '14000011') {
-        return true;
-      }
       const message: Object | undefined = rec['message'];
       if (typeof message === 'string') {
         const lower: string = message.toLowerCase();
-        if (lower.includes('cancel') || lower.includes('user reject') || lower.includes('user denied')) {
+        if (
+          lower.includes('cancel') ||
+          lower.includes('user reject') ||
+          lower.includes('user denied') ||
+          message.includes('取消')
+        ) {
           return true;
         }
       }
     }
-    const text: string = String(err).toLowerCase();
-    return text.includes('14000011') || text.includes('cancel');
+    const rawText: string = String(err);
+    const text: string = rawText.toLowerCase();
+    return (
+      text.includes('cancel') ||
+      text.includes('user reject') ||
+      text.includes('user denied') ||
+      rawText.includes('取消')
+    );
   }
 
   private async requestGalleryCreationUri(
@@ -499,16 +545,17 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     ext: string,
     photoType: photoAccessHelper.PhotoType,
   ): Promise<string> {
+    const safeTitle: string = this.sanitizeGalleryTitle(title);
     if (typeof helper.showSingleAssetCreationDialogEx === 'function') {
       const setting: photoAccessHelper.CreationSetting = {
-        title: title,
+        title: safeTitle,
         fileNameExtension: ext,
         photoType: photoType,
       };
       return await helper.showSingleAssetCreationDialogEx(srcUri, setting, true);
     }
     const config: photoAccessHelper.PhotoCreationConfig = {
-      title: title,
+      title: safeTitle,
       fileNameExtension: ext,
       photoType: photoType,
     };
@@ -526,7 +573,7 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     const tempPath: string = ctx.cacheDir + '/native-photo-' + String(Date.now()) + '-' + String(tempId) + '.' + ext;
     let helper: photoAccessHelper.PhotoAccessHelper | null = null;
     try {
-      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const data: ArrayBuffer = this.toArrayBuffer(bytes);
       await this.writeFileChunked(tempPath, data);
       helper = photoAccessHelper.getPhotoAccessHelper(ctx);
       let destUri: string = '';
@@ -563,10 +610,20 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       title: title,
     });
     const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
-    await controller.show(ctx, {
-      selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: systemShare.SharePreviewMode.DEFAULT,
-    });
+    try {
+      await controller.show(ctx, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT,
+      });
+    } catch (err) {
+      if (this.isUserCancelError(err)) {
+        return false;
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     return true;
   }
 
@@ -596,7 +653,7 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
     this.activeShareLeases.add(lease);
     let handedToSystem: boolean = false;
     try {
-      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const data: ArrayBuffer = this.toArrayBuffer(bytes);
       await this.writeFileChunked(tempPath, data);
       if (lease.isRemoved()) {
         return false;
@@ -611,10 +668,20 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       });
       const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
       lease.attach(controller);
-      await controller.show(ctx, {
-        selectionMode: systemShare.SelectionMode.SINGLE,
-        previewMode: systemShare.SharePreviewMode.DETAIL,
-      });
+      try {
+        await controller.show(ctx, {
+          selectionMode: systemShare.SelectionMode.SINGLE,
+          previewMode: systemShare.SharePreviewMode.DETAIL,
+        });
+      } catch (err) {
+        if (this.isUserCancelError(err)) {
+          return false;
+        }
+        if (err instanceof Error) {
+          throw err;
+        }
+        throw new Error(String(err));
+      }
       handedToSystem = true;
       return true;
     } finally {
@@ -638,10 +705,20 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       uri: uri,
     });
     const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
-    await controller.show(ctx, {
-      selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: systemShare.SharePreviewMode.DEFAULT,
-    });
+    try {
+      await controller.show(ctx, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT,
+      });
+    } catch (err) {
+      if (this.isUserCancelError(err)) {
+        return false;
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     return true;
   }
 
@@ -666,15 +743,29 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       throw new Error(String(err));
     }
     if (targets.length === 0) return false;
-    const targetFile: fs.File = await fs.open(
-      targets[0],
-      fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
-    );
+    let srcFile: fs.File | null = null;
+    let targetFile: fs.File | null = null;
     try {
-      await fs.copyFile(sourcePath, targetFile.fd);
+      if (sourcePath.startsWith('file://')) {
+        srcFile = await fs.open(sourcePath, fs.OpenMode.READ_ONLY);
+      }
+      targetFile = await fs.open(
+        targets[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+      );
+      if (srcFile !== null) {
+        await fs.copyFile(srcFile.fd, targetFile.fd);
+      } else {
+        await fs.copyFile(sourcePath, targetFile.fd);
+      }
       return true;
     } finally {
-      try { await fs.close(targetFile); } catch (_) {}
+      if (srcFile !== null) {
+        try { await fs.close(srcFile); } catch (_) {}
+      }
+      if (targetFile !== null) {
+        try { await fs.close(targetFile); } catch (_) {}
+      }
     }
   }
 
@@ -699,9 +790,16 @@ export default class BiliHarmonyNativePlugin implements FlutterPlugin, AbilityAw
       throw new Error(String(err));
     }
     if (targets.length === 0 || targets[0].length === 0) return null;
-    const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const data: ArrayBuffer = this.toArrayBuffer(bytes);
     await this.writeFileChunked(targets[0], data);
     return targets[0];
+  }
+
+  private toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+      return bytes.buffer as ArrayBuffer;
+    }
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   }
 
   private async writeFileChunked(path: string, data: ArrayBuffer): Promise<void> {

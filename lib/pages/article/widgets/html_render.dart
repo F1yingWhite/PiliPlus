@@ -12,6 +12,8 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 
 final _heightRegex = RegExp(r'max-height:(\d+)px');
+const double _kOhosMaxImageDpr = 2.25;
+const int _kMaxUnboundedImageHeight = 2048;
 
 final List<HtmlExtension> _sharedHtmlExtensions = [
   TagExtension(
@@ -33,10 +35,13 @@ final List<HtmlExtension> _sharedHtmlExtensions = [
         }
 
         final ctx = extensionContext.buildContext;
-        final capOhosDpr =
-            PlatformUtils.isOhos &&
-            ctx != null &&
-            MediaQuery.devicePixelRatioOf(ctx) > 2.25;
+        final rawDpr = ctx != null ? MediaQuery.devicePixelRatioOf(ctx) : 2.0;
+        final effectiveDpr = PlatformUtils.isOhos
+            ? rawDpr.clamp(1.0, _kOhosMaxImageDpr)
+            : rawDpr;
+        final capOhosDpr = effectiveDpr != rawDpr;
+        final screenW = ctx != null ? MediaQuery.sizeOf(ctx).width : 400.0;
+        final maxDecodeW = (screenW * effectiveDpr).ceil().clamp(64, 2048);
 
         String? clazz = attributes['class'];
         String? height = _heightRegex
@@ -44,20 +49,36 @@ final List<HtmlExtension> _sharedHtmlExtensions = [
             ?.group(1);
         if (clazz?.contains('cut-off') == true || height != null) {
           final parsedHeight = height != null ? double.tryParse(height) : null;
-          Widget img = CachedNetworkImage(
-            gaplessPlayback: true,
-            height: parsedHeight,
-            isCacheWidth: parsedHeight == null,
-            imageUrl: ImageUtils.thumbnailUrl(imgUrl),
-            fit: .contain,
-          );
-          if (capOhosDpr) {
-            img = MediaQuery(
-              data: const MediaQueryData(devicePixelRatio: 2.25),
-              child: img,
+          if (parsedHeight != null) {
+            Widget img = CachedNetworkImage(
+              gaplessPlayback: true,
+              height: parsedHeight,
+              isCacheWidth: false,
+              imageUrl: ImageUtils.thumbnailUrl(imgUrl),
+              fit: .contain,
             );
+            if (capOhosDpr && ctx != null) {
+              img = MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  devicePixelRatio: _kOhosMaxImageDpr,
+                ),
+                child: img,
+              );
+            }
+            return img;
           }
-          return img;
+          return Image(
+            image: ResizeImage(
+              CachedNetworkImageProvider(ImageUtils.thumbnailUrl(imgUrl)),
+              width: maxDecodeW,
+              height: _kMaxUnboundedImageHeight,
+              policy: ResizeImagePolicy.fit,
+            ),
+            gaplessPlayback: true,
+            filterQuality: .low,
+            fit: .contain,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          );
         }
         if (isEmote) {
           const size = 22.0;
@@ -76,23 +97,33 @@ final List<HtmlExtension> _sharedHtmlExtensions = [
           );
         }
         final heroSuffix = '_${extensionContext.element.hashCode}';
-        Widget img = CachedNetworkImage(
+        final Widget img = Image(
+          image: ResizeImage(
+            CachedNetworkImageProvider(
+              ImageUtils.thumbnailUrl(imgUrl, quality: 60),
+            ),
+            width: maxDecodeW,
+            height: _kMaxUnboundedImageHeight,
+            policy: ResizeImagePolicy.fit,
+          ),
           gaplessPlayback: true,
-          imageUrl: ImageUtils.thumbnailUrl(imgUrl, quality: 60),
-          fadeInDuration: const Duration(milliseconds: 120),
-          fadeOutDuration: const Duration(milliseconds: 120),
-          placeholder: (context, url) => Image.asset(
+          filterQuality: .low,
+          frameBuilder: (_, imageChild, frame, wasSynchronouslyLoaded) {
+            if (wasSynchronouslyLoaded || frame != null) {
+              return imageChild;
+            }
+            return Image.asset(
+              Assets.loading,
+              gaplessPlayback: true,
+              cacheWidth: 160,
+            );
+          },
+          errorBuilder: (_, _, _) => Image.asset(
             Assets.loading,
             gaplessPlayback: true,
             cacheWidth: 160,
           ),
         );
-        if (capOhosDpr) {
-          img = MediaQuery(
-            data: const MediaQueryData(devicePixelRatio: 2.25),
-            child: img,
-          );
-        }
         return GestureDetector(
           onTap: () => PageUtils.imageView(
             imgList: [SourceModel(url: imgUrl)],

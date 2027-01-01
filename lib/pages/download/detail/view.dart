@@ -76,10 +76,13 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
   @override
   void dispose() {
     _closeSub();
+    _downloadItems.close();
+    disposeMultiSelect();
     super.dispose();
   }
 
   void _loadList() {
+    if (!mounted) return;
     List<BiliDownloadEntryInfo>? list;
     for (final season in _controller.seasons) {
       for (final page in season.pages) {
@@ -97,6 +100,85 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
 
   @override
   Widget build(BuildContext context) {
+    final appBar = AppBar(
+      title: Text(widget.title),
+      actions: [
+        IconButton(
+          tooltip: '多选',
+          onPressed: () {
+            if (enableMultiSelect.value) {
+              handleSelect();
+            } else {
+              enableMultiSelect.value = true;
+            }
+          },
+          icon: const Icon(Icons.edit_note),
+        ),
+        const SizedBox(width: 6),
+      ],
+    );
+    final child = SimpleScaffold(
+      appBar: Obx(
+        () => MultiSelectAppBarWidget(
+          visible: enableMultiSelect.value,
+          ctr: this,
+          actions: [updateBtn()],
+          child: appBar,
+        ),
+      ),
+      body: CustomScrollView(
+        slivers: [
+          ViewSliverSafeArea.all(
+            sliver: Obx(() {
+              final _ = enableMultiSelect.value;
+              if (_downloadItems.isNotEmpty) {
+                return SliverGrid.builder(
+                  addAutomaticKeepAlives: false,
+                  gridDelegate: gridDelegate,
+                  itemBuilder: (context, index) {
+                    final entry = _downloadItems[index];
+                    return DetailItem(
+                      key: ValueKey(entry.entryDirPath),
+                      entry: entry,
+                      progress: widget.progress,
+                      downloadService: downloadService,
+                      showTitle: false,
+                      onDelete: () async {
+                        await downloadService.deleteDownload(
+                          entry: entry,
+                          removeList: true,
+                          refresh: false,
+                        );
+                        await GStorage.watchProgress.delete(
+                          entry.cid.toString(),
+                        );
+                        final shouldPop =
+                            !_downloadItems.any((e) => e != entry) &&
+                            !downloadService.downloadList.any(
+                              (e) => e.pageId == widget.pageId,
+                            );
+                        if (shouldPop) {
+                          await _closeSub();
+                        } else if (mounted) {
+                          _downloadItems.remove(entry);
+                        }
+                        downloadService.flagNotifier.refresh();
+                        if (shouldPop && mounted) {
+                          Get.back();
+                        }
+                      },
+                      controller: this,
+                    );
+                  },
+                  itemCount: _downloadItems.length,
+                );
+              }
+              return const HttpError();
+            }),
+          ),
+        ],
+      ),
+    );
     return Obx(() {
       final enableMultiSelect = this.enableMultiSelect.value;
       return popScope(
@@ -106,74 +188,7 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
             handleSelect();
           }
         },
-        child: SimpleScaffold(
-          appBar: MultiSelectAppBarWidget(
-            ctr: this,
-            actions: [updateBtn()],
-            child: AppBar(
-              title: Text(widget.title),
-              actions: [
-                IconButton(
-                  tooltip: '多选',
-                  onPressed: () {
-                    if (enableMultiSelect) {
-                      handleSelect();
-                    } else {
-                      this.enableMultiSelect.value = true;
-                    }
-                  },
-                  icon: const Icon(Icons.edit_note),
-                ),
-                const SizedBox(width: 6),
-              ],
-            ),
-          ),
-          body: CustomScrollView(
-            slivers: [
-              ViewSliverSafeArea.all(
-                sliver: Obx(() {
-                  if (_downloadItems.isNotEmpty) {
-                    return SliverGrid.builder(
-                      addAutomaticKeepAlives: false,
-                      gridDelegate: gridDelegate,
-                      itemBuilder: (context, index) {
-                        final entry = _downloadItems[index];
-                        return DetailItem(
-                          entry: entry,
-                          progress: widget.progress,
-                          downloadService: downloadService,
-                          showTitle: false,
-                          onDelete: () async {
-                            if (_downloadItems.length == 1) {
-                              await _closeSub();
-                              await downloadService.deletePage(
-                                pageDirPath: entry.pageDirPath,
-                              );
-                              if (mounted) {
-                                Get.back();
-                              }
-                            } else {
-                              await downloadService.deleteDownload(
-                                entry: entry,
-                                removeList: true,
-                              );
-                            }
-                            await GStorage.watchProgress.delete(
-                              entry.cid.toString(),
-                            );
-                          },
-                          controller: this,
-                        );
-                      },
-                      itemCount: _downloadItems.length,
-                    );
-                  }
-                  return const HttpError();
-                }),
-              ),
-            ],
-          ),
-        ),
+        child: child,
       );
     });
   }
@@ -189,18 +204,19 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
         try {
           final allChecked = this.allChecked.toList();
           final isDeleteAll = allChecked.length == _downloadItems.length;
-          await Future.wait([
-            if (isDeleteAll) _closeSub(),
-            GStorage.watchProgress.deleteAll(
-              allChecked.map((e) => e.cid.toString()),
-            ),
-            for (final entry in allChecked)
-              downloadService.deleteDownload(
-                entry: entry,
-                removeList: true,
-                refresh: false,
-              ),
-          ]);
+          if (isDeleteAll) {
+            await _closeSub();
+          }
+          await GStorage.watchProgress.deleteAll(
+            allChecked.map((e) => e.cid.toString()),
+          );
+          for (final entry in allChecked) {
+            await downloadService.deleteDownload(
+              entry: entry,
+              removeList: true,
+              refresh: false,
+            );
+          }
           downloadService.flagNotifier.refresh();
           if (isDeleteAll) {
             shouldPop = true;

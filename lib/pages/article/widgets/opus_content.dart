@@ -67,24 +67,26 @@ class OpusContent extends StatelessWidget {
         final rich = item.rich!;
         switch (rich.type) {
           case 'RICH_TEXT_NODE_TYPE_EMOJI':
-            Emoji emoji = rich.emoji!;
-            final size = 20.0 * emoji.size;
-            return WidgetSpan(
-              rawText: rich.origText,
-              child: emoteTooltipBuilder(
-                url: emoji.url,
-                triggerMode: .tap,
-                emote: rich.origText,
-                jumpUrl: emoji.jumpUrl,
-                colorScheme: theme.colorScheme,
-                child: NetworkImgLayer(
-                  width: size,
-                  height: size,
-                  src: emoji.url,
-                  type: .emote,
+            if (rich.emoji case final emoji?) {
+              final size = 20.0 * emoji.size;
+              return WidgetSpan(
+                rawText: rich.origText,
+                child: emoteTooltipBuilder(
+                  url: emoji.url,
+                  triggerMode: .tap,
+                  emote: rich.origText,
+                  jumpUrl: emoji.jumpUrl,
+                  colorScheme: theme.colorScheme,
+                  child: NetworkImgLayer(
+                    width: size,
+                    height: size,
+                    src: emoji.url,
+                    type: .emote,
+                  ),
                 ),
-              ),
-            );
+              );
+            }
+            return const TextSpan();
           default:
             InlineSpan? icon;
             final isRich = rich.type != 'RICH_TEXT_NODE_TYPE_TEXT';
@@ -227,22 +229,25 @@ class OpusContent extends StatelessWidget {
               ],
             );
         }
-      case 'TEXT_NODE_TYPE_FORMULA' when (item.formula != null):
-        final latex = item.formula!.latexContent!;
-        return WidgetSpan(
-          child: CachedNetworkSVGImage(
-            cacheKey: latex,
-            semanticsLabel: latex,
-            '${HttpString.apiBaseUrl}/x/web-frontend/mathjax/tex?formula=${Uri.encodeComponent(latex)}',
-            colorFilter: ColorFilter.mode(
-              theme.colorScheme.onSurfaceVariant,
-              BlendMode.srcIn,
+      case 'TEXT_NODE_TYPE_FORMULA':
+        if (item.formula?.latexContent case final latex?
+            when latex.isNotEmpty) {
+          return WidgetSpan(
+            child: CachedNetworkSVGImage(
+              cacheKey: latex,
+              semanticsLabel: latex,
+              '${HttpString.apiBaseUrl}/x/web-frontend/mathjax/tex?formula=${Uri.encodeComponent(latex)}',
+              colorFilter: ColorFilter.mode(
+                theme.colorScheme.onSurfaceVariant,
+                BlendMode.srcIn,
+              ),
+              alignment: .centerLeft,
+              placeholderBuilder: (_) => Text(latex),
+              errorBuilder: (_) => Text(latex),
             ),
-            alignment: .centerLeft,
-            placeholderBuilder: (_) => Text(latex),
-            errorBuilder: (_) => Text(latex),
-          ),
-        );
+          );
+        }
+        return const TextSpan();
       default:
         if (item.link case final link?) {
           final linkUrl = link.link;
@@ -358,6 +363,7 @@ class OpusContent extends StatelessWidget {
   }
 
   static const int _kMaxLongPicPixels = 1048576; // Hard 4.0 MB RGBA ceiling
+  static const int _kMaxUnboundedImageHeight = 2048;
   static const double _kOhosMaxImageDpr = 2.25;
 
   @override
@@ -378,8 +384,13 @@ class OpusContent extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(65.0),
     );
     final rawDpr = MediaQuery.devicePixelRatioOf(context);
-    final capOhosDpr = PlatformUtils.isOhos && rawDpr > _kOhosMaxImageDpr;
-    final effectiveDpr = capOhosDpr ? _kOhosMaxImageDpr : rawDpr;
+    final effectiveDpr = PlatformUtils.isOhos
+        ? rawDpr.clamp(1.0, _kOhosMaxImageDpr)
+        : rawDpr;
+    final capOhosDpr = effectiveDpr != rawDpr;
+    final cappedMediaQuery = capOhosDpr
+        ? MediaQuery.of(context).copyWith(devicePixelRatio: _kOhosMaxImageDpr)
+        : null;
     double? surfaceLuminance;
     double getSurfaceLuminance() =>
         surfaceLuminance ??= colorScheme.surface.computeLuminance();
@@ -413,6 +424,7 @@ class OpusContent extends StatelessWidget {
                     .map(
                       (item) => _node2Widget(
                         item: item,
+                        isQuote: isQuote,
                         opusId: opusId,
                         theme: theme,
                         surfaceLuminance: getSurfaceLuminance,
@@ -425,6 +437,7 @@ class OpusContent extends StatelessWidget {
                     ...?child.text?.nodes?.map(
                       (item) => _node2Widget(
                         item: item,
+                        isQuote: isQuote,
                         opusId: opusId,
                         theme: theme,
                         surfaceLuminance: getSurfaceLuminance,
@@ -464,12 +477,10 @@ class OpusContent extends StatelessWidget {
                 final isLongPic = pic.isLongPic ?? false;
                 final picW = pic.width;
                 final picH = pic.height;
+                final hasValidDimensions =
+                    picW != null && picW > 0 && picH != null && picH > 0;
                 Widget child;
-                if (isLongPic &&
-                    picW != null &&
-                    picW > 0 &&
-                    picH != null &&
-                    picH > 0) {
+                if (isLongPic && hasValidDimensions) {
                   final displayW = math.min(
                     MediaQuery.sizeOf(context).width,
                     picW,
@@ -511,6 +522,37 @@ class OpusContent extends StatelessWidget {
                       cacheWidth: 160,
                     ),
                   );
+                } else if (!hasValidDimensions) {
+                  final maxW = (MediaQuery.sizeOf(context).width * effectiveDpr)
+                      .ceil()
+                      .clamp(64, 2048);
+                  child = Image(
+                    image: ResizeImage(
+                      CachedNetworkImageProvider(
+                        ImageUtils.thumbnailUrl(pic.url!, quality: 60),
+                      ),
+                      width: maxW,
+                      height: _kMaxUnboundedImageHeight,
+                      policy: ResizeImagePolicy.fit,
+                    ),
+                    gaplessPlayback: true,
+                    filterQuality: .low,
+                    frameBuilder: (_, imageChild, frame, wasSynchronouslyLoaded) {
+                      if (wasSynchronouslyLoaded || frame != null) {
+                        return imageChild;
+                      }
+                      return Image.asset(
+                        Assets.loading,
+                        gaplessPlayback: true,
+                        cacheWidth: 160,
+                      );
+                    },
+                    errorBuilder: (_, _, _) => Image.asset(
+                      Assets.loading,
+                      gaplessPlayback: true,
+                      cacheWidth: 160,
+                    ),
+                  );
                 } else {
                   child = CachedNetworkImage(
                     gaplessPlayback: true,
@@ -524,11 +566,9 @@ class OpusContent extends StatelessWidget {
                     ),
                   );
                 }
-                if (capOhosDpr) {
+                if (cappedMediaQuery != null) {
                   child = MediaQuery(
-                    data: const MediaQueryData(
-                      devicePixelRatio: _kOhosMaxImageDpr,
-                    ),
+                    data: cappedMediaQuery,
                     child: child,
                   );
                 }
@@ -591,16 +631,35 @@ class OpusContent extends StatelessWidget {
             case 3:
               if (element.line?.pic case final pic?) {
                 final height = pic.height?.toDouble();
+                if (height == null) {
+                  final maxW = (MediaQuery.sizeOf(context).width * effectiveDpr)
+                      .ceil()
+                      .clamp(64, 2048);
+                  return Image(
+                    image: ResizeImage(
+                      CachedNetworkImageProvider(
+                        ImageUtils.thumbnailUrl(pic.url!),
+                      ),
+                      width: maxW,
+                      height: _kMaxUnboundedImageHeight,
+                      policy: ResizeImagePolicy.fit,
+                    ),
+                    fit: .contain,
+                    gaplessPlayback: true,
+                    filterQuality: .low,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  );
+                }
                 Widget lineImg = CachedNetworkImage(
                   fit: .contain,
                   height: height,
-                  isCacheWidth: height == null,
+                  isCacheWidth: false,
                   gaplessPlayback: true,
                   imageUrl: ImageUtils.thumbnailUrl(pic.url!),
                 );
-                if (capOhosDpr) {
+                if (cappedMediaQuery != null) {
                   lineImg = MediaQuery(
-                    data: const MediaQueryData(devicePixelRatio: 2.25),
+                    data: cappedMediaQuery,
                     child: lineImg,
                   );
                 }
@@ -1457,7 +1516,13 @@ Widget moduleBlockedItem(
 
   final isType1 = moduleBlocked.blockedType == 1;
   final capOhosDpr =
-      PlatformUtils.isOhos && MediaQuery.devicePixelRatioOf(context) > 2.25;
+      PlatformUtils.isOhos &&
+      MediaQuery.devicePixelRatioOf(context) > OpusContent._kOhosMaxImageDpr;
+  final cappedMediaQuery = capOhosDpr
+      ? MediaQuery.of(context).copyWith(
+          devicePixelRatio: OpusContent._kOhosMaxImageDpr,
+        )
+      : null;
   final bgImg = moduleBlocked.bgImg;
   final icon = moduleBlocked.icon;
   final button = moduleBlocked.button;
@@ -1465,32 +1530,40 @@ Widget moduleBlockedItem(
   final hintMessage = moduleBlocked.hintMessage;
   Widget? backgroundWidget;
   if (bgImg != null) {
-    backgroundWidget = CachedNetworkImage(
-      fit: .fill,
-      gaplessPlayback: true,
-      imageUrl: ImageUtils.thumbnailUrl(bgImg.imgDay),
-    );
-    if (capOhosDpr) {
-      backgroundWidget = MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: 2.25),
-        child: backgroundWidget,
+    final bgUrl = isDarkMode
+        ? (bgImg.imgDark?.isNotEmpty == true ? bgImg.imgDark : bgImg.imgDay)
+        : (bgImg.imgDay?.isNotEmpty == true ? bgImg.imgDay : bgImg.imgDark);
+    if (bgUrl != null && bgUrl.isNotEmpty) {
+      backgroundWidget = CachedNetworkImage(
+        fit: .fill,
+        gaplessPlayback: true,
+        imageUrl: ImageUtils.thumbnailUrl(bgUrl),
       );
+      if (cappedMediaQuery != null) {
+        backgroundWidget = MediaQuery(
+          data: cappedMediaQuery,
+          child: backgroundWidget,
+        );
+      }
     }
   }
   Widget? iconWidget;
   if (icon != null) {
-    iconWidget = CachedNetworkImage(
-      fit: .contain,
-      gaplessPlayback: true,
-      imageUrl: ImageUtils.thumbnailUrl(
-        isDarkMode ? icon.imgDark : icon.imgDay,
-      ),
-    );
-    if (capOhosDpr) {
-      iconWidget = MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: 2.25),
-        child: iconWidget,
+    final iconUrl = isDarkMode
+        ? (icon.imgDark?.isNotEmpty == true ? icon.imgDark : icon.imgDay)
+        : (icon.imgDay?.isNotEmpty == true ? icon.imgDay : icon.imgDark);
+    if (iconUrl != null && iconUrl.isNotEmpty) {
+      iconWidget = CachedNetworkImage(
+        fit: .contain,
+        gaplessPlayback: true,
+        imageUrl: ImageUtils.thumbnailUrl(iconUrl),
       );
+      if (cappedMediaQuery != null) {
+        iconWidget = MediaQuery(
+          data: cappedMediaQuery,
+          child: iconWidget,
+        );
+      }
     }
   }
   Widget? buttonIconWidget;
@@ -1502,9 +1575,9 @@ Widget moduleBlockedItem(
       color: Colors.white,
       imageUrl: ImageUtils.safeThumbnailUrl(button!.icon),
     );
-    if (capOhosDpr) {
+    if (cappedMediaQuery != null) {
       buttonIconWidget = MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: 2.25),
+        data: cappedMediaQuery,
         child: buttonIconWidget,
       );
     }

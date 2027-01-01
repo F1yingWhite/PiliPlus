@@ -108,11 +108,24 @@ Widget module(
     case 'DYNAMIC_TYPE_COMMON_SQUARE':
       final common = major?.common ?? major?.upowerCommon;
       if (common == null) return const SizedBox.shrink();
+      final isPureBlack = theme.colorScheme.surface == Colors.black;
       return Material(
         color: floor == 1
             ? theme.dividerColor.withValues(alpha: 0.08)
+            : isPureBlack
+            ? theme.colorScheme.surfaceContainerHigh
             : theme.colorScheme.surface,
-        shape: floor == 1
+        shape: isPureBlack
+            ? RoundedRectangleBorder(
+                borderRadius: floor == 1 ? BorderRadius.zero : Style.mdRadius,
+                side: BorderSide(
+                  width: 0.5,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.18,
+                  ),
+                ),
+              )
+            : floor == 1
             ? null
             : const RoundedRectangleBorder(borderRadius: Style.mdRadius),
         child: InkWell(
@@ -176,13 +189,27 @@ Widget module(
     case 'DYNAMIC_TYPE_MUSIC':
       final music = major?.music;
       if (music == null) return const SizedBox.shrink();
+      final isPureBlack = theme.colorScheme.surface == Colors.black;
       final borderRadius = floor == 1 ? null : Style.mdRadius;
       final Color bgColor = floor == 1
           ? theme.dividerColor.withValues(alpha: 0.08)
+          : isPureBlack
+          ? theme.colorScheme.surfaceContainerHigh
           : theme.colorScheme.surface;
       return Material(
         color: bgColor,
-        borderRadius: borderRadius,
+        borderRadius: isPureBlack ? null : borderRadius,
+        shape: isPureBlack
+            ? RoundedRectangleBorder(
+                borderRadius: borderRadius ?? BorderRadius.zero,
+                side: BorderSide(
+                  width: 0.5,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.18,
+                  ),
+                ),
+              )
+            : null,
         child: InkWell(
           borderRadius: borderRadius,
           onTap: music.id == null

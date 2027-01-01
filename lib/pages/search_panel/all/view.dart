@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/models/search/search_esports.dart';
 import 'package:PiliPlus/pages/search_panel/all/controller.dart';
@@ -72,7 +74,7 @@ class _SearchAllPanelState
           );
         }),
         if (controller.searchMedia case final media? when media.isNotEmpty) ...[
-          _buildPgc(media),
+          _buildPgc(context, media),
           SliverToBoxAdapter(
             child: Divider(
               height: 14,
@@ -89,7 +91,10 @@ class _SearchAllPanelState
     return SliverToBoxAdapter(child: SearchEsportsItem(item: item));
   }
 
-  static Widget _buildPgc(List<SearchPgcItemModel> list) {
+  static Widget _buildPgc(
+    BuildContext context,
+    List<SearchPgcItemModel> list,
+  ) {
     final Widget child;
     if (list.length == 1) {
       child = SearchPgcItem(item: list.first);
@@ -106,11 +111,10 @@ class _SearchAllPanelState
         },
       );
     }
-    return SliverToBoxAdapter(child: SizedBox(height: 158, child: child));
+    final height = math.max(
+      158.0,
+      MediaQuery.textScalerOf(context).scale(128.0) + 30.0,
+    );
+    return SliverToBoxAdapter(child: SizedBox(height: height, child: child));
   }
-
-  late final pgcGridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    mainAxisExtent: 160,
-  );
 }

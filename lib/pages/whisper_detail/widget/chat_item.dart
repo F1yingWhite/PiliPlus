@@ -22,6 +22,7 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -50,6 +51,9 @@ class ChatItem extends StatelessWidget {
   final VoidCallback onLongPress;
   final GestureTapUpCallback? onSecondaryTapUp;
   final bool isOwner;
+
+  static const double _kOhosMaxImageDpr = 2.25;
+  static const int _kMaxUnboundedImageHeight = 2048;
 
   static Color _cardSurface(ColorScheme colorScheme) =>
       colorScheme.surface == Colors.black
@@ -204,7 +208,7 @@ class ChatItem extends StatelessWidget {
         case MsgType.EN_MSG_TYPE_TEXT:
           return msgTypeText_1(theme, content: content, textColor: textColor);
         case MsgType.EN_MSG_TYPE_PIC || MsgType.EN_MSG_TYPE_CUSTOM_FACE:
-          return msgTypePic_2(content);
+          return msgTypePic_2(context, content);
         case MsgType.EN_MSG_TYPE_SHARE_V2:
           return msgTypeShareV2_7(content, textColor, theme);
         case MsgType.EN_MSG_TYPE_VIDEO_CARD:
@@ -364,8 +368,10 @@ class ChatItem extends StatelessWidget {
             for (final i in content['sub_cards'])
               GestureDetector(
                 onTap: () async {
+                  final jumpUrl = i['jump_url'];
+                  if (jumpUrl is! String || jumpUrl.isEmpty) return;
                   String? bvid = IdUtils.bvRegex
-                      .firstMatch(i['jump_url'])
+                      .firstMatch(jumpUrl)
                       ?.group(0);
                   if (bvid != null) {
                     SmartDialog.showLoading();
@@ -390,7 +396,7 @@ class ChatItem extends StatelessWidget {
                     }
                   } else {
                     SmartDialog.showToast('未匹配到 BV 号');
-                    PageUtils.handleWebview(i['jump_url']);
+                    PageUtils.handleWebview(jumpUrl);
                   }
                 },
                 child: Row(
@@ -465,9 +471,10 @@ class ChatItem extends StatelessWidget {
         child: GestureDetector(
           behavior: .opaque,
           onTap: () async {
+            final bvid = content["bvid"];
+            if (bvid is! String || bvid.isEmpty) return;
             SmartDialog.showLoading();
             try {
-              final bvid = content["bvid"];
               final res = await SearchHttp.ab2cWithDimension(
                 bvid: bvid,
               );
@@ -611,7 +618,12 @@ class ChatItem extends StatelessWidget {
 
       // pgc
       case 16:
-        onTap = () => PageUtils.viewPgc(epId: content['id']);
+        onTap = () {
+          final epId = safeToInt(content['id']);
+          if (epId != null) {
+            PageUtils.viewPgc(epId: epId);
+          }
+        };
         break;
 
       default:
@@ -670,7 +682,7 @@ class ChatItem extends StatelessWidget {
     );
   }
 
-  Widget msgTypePic_2(Map content) {
+  Widget msgTypePic_2(BuildContext context, Map content) {
     final url = content['url'];
     final heroTag = '${item.msgKey}';
     final imgWidth = (content['width'] as num?)?.toDouble() ?? 0;
@@ -679,14 +691,47 @@ class ChatItem extends StatelessWidget {
     final width = validSize ? math.min(220.0, imgWidth) : 220.0;
     final ratio = validSize ? imgHeight / imgWidth : 1.0;
     final displayRatio = math.min(ratio, Style.imgMaxRatio);
-    Widget child = NetworkImgLayer(
-      width: width,
-      height: width * displayRatio,
-      src: url,
-      alignment: ratio > Style.imgMaxRatio
-          ? Alignment.topCenter
-          : Alignment.center,
-    );
+    final displayHeight = width * displayRatio;
+    final alignment = ratio > Style.imgMaxRatio
+        ? Alignment.topCenter
+        : Alignment.center;
+    Widget child;
+    if (url is String &&
+        url.isNotEmpty &&
+        (!validSize || ratio > Style.imgMaxRatio)) {
+      final rawDpr = MediaQuery.devicePixelRatioOf(context);
+      final effectiveDpr = PlatformUtils.isOhos
+          ? rawDpr.clamp(1.0, _kOhosMaxImageDpr)
+          : rawDpr;
+      final maxW = (width * effectiveDpr).ceil().clamp(64, 2048);
+      child = ClipRRect(
+        borderRadius: Style.mdRadius,
+        child: Image(
+          image: ResizeImage(
+            CachedNetworkImageProvider(
+              ImageUtils.thumbnailUrl(url, quality: 10),
+            ),
+            width: maxW,
+            height: _kMaxUnboundedImageHeight,
+            policy: ResizeImagePolicy.fit,
+          ),
+          width: width,
+          height: displayHeight,
+          fit: BoxFit.cover,
+          alignment: alignment,
+          gaplessPlayback: true,
+          filterQuality: .low,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+      );
+    } else {
+      child = NetworkImgLayer(
+        width: width,
+        height: displayHeight,
+        src: url is String ? url : null,
+        alignment: alignment,
+      );
+    }
     if (ratio <= Style.imgMaxRatio) {
       child = fromHero(
         tag: '$url$heroTag',
@@ -694,10 +739,21 @@ class ChatItem extends StatelessWidget {
       );
     }
     return GestureDetector(
-      onTap: () => PageUtils.imageView(
-        imgList: [SourceModel(url: url)],
-        tag: heroTag,
-      ),
+      onTap: () {
+        if (url is String && url.isNotEmpty) {
+          PageUtils.imageView(
+            imgList: [
+              SourceModel(
+                url: url,
+                width: validSize ? imgWidth.round() : null,
+                height: validSize ? imgHeight.round() : null,
+                isLongPic: ratio > Style.imgMaxRatio,
+              ),
+            ],
+            tag: heroTag,
+          );
+        }
+      },
       child: child,
     );
   }
@@ -772,12 +828,15 @@ class ChatItem extends StatelessWidget {
     } else if (eInfos != null && eInfos!.isNotEmpty) {
       resolvedEmojiMap = {
         for (final e in eInfos!)
-          e.text: (
-            url: e.hasGifUrl() ? e.gifUrl : e.url,
-            size: e.size * 22.0,
-          ),
+          if (e.text.isNotEmpty)
+            e.text: (
+              url: e.hasGifUrl() ? e.gifUrl : e.url,
+              size: e.size * 22.0,
+            ),
       };
-      regex = _resolveEmoteRegex(resolvedEmojiMap.keys);
+      regex = resolvedEmojiMap.isNotEmpty
+          ? _resolveEmoteRegex(resolvedEmojiMap.keys)
+          : Constants.urlRegex;
     } else {
       resolvedEmojiMap = const {};
       regex = Constants.urlRegex;
@@ -900,17 +959,29 @@ class ChatItem extends StatelessWidget {
   }
 
   Widget msgTypePictureCard_13(BuildContext context, dynamic content) {
-    final String? url = content['jump_url'];
-    Widget image = CachedNetworkImage(
-      gaplessPlayback: true,
-      imageUrl: ImageUtils.thumbnailUrl(content['pic_url']),
-    );
-    if (PlatformUtils.isOhos && MediaQuery.devicePixelRatioOf(context) > 2.25) {
-      image = MediaQuery(
-        data: const MediaQueryData(devicePixelRatio: 2.25),
-        child: image,
-      );
+    final picUrl = content['pic_url'];
+    if (picUrl is! String || picUrl.isEmpty) {
+      return const SizedBox.shrink();
     }
+    final String? url = content['jump_url'];
+    final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    final effectiveDpr = PlatformUtils.isOhos
+        ? rawDpr.clamp(1.0, _kOhosMaxImageDpr)
+        : rawDpr;
+    final maxW = (400.0 * effectiveDpr).ceil().clamp(64, 2048);
+    final Widget image = Image(
+      image: ResizeImage(
+        CachedNetworkImageProvider(
+          ImageUtils.thumbnailUrl(picUrl),
+        ),
+        width: maxW,
+        height: _kMaxUnboundedImageHeight,
+        policy: ResizeImagePolicy.fit,
+      ),
+      gaplessPlayback: true,
+      filterQuality: .low,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
     Widget child = ClipRRect(
       borderRadius: Style.mdRadius,
       child: image,

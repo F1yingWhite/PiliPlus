@@ -104,10 +104,12 @@ class _RenderPlayerBar extends RenderBox
         (height - rightSize.height) / 2,
       );
     } else {
-      final scale = maxWidth / totalWidth;
-      _transform = Matrix4.identity()
-        ..translateByDouble(0.0, height * (1 - scale) / 2, 0.0, 1.0)
-        ..scaleByDouble(scale, scale, scale, 1.0);
+      if (maxWidth > 0) {
+        final scale = maxWidth / totalWidth;
+        _transform = Matrix4.identity()
+          ..translateByDouble(0.0, height * (1 - scale) / 2, 0.0, 1.0)
+          ..scaleByDouble(scale, scale, scale, 1.0);
+      }
       rightParentData.offset = Offset(
         leftWidth,
         (height - rightSize.height) / 2,
@@ -153,8 +155,8 @@ class _RenderPlayerBar extends RenderBox
     final Offset offset = getOffset(child);
     if (_transform != null) {
       transform
-        ..translateByDouble(offset.dx * _transform!.storage[0], offset.dy, 0, 1)
-        ..multiply(_transform!);
+        ..multiply(_transform!)
+        ..translateByDouble(offset.dx, offset.dy, 0, 1);
     } else {
       transform.translateByDouble(offset.dx, offset.dy, 0, 1);
     }

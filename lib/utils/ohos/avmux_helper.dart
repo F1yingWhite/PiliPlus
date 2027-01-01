@@ -1,4 +1,11 @@
-import 'dart:async' show Completer, StreamSubscription, Timer, unawaited;
+import 'dart:async'
+    show
+        Completer,
+        FutureExtensions,
+        StreamSubscription,
+        TimeoutException,
+        Timer,
+        unawaited;
 import 'dart:io' show Directory, File;
 
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
@@ -41,6 +48,11 @@ abstract final class OhosAvMuxHelper {
   static const _progressDialogTag = 'ohos_avmux_export_progress';
   static const _tempPrefix = 'pili-avmux-';
   static const _staleTempAge = Duration(minutes: 10);
+  static const _cancelGuardTimeout = Duration(seconds: 5);
+  static const _stallWatchdogTimeout = Duration(seconds: 120);
+  static const _overallMuxTimeout = Duration(minutes: 10);
+  static const _startMuxTimeout = Duration(seconds: 30);
+  static const _validateTimeout = Duration(seconds: 120);
   static const _maxBaseNameRunes = 80;
 
   static final _invalidFileNameChars = RegExp(r'[\\/:*?"<>|\r\n\t\x00-\x1f]+');
@@ -125,6 +137,9 @@ abstract final class OhosAvMuxHelper {
     _exporting = true;
 
     Timer? progressTimer;
+    Timer? cancelGuardTimer;
+    Timer? stallWatchdogTimer;
+    Timer? overallTimeoutTimer;
     StreamSubscription<dynamic>? eventSub;
     Completer<Map<Object?, Object?>>? completionCompleter;
     ValueNotifier<_ExportProgressState>? progressNotifier;
@@ -136,6 +151,17 @@ abstract final class OhosAvMuxHelper {
     String? activeJobId;
     String? tempOutputPath;
     VoidCallback? cancelHandler;
+
+    void cancelMuxTimers() {
+      progressTimer?.cancel();
+      progressTimer = null;
+      cancelGuardTimer?.cancel();
+      cancelGuardTimer = null;
+      stallWatchdogTimer?.cancel();
+      stallWatchdogTimer = null;
+      overallTimeoutTimer?.cancel();
+      overallTimeoutTimer = null;
+    }
 
     void updateProgress(_ExportProgressState next) {
       if (!progressDisposed && progressNotifier != null) {
@@ -272,13 +298,21 @@ abstract final class OhosAvMuxHelper {
         showProgressDialog();
 
         try {
-          await _avMuxChannel.invokeMethod<Object?>(
-            'validateMp4',
-            <String, Object>{
-              'path': mp4Path,
-              'jobId': validateJobId,
-            },
+          await _avMuxChannel
+              .invokeMethod<Object?>(
+                'validateMp4',
+                <String, Object>{
+                  'path': mp4Path,
+                  'jobId': validateJobId,
+                },
+              )
+              .timeout(_validateTimeout);
+        } on TimeoutException {
+          unawaited(_invokeCancelMux(validateJobId));
+          SmartDialog.showToast(
+            _mapMuxError('MUX_TIMEOUT', null, isValidate: true),
           );
+          return;
         } on PlatformException catch (e) {
           if (userCancelled || e.code == 'MUX_CANCELLED') {
             SmartDialog.showToast(_mapMuxError('MUX_CANCELLED', e.message));
@@ -331,6 +365,7 @@ abstract final class OhosAvMuxHelper {
         final jobId = 'mux-${entry.cid}-$nowMs';
         activeJobId = jobId;
         completionCompleter = Completer<Map<Object?, Object?>>();
+        completionCompleter.future.ignore();
 
         eventSub = _avMuxEvents.receiveBroadcastStream().listen(
           (dynamic event) {
@@ -370,7 +405,24 @@ abstract final class OhosAvMuxHelper {
               cancelling: true,
             ),
           );
+          stallWatchdogTimer?.cancel();
+          stallWatchdogTimer = null;
+          overallTimeoutTimer?.cancel();
+          overallTimeoutTimer = null;
           unawaited(_invokeCancelMux(jobId));
+          final completer = completionCompleter;
+          if (completer != null && !completer.isCompleted) {
+            cancelGuardTimer?.cancel();
+            cancelGuardTimer = Timer(_cancelGuardTimeout, () {
+              muxActive = false;
+              if (!completer.isCompleted) {
+                completer.complete(const <Object?, Object?>{
+                  'ok': false,
+                  'errorCode': 'MUX_CANCELLED',
+                });
+              }
+            });
+          }
         };
 
         updateProgress(
@@ -383,16 +435,22 @@ abstract final class OhosAvMuxHelper {
         showProgressDialog();
 
         try {
-          await _avMuxChannel.invokeMethod<Object?>(
-            'startMux',
-            <String, Object>{
-              'jobId': jobId,
-              'videoPath': source.videoSource,
-              'audioPath': audioSource,
-              'outputPath': outputPath,
-            },
-          );
+          await _avMuxChannel
+              .invokeMethod<Object?>(
+                'startMux',
+                <String, Object>{
+                  'jobId': jobId,
+                  'videoPath': source.videoSource,
+                  'audioPath': audioSource,
+                  'outputPath': outputPath,
+                },
+              )
+              .timeout(_startMuxTimeout);
           muxActive = !completionCompleter.isCompleted;
+        } on TimeoutException {
+          unawaited(_invokeCancelMux(jobId));
+          SmartDialog.showToast(_mapMuxError('MUX_TIMEOUT', null));
+          return;
         } on PlatformException catch (e) {
           SmartDialog.showToast(_mapMuxError(e.code, e.message));
           return;
@@ -405,7 +463,36 @@ abstract final class OhosAvMuxHelper {
           unawaited(_invokeCancelMux(jobId));
         }
 
+        void triggerMuxTimeout() {
+          muxActive = false;
+          unawaited(_invokeCancelMux(jobId));
+          final completer = completionCompleter;
+          if (completer != null && !completer.isCompleted) {
+            completer.complete(const <Object?, Object?>{
+              'ok': false,
+              'errorCode': 'MUX_TIMEOUT',
+            });
+          }
+        }
+
+        void resetStallWatchdog() {
+          stallWatchdogTimer?.cancel();
+          if (userCancelled ||
+              progressDisposed ||
+              (completionCompleter?.isCompleted ?? true)) {
+            stallWatchdogTimer = null;
+            return;
+          }
+          stallWatchdogTimer = Timer(_stallWatchdogTimeout, triggerMuxTimeout);
+        }
+
+        if (!userCancelled && !completionCompleter.isCompleted) {
+          resetStallWatchdog();
+          overallTimeoutTimer = Timer(_overallMuxTimeout, triggerMuxTimeout);
+        }
+
         var polling = false;
+        var lastWrittenBytes = 0;
         final outFile = File(outputPath);
         progressTimer = Timer.periodic(
           const Duration(milliseconds: 250),
@@ -414,11 +501,15 @@ abstract final class OhosAvMuxHelper {
             polling = true;
             try {
               // ignore: avoid_slow_async_io
-              if (expectedBytes > 0 && await outFile.exists()) {
+              if (await outFile.exists()) {
                 if (userCancelled || progressDisposed) return;
                 final written = await outFile.length();
-                final ratio = (written / expectedBytes).clamp(0.0, 0.96);
-                if (!userCancelled && !progressDisposed) {
+                if (written > lastWrittenBytes) {
+                  lastWrittenBytes = written;
+                  resetStallWatchdog();
+                }
+                if (expectedBytes > 0 && !userCancelled && !progressDisposed) {
+                  final ratio = (written / expectedBytes).clamp(0.0, 0.96);
                   updateProgress(
                     _ExportProgressState(
                       stage: '正在封装 MP4...',
@@ -445,8 +536,7 @@ abstract final class OhosAvMuxHelper {
           SmartDialog.showToast(_mapMuxError(null, e.toString()));
           return;
         } finally {
-          progressTimer.cancel();
-          progressTimer = null;
+          cancelMuxTimers();
           muxActive = false;
         }
 
@@ -526,8 +616,7 @@ abstract final class OhosAvMuxHelper {
     } catch (e) {
       SmartDialog.showToast('导出失败：$e');
     } finally {
-      progressTimer?.cancel();
-      progressTimer = null;
+      cancelMuxTimers();
       if (muxActive && activeJobId != null) {
         await _invokeCancelMux(activeJobId);
         if (completionCompleter != null && !completionCompleter.isCompleted) {
@@ -631,7 +720,9 @@ abstract final class OhosAvMuxHelper {
   }
 
   static bool _isCancelledMessage(String? message) {
-    return message != null && message.toLowerCase().contains('cancel');
+    if (message == null) return false;
+    return message.toLowerCase().contains('cancel') ||
+        message.contains('取消');
   }
 
   static String _mapMuxError(
@@ -642,6 +733,8 @@ abstract final class OhosAvMuxHelper {
     switch (code) {
       case 'MUX_CANCELLED':
         return '已取消导出';
+      case 'MUX_TIMEOUT':
+        return isValidate ? 'MP4 校验超时，请重试' : '封装 MP4 超时，请重试';
       case 'MUX_SPACE':
         return '存储空间不足，无法导出 MP4';
       case 'MUX_CODEC':

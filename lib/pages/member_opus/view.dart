@@ -100,32 +100,41 @@ class _MemberOpusState extends State<MemberOpus>
                         contentPadding: const EdgeInsets.symmetric(
                           vertical: 12,
                         ),
-                        children: _controller.filter!
-                            .map(
-                              (e) => ListTile(
-                                dense: true,
-                                onTap: () {
-                                  if (e == _controller.type.value) {
-                                    return;
-                                  }
-                                  Get.back();
-                                  _controller
-                                    ..type.value = e
-                                    ..onReload();
-                                },
-                                tileColor: e == _controller.type.value
-                                    ? dialogColorScheme.surface == Colors.black
-                                          ? dialogColorScheme
-                                                .surfaceContainerHigh
-                                          : dialogColorScheme.onInverseSurface
+                        children: _controller.filter!.map((e) {
+                          final isSelected = e == _controller.type.value;
+                          return ListTile(
+                            dense: true,
+                            onTap: () {
+                              Get.back();
+                              if (isSelected) {
+                                return;
+                              }
+                              _controller
+                                ..type.value = e
+                                ..onReload();
+                            },
+                            tileColor: isSelected
+                                ? dialogColorScheme.secondaryContainer
+                                      .withValues(alpha: 0.45)
+                                : null,
+                            title: Text(
+                              e.text ?? e.tabName ?? '',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: isSelected
+                                    ? dialogColorScheme.primary
                                     : null,
-                                title: Text(
-                                  e.text ?? e.tabName!,
-                                  style: const TextStyle(fontSize: 14),
-                                ),
                               ),
-                            )
-                            .toList(),
+                            ),
+                            trailing: isSelected
+                                ? Icon(
+                                    Icons.check,
+                                    size: 18,
+                                    color: dialogColorScheme.primary,
+                                  )
+                                : null,
+                          );
+                        }).toList(),
                       );
                     },
                   ),
@@ -133,7 +142,7 @@ class _MemberOpusState extends State<MemberOpus>
                   label: Obx(
                     () {
                       final type = _controller.type.value;
-                      return Text(type.text ?? type.tabName!);
+                      return Text(type.text ?? type.tabName ?? '');
                     },
                   ),
                 ),

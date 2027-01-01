@@ -13,6 +13,7 @@ class PopularSeriesController
     extends CommonListController<PopularSeriesOneData, HotVideoItemModel>
     with CommonReloadMixin {
   int number = 0;
+  bool _isLoadingSeries = false;
 
   final config = Rxn<PopularSeriesConfig>();
   String? reminder;
@@ -25,21 +26,27 @@ class PopularSeriesController
   }
 
   Future<void> _getSeriesList() async {
-    final res = await VideoHttp.popularSeriesList();
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      if (response != null && response.isNotEmpty) {
-        final firstNumber = response.first.number;
-        if (firstNumber != null) {
-          number = firstNumber;
-          seriesList = response;
-          queryData();
-          return;
+    if (_isLoadingSeries) return;
+    _isLoadingSeries = true;
+    try {
+      final res = await VideoHttp.popularSeriesList();
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        if (response != null && response.isNotEmpty) {
+          final firstNumber = response.first.number;
+          if (firstNumber != null) {
+            number = firstNumber;
+            seriesList = response;
+            await queryData();
+            return;
+          }
         }
+        loadingState.value = const Success(null);
+      } else {
+        loadingState.value = res as Error;
       }
-      loadingState.value = const Success(null);
-    } else {
-      loadingState.value = res as Error;
+    } finally {
+      _isLoadingSeries = false;
     }
   }
 
@@ -55,8 +62,17 @@ class PopularSeriesController
       VideoHttp.popularSeriesOne(number: number);
 
   @override
+  Future<void> onRefresh() {
+    if (seriesList.isNullOrEmpty) {
+      return _getSeriesList();
+    }
+    return super.onRefresh();
+  }
+
+  @override
   Future<void> onReload() {
     if (seriesList.isNullOrEmpty) {
+      loadingState.value = LoadingState.loading();
       return _getSeriesList();
     }
     return super.onReload();

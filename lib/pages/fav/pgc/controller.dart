@@ -43,10 +43,18 @@ class FavPgcController
     pn: page,
   );
 
-  void onDisable() {
-    if (checkedCount != 0) {
-      handleSelect();
+  @override
+  Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
+    if (enableMultiSelect.value || checkedCount != 0 || allSelected.value) {
+      onDisable();
     }
+    return super.onRefresh();
+  }
+
+  void onDisable() {
+    handleSelect();
+    rxCount.value = 0;
     enableMultiSelect.value = false;
   }
 
@@ -94,13 +102,16 @@ class FavPgcController
         try {
           final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
           if (ctr.loadingState.value case Success(:final response)) {
-            response?.insertAll(
-              0,
-              removeList.map((item) => item..checked = false),
-            );
-            ctr
-              ..loadingState.refresh()
-              ..allSelected.value = false;
+            final movedItems = removeList
+                .map((item) => item..checked = false)
+                .toList();
+            if (response != null) {
+              response.insertAll(0, movedItems);
+              ctr.loadingState.refresh();
+            } else {
+              ctr.loadingState.value = Success(movedItems);
+            }
+            ctr.allSelected.value = false;
           }
         } catch (e) {
           if (kDebugMode) debugPrint('fav pgc onUpdate: $e');
@@ -134,10 +145,13 @@ class FavPgcController
         try {
           final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
           if (ctr.loadingState.value case Success(:final response)) {
-            response?.insert(0, item);
-            ctr
-              ..loadingState.refresh()
-              ..allSelected.value = false;
+            if (response != null) {
+              response.insert(0, item);
+              ctr.loadingState.refresh();
+            } else {
+              ctr.loadingState.value = Success([item]);
+            }
+            ctr.allSelected.value = false;
           }
         } catch (e) {
           if (kDebugMode) debugPrint('fav pgc pgcUpdate: $e');

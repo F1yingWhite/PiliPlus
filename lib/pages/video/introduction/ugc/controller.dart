@@ -98,7 +98,10 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         }
       });
     }
-    videoDetail.value.title = Get.arguments['title'] ?? '';
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    videoDetail.value.title = args['title'] is String
+        ? args['title'] as String
+        : '';
   }
 
   // 获取视频简介&分p
@@ -115,7 +118,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         PageUtils.viewPgcFromUri(response.redirectUrl!, off: true);
         return;
       }
-      videoPlayerServiceHandler?.onVideoDetailChange(
+      notifyVideoDetailChange(
         response,
         cid.value,
         heroTag,
@@ -180,8 +183,12 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       _seasonCid = seasonCid;
       final season = data.ugcSeason;
       if (season == null) {
+        _sectionIndex = 0;
         _seasonIndex = 0;
       } else {
+        _sectionIndex = 0;
+        _seasonIndex = 0;
+        outer:
         for (final (sectionIndex, section)
             in (season.sections ?? const []).indexed) {
           final episodes = section.episodes ?? const [];
@@ -189,7 +196,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
             if (episode.cid == seasonCid) {
               _sectionIndex = sectionIndex;
               _seasonIndex = seasonIndex;
-              break;
+              break outer;
             }
           }
         }
@@ -247,6 +254,20 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     }
   }
 
+  bool _isTripling = false;
+  bool _isLiking = false;
+  bool _isDisliking = false;
+
+  @override
+  Future<void> onPayCoin(int coin, bool coinWithLike) async {
+    final reqBvid = bvid;
+    await super.onPayCoin(coin, coinWithLike);
+    if (isClosed || reqBvid != bvid) return;
+    if (coinWithLike && hasLike.value) {
+      hasDislike.value = false;
+    }
+  }
+
   // 一键三连
   @override
   Future<void> actionTriple() async {
@@ -255,40 +276,47 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    if (_isTripling) return;
     if (hasLike.value && hasCoin && hasFav.value) {
       // 已点赞、投币、收藏
       SmartDialog.showToast('已三连');
       return;
     }
+    _isTripling = true;
     final reqBvid = bvid;
-    final hadCoin = hasCoin;
-    final result = await VideoHttp.ugcTriple(bvid: reqBvid);
-    if (result case Success(:final response)) {
-      if (response.coin == true && !hadCoin) {
-        GlobalData().afterCoin(2);
+    final maxCoins = isHasCopyright(copyright) ? 2 : 1;
+    final delta = (maxCoins - coinNum.value).clamp(0, maxCoins).toInt();
+    try {
+      final result = await VideoHttp.ugcTriple(bvid: reqBvid);
+      if (result case Success(:final response)) {
+        if (response.coin == true && delta > 0) {
+          GlobalData().afterCoin(delta);
+        }
+        if (isClosed || reqBvid != bvid) return;
+        late final stat = videoDetail.value.stat;
+        if (response.like == true && !hasLike.value) {
+          stat?.like++;
+          hasLike.value = true;
+        }
+        if (response.coin == true && delta > 0) {
+          stat?.coin += delta;
+          coinNum.value += delta;
+        }
+        if (response.fav == true && !hasFav.value) {
+          stat?.favorite++;
+          hasFav.value = true;
+        }
+        hasDislike.value = false;
+        if (!hasCoin) {
+          SmartDialog.showToast('投币失败');
+        } else {
+          SmartDialog.showToast('三连成功');
+        }
+      } else if (!isClosed && reqBvid == bvid) {
+        result.toast();
       }
-      if (isClosed || reqBvid != bvid) return;
-      late final stat = videoDetail.value.stat;
-      if (response.like == true && !hasLike.value) {
-        stat?.like++;
-        hasLike.value = true;
-      }
-      if (response.coin == true && !hasCoin) {
-        stat?.coin += 2;
-        coinNum.value = 2;
-      }
-      if (response.fav == true && !hasFav.value) {
-        stat?.favorite++;
-        hasFav.value = true;
-      }
-      hasDislike.value = false;
-      if (!hasCoin) {
-        SmartDialog.showToast('投币失败');
-      } else {
-        SmartDialog.showToast('三连成功');
-      }
-    } else if (!isClosed && reqBvid == bvid) {
-      result.toast();
+    } finally {
+      _isTripling = false;
     }
   }
 
@@ -300,22 +328,28 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    if (_isLiking) return;
     if (videoDetail.value.stat == null) {
       return;
     }
+    _isLiking = true;
     final reqBvid = bvid;
     final newVal = !hasLike.value;
-    final result = await VideoHttp.likeVideo(bvid: reqBvid, type: newVal);
-    if (isClosed || reqBvid != bvid) return;
-    if (result case Success(:final response)) {
-      SmartDialog.showToast(newVal ? response : '取消赞');
-      videoDetail.value.stat?.like += newVal ? 1 : -1;
-      hasLike.value = newVal;
-      if (newVal) {
-        hasDislike.value = false;
+    try {
+      final result = await VideoHttp.likeVideo(bvid: reqBvid, type: newVal);
+      if (isClosed || reqBvid != bvid) return;
+      if (result case Success(:final response)) {
+        SmartDialog.showToast(newVal ? response : '取消赞');
+        videoDetail.value.stat?.like += newVal ? 1 : -1;
+        hasLike.value = newVal;
+        if (newVal) {
+          hasDislike.value = false;
+        }
+      } else {
+        result.toast();
       }
-    } else {
-      result.toast();
+    } finally {
+      _isLiking = false;
     }
   }
 
@@ -325,27 +359,33 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    if (_isDisliking) return;
+    _isDisliking = true;
     final reqBvid = bvid;
     final newVal = !hasDislike.value;
-    final res = await VideoHttp.dislikeVideo(
-      bvid: reqBvid,
-      type: newVal,
-    );
-    if (isClosed || reqBvid != bvid) return;
-    if (res.isSuccess) {
-      if (newVal) {
-        SmartDialog.showToast('点踩成功');
-        hasDislike.value = true;
-        if (hasLike.value) {
-          videoDetail.value.stat?.like--;
-          hasLike.value = false;
+    try {
+      final res = await VideoHttp.dislikeVideo(
+        bvid: reqBvid,
+        type: newVal,
+      );
+      if (isClosed || reqBvid != bvid) return;
+      if (res.isSuccess) {
+        if (newVal) {
+          SmartDialog.showToast('点踩成功');
+          hasDislike.value = true;
+          if (hasLike.value) {
+            videoDetail.value.stat?.like--;
+            hasLike.value = false;
+          }
+        } else {
+          SmartDialog.showToast('取消踩');
+          hasDislike.value = false;
         }
       } else {
-        SmartDialog.showToast('取消踩');
-        hasDislike.value = false;
+        res.toast();
       }
-    } else {
-      res.toast();
+    } finally {
+      _isDisliking = false;
     }
   }
 
@@ -579,7 +619,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       final lastBvid = videoDetailCtr.bvid;
 
       videoDetailCtr
-        ..plPlayerController.pause()
+        ..plPlayerController.pause(isInterrupt: true)
         ..makeHeartBeat()
         ..updateMediaListHistory(aid)
         ..onReset(isStein: isStein)
@@ -621,7 +661,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         updateIndex();
         if (episode is Part) {
           final videoDetail = this.videoDetail.value;
-          videoPlayerServiceHandler?.onVideoDetailChange(
+          notifyVideoDetailChange(
             episode,
             cid,
             heroTag,
@@ -662,6 +702,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
     final targetCid = skipPart ? seasonCid : this.cid.rawValue;
     final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
+    if (currIndex == -1) return false;
 
     int prevIndex = currIndex - 1;
     final playRepeat = videoDetailCtr.plPlayerController.playRepeat;
@@ -689,6 +730,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
     if (cid != this.cid.value) {
       onChangeEpisode(episodes[prevIndex]);
+      return true;
+    } else if (playRepeat == PlayRepeat.listCycle) {
+      videoDetailCtr.plPlayerController.play(repeat: true);
       return true;
     } else {
       return false;
@@ -733,6 +777,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
       final targetCid = skipPart ? seasonCid : this.cid.rawValue;
       final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
+      if (currIndex == -1) return false;
 
       int nextIndex = currIndex + 1;
 
@@ -771,6 +816,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       if (cid != this.cid.value) {
         onChangeEpisode(episodes[nextIndex]);
         return true;
+      } else if (playRepeat == PlayRepeat.listCycle) {
+        videoDetailCtr.plPlayerController.play(repeat: true);
+        return true;
       } else {
         return false;
       }
@@ -785,9 +833,32 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     if (Get.isRegistered<RelatedController>(tag: heroTag)) {
       relatedCtr = Get.find<RelatedController>(tag: heroTag);
     } else {
+      final reqBvid = bvid;
+      final reqCid = cid.value;
+      final wasCompleted =
+          videoDetailCtr.plPlayerController.playerStatus.isCompleted;
       relatedCtr = Get.put(RelatedController(autoQuery: false), tag: heroTag)
-        ..queryData().whenComplete(playRelated);
-      return false;
+        ..queryData().whenComplete(() {
+          final plPlayerCtr = videoDetailCtr.plPlayerController;
+          if (!isClosed &&
+              bvid == reqBvid &&
+              cid.value == reqCid &&
+              plPlayerCtr.bvid == reqBvid &&
+              (!wasCompleted || plPlayerCtr.playerStatus.isCompleted)) {
+            if (!playRelated() &&
+                wasCompleted &&
+                plPlayerCtr.playerStatus.isCompleted &&
+                !plPlayerCtr.isPipMode) {
+              if (plPlayerCtr.autoExitFullscreen) {
+                plPlayerCtr.triggerFullScreen(status: false);
+              }
+              if (plPlayerCtr.controlsLock.value) {
+                plPlayerCtr.onLockControl(false);
+              }
+            }
+          }
+        });
+      return true;
     }
 
     if (relatedCtr.loadingState.value case Success(:final response)) {

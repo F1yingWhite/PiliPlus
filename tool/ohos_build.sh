@@ -251,7 +251,11 @@ mount_overlay_level() {
   shopt -u dotglob nullglob
 }
 
-WORK_DIR="$REPO_ROOT/$EPHEMERAL_DIR"
+if [[ "$EPHEMERAL_DIR" == /* ]]; then
+  WORK_DIR="$EPHEMERAL_DIR"
+else
+  WORK_DIR="$REPO_ROOT/$EPHEMERAL_DIR"
+fi
 echo "[ohos_build] Preparing ephemeral OHOS workspace at $WORK_DIR ..."
 rm -rf "$WORK_DIR"
 
@@ -319,12 +323,16 @@ echo "[ohos_build] Running flutter pub get in $WORK_DIR ..."
 
 # Hvigor rejects symlinked paths in modules[].srcPath; rewrite ephemeral ohos_plugins path to real repo path.
 if [[ -f ".flutter-plugins-dependencies" ]]; then
-  python3 - "$EPHEMERAL_DIR" <<'PY'
-import sys
-eph = sys.argv[1].strip('/')
+  python3 - "$WORK_DIR" "$REPO_ROOT" <<'PY'
+import os, sys
+work_norm = os.path.normpath(sys.argv[1]).rstrip('/')
+work_real = os.path.realpath(sys.argv[1]).rstrip('/')
+repo_norm = os.path.normpath(sys.argv[2]).rstrip('/')
 p = '.flutter-plugins-dependencies'
 raw = open(p, 'r', encoding='utf-8').read()
-fixed = raw.replace(f'/{eph}/ohos_plugins/', '/ohos_plugins/')
+fixed = raw.replace(f'{work_norm}/ohos_plugins/', f'{repo_norm}/ohos_plugins/')
+if work_real != work_norm:
+    fixed = fixed.replace(f'{work_real}/ohos_plugins/', f'{repo_norm}/ohos_plugins/')
 open(p, 'w', encoding='utf-8').write(fixed)
 PY
 fi

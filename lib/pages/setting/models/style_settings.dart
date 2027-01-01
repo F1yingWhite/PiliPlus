@@ -171,8 +171,13 @@ List<SettingsModel> get styleSettings => [
   NormalModel(
     leading: const Icon(Icons.calendar_view_week_outlined),
     title: '列表宽度（dp）限制',
-    getSubtitle: () =>
-        '当前: 主页${Pref.recommendCardWidth.toInt()}dp 其他${Pref.smallCardWidth.toInt()}dp，屏幕宽度:${MediaQuery.widthOf(Get.context!).toPrecision(2)}dp。宽度越小列数越多。',
+    getSubtitle: () {
+      final ctx = Get.context;
+      final widthStr = ctx != null
+          ? '${MediaQuery.widthOf(ctx).toPrecision(2)}dp'
+          : '--';
+      return '当前: 主页${Pref.recommendCardWidth.toInt()}dp 其他${Pref.smallCardWidth.toInt()}dp，屏幕宽度:$widthStr。宽度越小列数越多。';
+    },
     onTap: _showCardWidthDialog,
   ),
   const SwitchModel(
@@ -362,11 +367,7 @@ List<SettingsModel> get styleSettings => [
     title: '纯黑主题',
     setKey: SettingBoxKey.isPureBlackTheme,
     defaultVal: false,
-    onChanged: (value) {
-      if (ThemeUtils.isDarkMode || Pref.darkVideoPage) {
-        Get.updateMyAppTheme();
-      }
-    },
+    onChanged: (_) => Get.updateMyAppTheme(),
   ),
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/colorSetting'),
@@ -786,7 +787,13 @@ void _setDynBadge(DynamicBadgeMode value, VoidCallback setState) {
   final mainController = Get.safeFind<MainController>();
   if (mainController != null) {
     mainController.dynamicBadgeMode = value;
-    if (value != DynamicBadgeMode.hidden) mainController.getUnreadDynamic();
+    if (value == DynamicBadgeMode.hidden) {
+      mainController.setDynCount(0);
+    } else {
+      mainController
+        ..dynCount.refresh()
+        ..getUnreadDynamic();
+    }
   }
   GStorage.setting
       .put(SettingBoxKey.dynamicBadgeMode, value.index)
@@ -844,7 +851,7 @@ void _showReduceColorDialog(
   final reduceLuxColor = Pref.reduceLuxColor;
   showDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (_) => AlertDialog(
       clipBehavior: Clip.hardEdge,
       contentPadding: const EdgeInsets.symmetric(vertical: 16),
       title: const Text('Color Picker'),
@@ -854,12 +861,14 @@ void _showReduceColorDialog(
           if (color != null && color != reduceLuxColor) {
             if (color == Colors.white) {
               NetworkImgLayer.reduceLuxColor = null;
+              NetworkImgLayer.reduce = false;
               GStorage.setting.delete(SettingBoxKey.reduceLuxColor);
               SmartDialog.showToast('设置成功');
               setState();
             } else {
               void onConfirm() {
                 NetworkImgLayer.reduceLuxColor = color;
+                NetworkImgLayer.reduce = ThemeUtils.isDarkMode;
                 GStorage.setting.put(
                   SettingBoxKey.reduceLuxColor,
                   color.toARGB32(),
@@ -869,6 +878,7 @@ void _showReduceColorDialog(
               }
 
               if (color.computeLuminance() < 0.2) {
+                if (!context.mounted) return;
                 showConfirmDialog(
                   context: context,
                   title: Text(

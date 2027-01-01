@@ -5,6 +5,7 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
   LiveTraceReq? _liveTraceReq;
   LiveTraceResp? _liveTraceResp;
   int _traceGen = 0;
+  bool _traceInFlight = false;
   int get _liveTraceInterval {
     final interval = _liveTraceResp?.interval;
     return (interval != null && interval > 0)
@@ -56,6 +57,7 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
       return;
     }
     _traceGen++;
+    _traceInFlight = false;
     _liveTraceReq!.seqId = 0; // reset
     _onLiveTrace();
     _liveTraceTimer = Timer.periodic(
@@ -66,42 +68,54 @@ mixin _LiveTraceMixin on GetxController, _LiveDataMixin {
 
   void _stopLiveTraceTimer() {
     _traceGen++;
+    _traceInFlight = false;
     _liveTraceTimer?.cancel();
     _liveTraceTimer = null;
   }
 
   Future<void> _onLiveTrace([_]) async {
+    if (isClosed || _liveTraceReq == null || _traceInFlight) return;
     final gen = _traceGen;
-    if (kDebugMode) logger.i('liveTraceReq: $_liveTraceReq');
-    final res = _liveTraceReq!.seqId == 0
-        ? await LiveHttp.liveTraceE(
-            traceReq: _liveTraceReq!,
-            heartbeat: heartbeat,
-          )
-        : await LiveHttp.liveTraceX(
-            traceReq: _liveTraceReq!,
-            traceResp: _liveTraceResp!,
-            heartbeat: heartbeat,
+    _traceInFlight = true;
+    try {
+      if (kDebugMode) logger.i('liveTraceReq: $_liveTraceReq');
+      final resp = _liveTraceResp;
+      final isEnter = _liveTraceReq!.seqId == 0 || resp == null;
+      final res = isEnter
+          ? await LiveHttp.liveTraceE(
+              traceReq: _liveTraceReq!,
+              heartbeat: heartbeat,
+            )
+          : await LiveHttp.liveTraceX(
+              traceReq: _liveTraceReq!,
+              traceResp: resp,
+              heartbeat: heartbeat,
+            );
+      if (isClosed || gen != _traceGen) return;
+      if (res case Success(:final response)) {
+        _liveTraceReq!.seqId++;
+        if (kDebugMode) logger.i('liveTraceResp: $response');
+        // update interval
+        final newInterval = response.interval;
+        if (_liveTraceTimer != null &&
+            newInterval > 0 &&
+            _liveTraceInterval != newInterval) {
+          _liveTraceTimer?.cancel();
+          _liveTraceTimer = Timer.periodic(
+            Duration(seconds: newInterval),
+            _onLiveTrace,
           );
-    if (isClosed || gen != _traceGen) return;
-    if (res case Success(:final response)) {
-      if (kDebugMode) logger.i('liveTraceResp: $response');
-      // update interval
-      final newInterval = response.interval;
-      if (_liveTraceTimer != null &&
-          newInterval > 0 &&
-          _liveTraceInterval != newInterval) {
-        _liveTraceTimer?.cancel();
-        _liveTraceTimer = Timer.periodic(
-          Duration(seconds: newInterval),
-          _onLiveTrace,
-        );
-      }
+        }
 
-      _liveTraceResp = response;
-    } else {
-      Utils.reportError('live trace error: $res');
-      _stopLiveTraceTimer();
+        _liveTraceResp = response;
+      } else {
+        Utils.reportError('live trace error: $res');
+        _stopLiveTraceTimer();
+      }
+    } finally {
+      if (gen == _traceGen) {
+        _traceInFlight = false;
+      }
     }
   }
 }

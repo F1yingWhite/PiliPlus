@@ -1,6 +1,7 @@
 import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 abstract class BaseRcmdVideoItemModel extends BaseVideoItemModel {
   String? goto;
@@ -15,12 +16,12 @@ abstract class BaseRcmdVideoItemModel extends BaseVideoItemModel {
 class RcmdVideoItemModel extends BaseRcmdVideoItemModel {
   RcmdVideoItemModel.fromJson(Map<String, dynamic> json) {
     aid = safeToInt(json["id"]);
-    bvid = json["bvid"];
+    bvid = safeToString(json["bvid"]);
     cid = safeToInt(json["cid"]);
-    goto = json["goto"];
-    uri = json["uri"];
-    cover = json["pic"];
-    title = json["title"]?.toString() ?? '';
+    goto = safeToString(json["goto"]);
+    uri = safeToString(json["uri"]);
+    cover = safeToString(json["pic"]);
+    title = safeToString(json["title"]) ?? '';
     duration = safeToInt(json["duration"]) ?? 0;
     pubdate = safeToInt(json["pubdate"]);
     owner = json["owner"] is Map<String, dynamic>
@@ -35,7 +36,7 @@ class RcmdVideoItemModel extends BaseRcmdVideoItemModel {
     //     : RcmdReason(content: '');
     final rcmdReasonJson = json["rcmd_reason"];
     rcmdReason = rcmdReasonJson is Map
-        ? rcmdReasonJson['content'] as String?
+        ? safeToString(rcmdReasonJson['content'])
         : null;
   }
 

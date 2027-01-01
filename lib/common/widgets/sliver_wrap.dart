@@ -113,18 +113,24 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
     return (child.parentData as SliverWrapParentData).crossAxisOffset;
   }
 
-  RenderBox _getOrCreateChildAtIndex(
+  RenderBox? _getOrCreateChildAtIndex(
     int index,
     BoxConstraints constraints,
     RenderBox? child,
   ) {
-    assert(firstChild != null);
+    if (firstChild == null) {
+      if (!addInitialChild(index: index)) {
+        return null;
+      }
+      firstChild!.layout(constraints, parentUsesSize: true);
+      return firstChild;
+    }
 
     if (index < indexOf(firstChild!)) {
       do {
         child = insertAndLayoutLeadingChild(constraints, parentUsesSize: true);
-        assert(child != null);
-      } while (indexOf(child!) > index);
+        if (child == null) return null;
+      } while (indexOf(child) > index);
 
       assert(indexOf(child) == index);
 
@@ -136,22 +142,22 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
           after: lastChild,
           parentUsesSize: true,
         );
-        assert(child != null);
-      } while (indexOf(child!) < index);
+        if (child == null) return null;
+      } while (indexOf(child) < index);
 
       assert(indexOf(child) == index);
 
       return child;
     } else {
       child = firstChild;
-      while (indexOf(child!) < index) {
+      while (child != null && indexOf(child) < index) {
         child = childAfter(child);
       }
-      if (indexOf(child) == index) {
+      if (child != null && indexOf(child) == index) {
         child.layout(constraints, parentUsesSize: true);
         return child;
       }
-      throw RangeError.value(index, 'index', 'Value not included in children');
+      return null;
     }
   }
 
@@ -170,6 +176,7 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
     RenderBox? child;
     for (var totalWidth = -_spacing; idx < childCount; idx++) {
       child = _getOrCreateChildAtIndex(idx, constraints, child);
+      if (child == null) break;
       final childWidth = switch (sliverConstraints.axis) {
         Axis.horizontal => child.size.height,
         Axis.vertical => child.size.width,
@@ -181,6 +188,10 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       } else {
         break;
       }
+    }
+
+    if (widths.isEmpty) {
+      return false;
     }
 
     _rows.add(_Row(start, idx - 1, widths));
@@ -195,6 +206,16 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       ..didStartLayout()
       ..setDidUnderflow(false);
 
+    if (childManager.childCount == 0) {
+      collectGarbage(childCount, 0);
+      markRowsDirty();
+      geometry = SliverGeometry.zero;
+      childManager
+        ..setDidUnderflow(true)
+        ..didFinishLayout();
+      return;
+    }
+
     final constraints = this.constraints;
 
     final crossAxisExtent = constraints.crossAxisExtent;
@@ -204,6 +225,20 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
     }
 
     final childConstraints = constraints.toFixedConstraints(_mainAxisExtent);
+
+    if (firstChild != null && indexOf(firstChild!) >= childManager.childCount) {
+      collectGarbage(childCount, 0);
+      markRowsDirty();
+    } else if (lastChild != null &&
+        indexOf(lastChild!) >= childManager.childCount) {
+      collectGarbage(
+        0,
+        calculateTrailingGarbage(lastIndex: childManager.childCount - 1),
+      );
+      markRowsDirty();
+    } else if (_rows.isNotEmpty && _rows.last.end >= childManager.childCount) {
+      markRowsDirty();
+    }
 
     if (firstChild == null) {
       if (!addInitialChild()) {
@@ -216,11 +251,15 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
 
     final scrollOffset = constraints.scrollOffset;
     final firstCacheOffset = scrollOffset + constraints.cacheOrigin;
-    final lastCacheOffset = scrollOffset + constraints.remainingCacheExtent;
+    final lastCacheOffset = firstCacheOffset + constraints.remainingCacheExtent;
 
     final rowHeight = _mainAxisExtent + _runSpacing;
-    final firstNeededRow = math.max(0, firstCacheOffset ~/ rowHeight);
-    final lastNeededRow = math.max(0, lastCacheOffset ~/ rowHeight);
+    final firstNeededRow = firstCacheOffset.isFinite
+        ? math.max(0, firstCacheOffset ~/ rowHeight)
+        : 0;
+    final lastNeededRow = lastCacheOffset.isFinite
+        ? math.max(0, lastCacheOffset ~/ rowHeight)
+        : childManager.childCount;
 
     while (_rows.length <= lastNeededRow) {
       final startIndex = _rows.isEmpty ? 0 : _rows.last.end + 1;
@@ -230,9 +269,11 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
     }
 
     if (_rows.isEmpty) {
-      collectGarbage(calculateLeadingGarbage(firstIndex: 0), 0);
+      collectGarbage(childCount, 0);
       geometry = SliverGeometry.zero;
-      childManager.didFinishLayout();
+      childManager
+        ..setDidUnderflow(true)
+        ..didFinishLayout();
       return;
     }
 
@@ -256,6 +297,7 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       double crossOffset = 0.0;
       for (var i = row.start; i <= row.end; i++) {
         child = _getOrCreateChildAtIndex(i, childConstraints, child);
+        if (child == null) break;
         (child.parentData as SliverWrapParentData)
           ..layoutOffset = rowStartOffset
           ..crossAxisOffset = crossOffset;
@@ -263,22 +305,24 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
       }
     }
 
-    final childCount = childManager.childCount;
-    final endOffset = _rows.last.end == childCount - 1
-        ? (_rows.length * rowHeight)
-        : (_rows.last.start + 1) * rowHeight;
+    final totalChildCount = childManager.childCount;
+    final reachedEnd = _rows.isEmpty || _rows.last.end >= totalChildCount - 1;
+    final endOffset = _rows.length * rowHeight;
 
     final double estimatedMaxScrollOffset;
-    if (_rows.length <= lastNeededRow || childCount == 0) {
-      estimatedMaxScrollOffset = childManager.estimateMaxScrollOffset(
-        constraints,
-        firstIndex: firstKeptIndex,
-        lastIndex: lastKeptIndex,
-        leadingScrollOffset: firstKeptRow * rowHeight,
-        trailingScrollOffset: endOffset,
+    if (!reachedEnd) {
+      estimatedMaxScrollOffset = math.max(
+        endOffset,
+        childManager.estimateMaxScrollOffset(
+          constraints,
+          firstIndex: firstKeptIndex,
+          lastIndex: _rows.last.end,
+          leadingScrollOffset: firstKeptRow * rowHeight,
+          trailingScrollOffset: endOffset,
+        ),
       );
     } else {
-      estimatedMaxScrollOffset = _rows.length * rowHeight;
+      estimatedMaxScrollOffset = endOffset;
     }
 
     final paintExtent = calculatePaintOffset(
@@ -288,8 +332,8 @@ class RenderSliverFixedWrap extends RenderSliverMultiBoxAdaptor {
     );
     final cacheExtent = calculateCacheOffset(
       constraints,
-      from: firstCacheOffset,
-      to: lastCacheOffset,
+      from: firstKeptRow * rowHeight,
+      to: endOffset,
     );
 
     geometry = SliverGeometry(

@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class DynReserveData {
   int? finalBtnStatus;
   int? reserveUpdate;
@@ -10,8 +13,8 @@ class DynReserveData {
   });
 
   factory DynReserveData.fromJson(Map<String, dynamic> json) => DynReserveData(
-    finalBtnStatus: json['final_btn_status'] as int?,
-    reserveUpdate: json['reserve_update'] as int?,
-    descUpdate: json['desc_update'] as String?,
+    finalBtnStatus: safeToInt(json['final_btn_status']),
+    reserveUpdate: safeToInt(json['reserve_update']),
+    descUpdate: safeToString(json['desc_update']),
   );
 }

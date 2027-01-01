@@ -198,6 +198,8 @@ class OhosPlayerSession {
   avAudioSeekAtMs: number = 0;
   // Last values sent to the current native mpvHandle to skip redundant IPC calls.
   mpvSentAudioOnly: boolean = false;
+  mpvAudioOnlyActive: boolean = false;
+  mpvNativeEof: boolean = false;
   mpvSentLavfiComplex: string = '';
   mpvSentAudioFilter: string = '';
   mpvSentHwdecOption: string = '';
@@ -217,6 +219,7 @@ class OhosPlayerSession {
   // AVPlayer fallback state
   videoPlayer: media.AVPlayer | null = null;
   audioPlayer: media.AVPlayer | null = null;
+  avReleasePromise: Promise<void> | null = null;
   videoPlayerState: string = 'idle';
   audioPlayerState: string = 'idle';
   videoPrepared: boolean = false;
@@ -224,7 +227,8 @@ class OhosPlayerSession {
   audioWaitTimerId: number = -1;
   avStallTimerId: number = -1;
   lastAvTimeUpdateMs: number = -1;
-  openFds: Array<number> = [];
+  videoFd: number = -1;
+  audioFd: number = -1;
   audioPositionMs: number = 0;
   lastAudioSyncAtMs: number = 0;
   avAudioBuffering: boolean = false;
@@ -272,7 +276,20 @@ class OhosPlayerSession {
   audioCandidateIndex: number = 0;
   headers: Record<string, string> = {};
   proxy: string = '';
-  lastStateKey: string = '';
+  hasEmittedState: boolean = false;
+  lastEmittedSourceVersion: number = -1;
+  lastEmittedPosMs: number = -1;
+  lastEmittedDurMs: number = -1;
+  lastEmittedBufMs: number = -1;
+  lastEmittedWidth: number = -1;
+  lastEmittedHeight: number = -1;
+  lastEmittedRotation: number = -1;
+  lastEmittedPaused: boolean = false;
+  lastEmittedBuffering: boolean = false;
+  lastEmittedEof: boolean = false;
+  lastEmittedLoaded: boolean = false;
+  lastEmittedRate: number = -1;
+  lastEmittedHwdec: string = '';
 
   constructor(
     sessionId: number,
@@ -317,8 +334,10 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
   private mpvHandleToSession: Map<number, OhosPlayerSession> = new Map<number, OhosPlayerSession>();
   private mpvNotifyEnabled: boolean = false;
   private detached: boolean = false;
+  private appBackgrounded: boolean = false;
   private preloader: OhosPreloaderEntry | null = null;
   private preloadSeq: number = 0;
+  private pendingPreloadUrl: string = '';
   private nextSessionId: number = 1;
   private tickerId: number = -1;
   private tickerIntervalMs: number = 0;
@@ -345,8 +364,20 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     this.clearPreloader();
   }
 
+  public onAppBackground(): void {
+    if (this.detached) return;
+    this.appBackgrounded = true;
+    if (this.foregroundRefreshTimer !== -1) {
+      clearTimeout(this.foregroundRefreshTimer);
+      this.foregroundRefreshTimer = -1;
+    }
+    this.ensureTicker();
+  }
+
   public onAppForeground(): void {
     if (this.detached) return;
+    this.appBackgrounded = false;
+    this.ensureTicker();
     if (this.foregroundRefreshTimer !== -1) {
       clearTimeout(this.foregroundRefreshTimer);
       this.foregroundRefreshTimer = -1;
@@ -358,21 +389,53 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       this.foregroundRefreshTimer = -1;
       if (this.detached) return;
       this.sessions.forEach((session: OhosPlayerSession): void => {
-        if (
-          session.released ||
-          session.stopped ||
-          !session.useMpv ||
-          session.mpvHandle <= 0 ||
-          !session.mpvOpened ||
-          session.audioOnly
-        ) {
+        if (session.released || session.stopped) {
           return;
         }
-        if (session.surfaceWidth > 0 && session.surfaceHeight > 0) {
-          try {
-            bilimpv.resize(session.mpvHandle, session.surfaceWidth, session.surfaceHeight);
-            this.touchSessionPoll(session, 1000);
-          } catch (_) {}
+        if (session.useMpv) {
+          if (
+            session.mpvHandle <= 0 ||
+            !session.mpvOpened ||
+            session.mpvFailedOutput ||
+            session.audioOnly
+          ) {
+            return;
+          }
+          if (session.surfaceWidth > 0 && session.surfaceHeight > 0) {
+            try {
+              bilimpv.resize(session.mpvHandle, session.surfaceWidth, session.surfaceHeight);
+              this.touchSessionPoll(session, 1000);
+            } catch (_) {}
+          }
+          return;
+        }
+        if (!session.paused && session.videoPrepared && session.videoPlayer !== null) {
+          const ap: media.AVPlayer | null = session.audioPlayer;
+          if (
+            session.videoPlayerState === 'paused' &&
+            ap !== null &&
+            session.audioPlayerState === 'playing'
+          ) {
+            session.avAudioBuffering = false;
+            this.playPlayerSafe(session, session.videoPlayer);
+            this.emitState(session);
+          }
+          this.clearStaleAvAudioPendingSeek(session);
+          if (
+            ap !== null &&
+            session.audioPrepared &&
+            !session.avAudioPendingSeek &&
+            Math.abs(session.positionMs - session.audioPositionMs) > 450
+          ) {
+            const now: number = Date.now();
+            if (this.seekPlayerSafe(session, ap, session.positionMs)) {
+              session.lastAudioSyncAtMs = now;
+              session.avAudioPendingSeek = true;
+              session.avAudioSeekTargetMs = session.positionMs;
+              session.avAudioSeekAtMs = now;
+              session.audioPositionMs = session.positionMs;
+            }
+          }
         }
       });
     }, 120);
@@ -558,6 +621,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
     this.detached = true;
+    this.appBackgrounded = false;
     if (this.foregroundRefreshTimer !== -1) {
       clearTimeout(this.foregroundRefreshTimer);
       this.foregroundRefreshTimer = -1;
@@ -793,6 +857,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     }
 
     if (method === 'play') {
+      const wasEof: boolean = session.eof;
       session.eof = false;
       session.paused = false;
       session.pendingPauseTarget = false;
@@ -808,7 +873,9 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           } catch (_) {}
         } else if (session.mpvLoadFailed && session.videoCandidates.length > 0) {
           session.mpvLoadFailed = false;
-          const retrySec: number = session.positionMs > 100 ? session.positionMs / 1000 : 0;
+          const retrySec: number = (wasEof || session.lastCacheProfile === 'live')
+            ? 0
+            : (session.positionMs > 100 ? session.positionMs / 1000 : 0);
           const retryReq: OpenRequest = new OpenRequest(
             session.sourceVersion,
             session.videoCandidates.slice(),
@@ -880,6 +947,8 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.buffering = false;
       session.avAudioBuffering = false;
       session.eof = false;
+      session.mpvNativeEof = false;
+      session.mpvAudioOnlyActive = false;
       session.loaded = false;
       session.firstFrameEmitted = false;
       session.positionMs = 0;
@@ -927,6 +996,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.positionMs = ms;
       session.audioPositionMs = ms;
       session.eof = false;
+      session.mpvNativeEof = false;
       if (session.useMpv && session.mpvHandle > 0 && session.mpvOpened && session.loaded) {
         session.pendingSeekRequestId = reqId;
         session.pendingSeekTargetMs = ms;
@@ -1029,6 +1099,15 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       const normalized: number = ((deg % 360) + 360) % 360;
       const snapped: number = Math.round(normalized / 90) * 90 % 360;
       session.rotation = snapped;
+      if (session.width > 0 && session.height > 0) {
+        if (
+          this.syncSurfaceToVideoDimensions(session, session.width, session.height) &&
+          session.useMpv &&
+          session.mpvOpened
+        ) {
+          this.touchSessionPoll(session, 1000);
+        }
+      }
       // Flutter's BiliVideoPlayerView applies RotatedBox(quarterTurns) around Texture(textureId),
       // so do not double-rotate inside mpv's GL output; echo normalized rotation in state.
       this.emitState(session);
@@ -1393,6 +1472,8 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.mpvOpened = false;
       session.mpvFailedOutput = false;
       session.mpvSentAudioOnly = false;
+      session.mpvAudioOnlyActive = false;
+      session.mpvNativeEof = false;
       session.mpvSentLavfiComplex = '';
       session.mpvSentAudioFilter = '';
       session.mpvSentHwdecOption = '';
@@ -1457,6 +1538,11 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       capW = Math.max(2, Math.min(2560, this.cachedDisplayWidth));
       capH = Math.max(2, Math.min(2560, this.cachedDisplayHeight));
     }
+    if (session.rotation === 90 || session.rotation === 270) {
+      const tmpCap: number = capW;
+      capW = capH;
+      capH = tmpCap;
+    }
     if (targetW > capW || targetH > capH) {
       const scale: number = Math.min(capW / targetW, capH / targetH);
       targetW = Math.max(2, Math.round(targetW * scale));
@@ -1470,14 +1556,12 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     req: OpenRequest,
   ): Promise<void> {
     const epoch: number = ++session.openEpoch;
-    if (session.mpvInitPromise !== null) {
-      try {
-        await session.mpvInitPromise;
-      } catch (_) {}
-    }
-    if (session.released || session.openEpoch !== epoch) return;
-
     session.sourceVersion = req.sourceVersion;
+    session.pendingSeekRequestId = 0;
+    session.pendingSeekTargetMs = 0;
+    session.pendingSeekAtMs = 0;
+    session.pendingSeekPrecise = false;
+    session.avPendingSeek = false;
     session.stopped = false;
     session.videoCandidates = req.videoCandidates;
     session.audioCandidates = req.audioCandidates;
@@ -1507,8 +1591,22 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.rotation = req.videoRotation;
     }
 
+    if (session.mpvInitPromise !== null) {
+      try {
+        await session.mpvInitPromise;
+      } catch (_) {}
+    }
+    if (session.released || session.openEpoch !== epoch || session.sourceVersion !== req.sourceVersion) return;
+
     if (req.videoCandidates.length === 0) {
-      if (!session.useMpv) {
+      session.stopped = true;
+      if (session.useMpv) {
+        if (session.mpvHandle > 0) {
+          try {
+            bilimpv.stop(session.mpvHandle);
+          } catch (_) {}
+        }
+      } else {
         await this.disposePlayers(session);
       }
       this.emitDiscrete(session, 'error', -1, '播放地址为空');
@@ -1628,11 +1726,13 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
     session.loaded = false;
     session.eof = false;
+    session.mpvNativeEof = false;
+    session.mpvAudioOnlyActive = false;
     session.buffering = true;
     session.width = 0;
     session.height = 0;
     session.durationMs = 0;
-    session.lastStateKey = '';
+    session.hasEmittedState = false;
     session.firstFrameEmitted = false;
     session.hadPreviousMedia = session.mpvOpened;
     session.mpvPlaybackRestartSeen = false;
@@ -1643,11 +1743,6 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     session.mpvAutoPlayDispatched = false;
     session.mpvPlayObserved = false;
     session.mpvLoadFailed = false;
-    session.pendingSeekRequestId = 0;
-    session.pendingSeekTargetMs = 0;
-    session.pendingSeekAtMs = 0;
-    session.pendingSeekPrecise = false;
-    session.avPendingSeek = false;
     session.positionMs = session.pendingStartMs;
     session.bufferedMs = 0;
 
@@ -1690,6 +1785,12 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       }
       const shaderArg: string | undefined = shaderCacheDir.length > 0 ? shaderCacheDir : undefined;
       const effectiveAutoPlay: boolean = session.autoPlay && !session.paused;
+      const effectiveStart: number = session.pendingSeekAtMs > 0
+        ? Math.max(0, session.pendingStartMs / 1000)
+        : safeStart;
+      if (session.pendingSeekAtMs > 0 && session.pendingSeekRequestId === 0) {
+        session.pendingSeekAtMs = 0;
+      }
       if (!session.mpvOpened) {
         await bilimpv.open(
           handle,
@@ -1699,7 +1800,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           safeProxy,
           videoBackups,
           audioBackups,
-          safeStart > 0 ? safeStart : 0,
+          effectiveStart > 0 ? effectiveStart : 0,
           effectiveAutoPlay,
           req.cacheProfile,
           req.exactStart,
@@ -1724,7 +1825,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           primaryVideo,
           primaryAudio,
           headerLines,
-          safeStart,
+          effectiveStart,
           reloadVersion,
           videoBackups,
           audioBackups,
@@ -1855,6 +1956,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
     this.clearPreloader();
     const seq: number = ++this.preloadSeq;
+    this.pendingPreloadUrl = primaryVideo;
     this.startPreloadAsync(
       seq,
       primaryVideo,
@@ -1926,6 +2028,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         Date.now(),
       );
       this.preloader = entry;
+      this.pendingPreloadUrl = '';
       entry.ttlTimerId = setTimeout((): void => {
         if (this.preloader === entry) {
           hilog.info(LOG_DOMAIN, LOG_TAG, 'Preloader TTL expired handle=%{public}d', entry.handle);
@@ -1977,6 +2080,9 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       );
       return true;
     } catch (err) {
+      if (seq === this.preloadSeq) {
+        this.pendingPreloadUrl = '';
+      }
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'Preloader create failed: %{public}s', String(err));
       return false;
     }
@@ -1984,6 +2090,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
   private clearPreloader(): void {
     this.preloadSeq++;
+    this.pendingPreloadUrl = '';
     const entry: OhosPreloaderEntry | null = this.preloader;
     this.preloader = null;
     if (entry === null) return;
@@ -2008,7 +2115,16 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
   ): Promise<boolean> {
     if (typeof bilimpv.adopt !== 'function') return false;
     const entry: OhosPreloaderEntry | null = this.preloader;
-    if (entry === null || entry.failed) return false;
+    if (entry === null) {
+      if (this.pendingPreloadUrl.length > 0) {
+        this.clearPreloader();
+      }
+      return false;
+    }
+    if (entry.failed) {
+      this.clearPreloader();
+      return false;
+    }
     const nowMs: number = Date.now();
     if (nowMs - entry.createdAtMs > PRELOAD_TTL_MS) {
       this.clearPreloader();
@@ -2027,6 +2143,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       (safeStart !== 0 && entry.exactStart !== req.exactStart) ||
       (!isLocal && entry.headersKey !== headersKey)
     ) {
+      this.clearPreloader();
       return false;
     }
 
@@ -2038,7 +2155,11 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     if (session.released || session.stopped || session.sourceVersion !== req.sourceVersion) {
       return false;
     }
-    if (this.preloader !== entry || !entry.opened || entry.failed) {
+    if (this.preloader !== entry) {
+      return false;
+    }
+    if (!entry.opened || entry.failed) {
+      this.clearPreloader();
       return false;
     }
     if (Date.now() - entry.createdAtMs > PRELOAD_TTL_MS) {
@@ -2090,11 +2211,13 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
     session.loaded = false;
     session.eof = false;
+    session.mpvNativeEof = false;
+    session.mpvAudioOnlyActive = false;
     session.buffering = true;
     session.width = 0;
     session.height = 0;
     session.durationMs = 0;
-    session.lastStateKey = '';
+    session.hasEmittedState = false;
     session.firstFrameEmitted = false;
     session.hadPreviousMedia = false;
     session.mpvPlaybackRestartSeen = false;
@@ -2105,11 +2228,6 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     session.mpvAutoPlayDispatched = false;
     session.mpvPlayObserved = false;
     session.mpvLoadFailed = false;
-    session.pendingSeekRequestId = 0;
-    session.pendingSeekTargetMs = 0;
-    session.pendingSeekAtMs = 0;
-    session.pendingSeekPrecise = false;
-    session.avPendingSeek = false;
     session.positionMs = session.pendingStartMs;
     session.bufferedMs = 0;
 
@@ -2160,6 +2278,13 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.mpvExpectedSourceVersion = 0;
       session.mpvReloadSeq = 0;
       session.mpvFailedOutput = false;
+      session.mpvSentAudioOnly = targetAudioOnly;
+      session.mpvSentLavfiComplex = targetLavfi;
+      session.mpvSentAudioFilter = session.audioFilter;
+      session.mpvSentHwdecOption = entry.hwdecOption;
+      session.mpvSentRate = session.rate;
+      session.mpvSentVolume = session.volume;
+      session.hwdec = 'libmpv';
       this.mpvHandleToSession.set(handle, session);
 
       await bilimpv.adopt(handle, session.surfaceId, effectiveAutoPlay);
@@ -2177,14 +2302,6 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         await bilimpv.release(handle).catch((): void => {});
         return false;
       }
-
-      session.mpvSentAudioOnly = targetAudioOnly;
-      session.mpvSentLavfiComplex = targetLavfi;
-      session.mpvSentAudioFilter = session.audioFilter;
-      session.mpvSentHwdecOption = entry.hwdecOption;
-      session.mpvSentRate = session.rate;
-      session.mpvSentVolume = session.volume;
-      session.hwdec = 'libmpv';
 
       hilog.info(
         LOG_DOMAIN,
@@ -2250,12 +2367,20 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     );
     const version: number = session.sourceVersion;
     session.useMpv = false;
+    session.mpvNativeEof = false;
+    session.mpvAudioOnlyActive = false;
     session.paused = !session.autoPlay;
     session.pendingPauseTarget = null;
     session.pendingPauseAtMs = 0;
     await this.releaseMpvHandle(session);
     if (session.released || session.sourceVersion !== version) return;
-    await this.prepareCurrentCandidate(session, version);
+    try {
+      await this.prepareCurrentCandidate(session, version);
+    } catch (err) {
+      if (!session.released && session.sourceVersion === version) {
+        this.emitTerminalAvVideoError(session, -4, String(err));
+      }
+    }
   }
 
   private pollMpvSession(session: OhosPlayerSession): void {
@@ -2418,12 +2543,12 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           session.paused = true;
         }
       } else if (ev.kind === 'audio-mode') {
-        const wasAudioOnly: boolean = session.audioOnly;
-        session.audioOnly = ev.request === 1;
-        session.mpvSentAudioOnly = session.audioOnly;
+        const wasMpvAudioOnly: boolean = session.mpvAudioOnlyActive;
+        session.mpvAudioOnlyActive = ev.request === 1;
+        session.audioOnly = session.mpvAudioOnlyActive;
         if (
-          wasAudioOnly &&
-          !session.audioOnly &&
+          wasMpvAudioOnly &&
+          !session.mpvAudioOnlyActive &&
           session.mpvHandle > 0 &&
           session.surfaceWidth > 0 &&
           session.surfaceHeight > 0
@@ -2433,6 +2558,13 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           } catch (_) {}
         }
       } else if (ev.kind === 'end-file') {
+        if (!state.loaded) {
+          session.loaded = false;
+          session.mpvLoadFailed = true;
+          session.pendingSeekRequestId = 0;
+          session.pendingSeekAtMs = 0;
+          this.stopStartupPoll(session);
+        }
         if (ev.errorCode < 0) {
           if (this.handleMpvError(session, ev.errorCode, '播放内核读取媒体结束失败')) {
             return;
@@ -2452,6 +2584,11 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         }
       } else if (ev.kind === 'audio-error' || ev.kind === 'error') {
         const isAudioError: boolean = ev.kind === 'audio-error';
+        if (isAudioError) {
+          try {
+            bilimpv.pause(handle);
+          } catch (_) {}
+        }
         if (isAudioError || !session.loaded || !state.loaded) {
           session.mpvLoadFailed = true;
           session.loaded = false;
@@ -2464,7 +2601,14 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           this.stopStartupPoll(session);
           this.emitState(session);
         }
-        const msg: string = isAudioError ? '音轨加载失败' : '播放内核无法读取当前线路';
+        const httpStatus: number =
+          (ev.request === 403 || ev.request === 410)
+            ? ev.request
+            : ((ev.errorCode === 403 || ev.errorCode === 410) ? ev.errorCode : 0);
+        const baseMsg: string = isAudioError ? '音轨加载失败' : '播放内核无法读取当前线路';
+        const msg: string = httpStatus > 0
+          ? baseMsg + ' (HTTP ' + String(httpStatus) + ')'
+          : baseMsg;
         if (this.handleMpvError(session, ev.errorCode, msg)) {
           return;
         }
@@ -2482,13 +2626,23 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.mpvAutoPlayDispatched = true;
     }
 
-    if (session.loaded && !session.eof && state.eof) {
-      session.eof = true;
-      session.paused = true;
-      session.pendingPauseTarget = null;
-      session.pendingPauseAtMs = 0;
-      this.emitDiscrete(session, 'eof');
+    const seekStillInFlight: boolean =
+      session.pendingSeekRequestId > 0 &&
+      (!session.loaded || nowMs - session.pendingSeekAtMs < 2500);
+    if (!seekStillInFlight) {
+      const nativeEofRising: boolean = state.eof && !session.mpvNativeEof;
+      session.mpvNativeEof = state.eof;
+      if (session.loaded && !session.eof && nativeEofRising) {
+        session.eof = true;
+        session.paused = true;
+        session.pendingPauseTarget = null;
+        session.pendingPauseAtMs = 0;
+        this.emitDiscrete(session, 'eof');
+      } else if (!state.eof) {
+        session.eof = false;
+      }
     } else if (!state.eof) {
+      session.mpvNativeEof = false;
       session.eof = false;
     }
 
@@ -2665,6 +2819,8 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     session.mpvPlayObserved = false;
     session.mpvLoadFailed = false;
     session.mpvSentAudioOnly = false;
+    session.mpvAudioOnlyActive = false;
+    session.mpvNativeEof = false;
     session.mpvSentLavfiComplex = '';
     session.mpvSentAudioFilter = '';
     session.mpvSentHwdecOption = '';
@@ -2693,26 +2849,27 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     session: OhosPlayerSession,
     sourceVersion: number,
   ): Promise<void> {
-    await this.disposePlayers(session);
+    await this.disposePlayers(session, true);
     if (session.released || session.sourceVersion !== sourceVersion) return;
 
     session.loaded = false;
     session.eof = false;
+    session.mpvNativeEof = false;
+    session.mpvAudioOnlyActive = false;
     session.buffering = true;
     session.width = 0;
     session.height = 0;
-    session.lastStateKey = '';
+    session.hasEmittedState = false;
     session.videoPrepared = false;
     session.audioPrepared = false;
     session.videoPlayerState = 'idle';
     session.audioPlayerState = 'idle';
-    session.avPendingSeek = false;
+    if (session.pendingSeekRequestId > 0 || session.pendingSeekAtMs > 0) {
+      session.avPendingSeek = true;
+    }
     session.avAudioPendingSeek = false;
     session.avAudioSeekTargetMs = 0;
     session.avAudioSeekAtMs = 0;
-    session.pendingSeekRequestId = 0;
-    session.pendingSeekTargetMs = 0;
-    session.pendingSeekAtMs = 0;
     session.lastAvTimeUpdateMs = -1;
     session.avAudioBuffering = false;
     session.avVideoErrorEmitted = false;
@@ -2874,7 +3031,9 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       return;
     }
     const failedAp: media.AVPlayer | null = session.audioPlayer;
+    const failedAudioFd: number = session.audioFd;
     session.audioPlayer = null;
+    session.audioFd = -1;
     session.audioPlayerState = 'idle';
     session.audioPrepared = false;
     session.avAudioBuffering = false;
@@ -2888,7 +3047,13 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       try { failedAp.off('bufferingUpdate'); } catch (_) {}
       try { failedAp.off('error'); } catch (_) {}
       try { failedAp.off('audioInterrupt'); } catch (_) {}
-      failedAp.release().catch((): void => {});
+      failedAp.release().catch((): void => {}).finally((): void => {
+        if (failedAudioFd >= 0) {
+          try { fs.closeSync(failedAudioFd); } catch (_) {}
+        }
+      });
+    } else if (failedAudioFd >= 0) {
+      try { fs.closeSync(failedAudioFd); } catch (_) {}
     }
     if (!session.buffering) {
       this.clearAvStallWatchdog(session);
@@ -3060,7 +3225,10 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         this.ensureTicker();
         this.emitState(session);
       } else if (state === 'paused') {
-        if (!session.avAudioBuffering) {
+        if (
+          !session.avAudioBuffering &&
+          !(this.appBackgrounded && session.audioPlayer !== null && session.audioPlayerState === 'playing')
+        ) {
           session.paused = true;
           this.clearAvStallWatchdog(session);
           this.emitState(session);
@@ -3102,6 +3270,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       session.lastAvTimeUpdateMs = landedMs;
       const ap: media.AVPlayer | null = session.audioPlayer;
       if (ap !== null && session.audioPrepared) {
+        this.clearStaleAvAudioPendingSeek(session);
         const expectedAudioMs: number = session.avAudioPendingSeek
           ? session.avAudioSeekTargetMs
           : session.audioPositionMs;
@@ -3169,6 +3338,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         }
       }
       const ap: media.AVPlayer | null = session.audioPlayer;
+      this.clearStaleAvAudioPendingSeek(session);
       if (
         ap !== null &&
         session.audioPrepared &&
@@ -3178,11 +3348,16 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         !session.avAudioPendingSeek
       ) {
         const drift: number = Math.abs(session.positionMs - session.audioPositionMs);
-        if (drift > 200) {
+        if (drift > 450) {
           const now: number = Date.now();
-          if (now - session.lastAudioSyncAtMs > 1000 && this.getCachedAvState(session, ap) === 'playing') {
+          if (now - session.lastAudioSyncAtMs > 2500 && this.getCachedAvState(session, ap) === 'playing') {
             session.lastAudioSyncAtMs = now;
-            this.seekPlayerSafe(session, ap, session.positionMs);
+            if (this.seekPlayerSafe(session, ap, session.positionMs)) {
+              session.avAudioPendingSeek = true;
+              session.avAudioSeekTargetMs = session.positionMs;
+              session.avAudioSeekAtMs = now;
+              session.audioPositionMs = session.positionMs;
+            }
           }
         }
       }
@@ -3249,6 +3424,17 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     } catch (_) {}
   }
 
+  private clearStaleAvAudioPendingSeek(session: OhosPlayerSession): void {
+    if (
+      session.avAudioPendingSeek &&
+      session.avAudioSeekAtMs > 0 &&
+      Date.now() - session.avAudioSeekAtMs >= 2500
+    ) {
+      session.avAudioPendingSeek = false;
+      session.avAudioSeekAtMs = 0;
+    }
+  }
+
   private bindAudioPlayer(
     session: OhosPlayerSession,
     ap: media.AVPlayer,
@@ -3277,8 +3463,10 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
           this.setSpeedSafe(session, ap, this.mapSpeed(session.rate));
         }
         const targetMs: number = session.videoPrepared ? session.positionMs : session.pendingStartMs;
-        if (targetMs > 150) {
-          this.seekPlayerSafe(session, ap, targetMs);
+        if (targetMs > 150 && this.seekPlayerSafe(session, ap, targetMs)) {
+          session.avAudioPendingSeek = true;
+          session.avAudioSeekTargetMs = targetMs;
+          session.avAudioSeekAtMs = Date.now();
           session.audioPositionMs = targetMs;
         }
         if (!session.paused && session.videoPrepared && !session.buffering) {
@@ -3291,25 +3479,32 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
 
     ap.on('seekDone', (seekDoneTime: number): void => {
       if (session.released || session.sourceVersion !== sourceVersion || session.audioPlayer !== ap) return;
+      const wasAudioBuffering: boolean = session.avAudioBuffering;
       session.avAudioPendingSeek = false;
       session.avAudioSeekAtMs = 0;
+      session.avAudioBuffering = false;
+      if (wasAudioBuffering && !session.buffering) {
+        this.clearAvStallWatchdog(session);
+      }
       if (Number.isFinite(seekDoneTime) && seekDoneTime >= 0) {
         session.audioPositionMs = seekDoneTime;
       }
       if (!session.paused && !session.buffering && !session.avAudioBuffering) {
         this.playPlayerSafe(session, ap);
+        if (wasAudioBuffering && session.videoPrepared) {
+          this.playPlayerSafe(session, session.videoPlayer);
+        }
+      }
+      if (wasAudioBuffering) {
+        this.emitState(session);
       }
     });
 
     ap.on('timeUpdate', (ms: number): void => {
       if (session.released || session.sourceVersion !== sourceVersion || session.audioPlayer !== ap) return;
+      this.clearStaleAvAudioPendingSeek(session);
       if (session.avAudioPendingSeek) {
-        if (session.avAudioSeekAtMs > 0 && Date.now() - session.avAudioSeekAtMs >= 2500) {
-          session.avAudioPendingSeek = false;
-          session.avAudioSeekAtMs = 0;
-        } else {
-          return;
-        }
+        return;
       }
       session.audioPositionMs = Number.isFinite(ms) && ms >= 0 ? ms : 0;
     });
@@ -3317,6 +3512,8 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     ap.on('bufferingUpdate', (infoType: media.BufferingInfoType, _value: number): void => {
       if (session.released || session.sourceVersion !== sourceVersion || session.audioPlayer !== ap) return;
       if (infoType === media.BufferingInfoType.BUFFERING_START) {
+        this.clearStaleAvAudioPendingSeek(session);
+        if (session.avAudioPendingSeek) return;
         session.avAudioBuffering = true;
         if (!session.paused) {
           this.armAvStallWatchdog(session, sourceVersion, AV_STALL_TIMEOUT_MS);
@@ -3387,14 +3584,30 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       if (
         session.released ||
         session.sourceVersion !== sourceVersion ||
-        (session.videoPlayer !== player && session.audioPlayer !== player)
+        (player !== session.videoPlayer && player !== session.audioPlayer)
       ) {
         try { await fs.close(file); } catch (_) {}
         return;
       }
       try {
+        if (player !== session.videoPlayer && player !== session.audioPlayer) {
+          try { await fs.close(file); } catch (_) {}
+          return;
+        }
         player.url = 'fd://' + String(file.fd);
-        session.openFds.push(file.fd);
+        if (player === session.videoPlayer) {
+          if (session.videoFd >= 0) {
+            try { fs.closeSync(session.videoFd); } catch (_) {}
+          }
+          session.videoFd = file.fd;
+        } else if (player === session.audioPlayer) {
+          if (session.audioFd >= 0) {
+            try { fs.closeSync(session.audioFd); } catch (_) {}
+          }
+          session.audioFd = file.fd;
+        } else {
+          try { fs.closeSync(file.fd); } catch (_) {}
+        }
       } catch (err) {
         try { await fs.close(file); } catch (_) {}
         throw err instanceof Error ? err : new Error(String(err));
@@ -3526,6 +3739,9 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
         size: { width: captureW, height: captureH },
       };
       pixelMap = await image.createPixelMapFromSurface(session.surfaceId, region);
+      if (session.rotation === 90 || session.rotation === 180 || session.rotation === 270) {
+        await pixelMap.rotate(session.rotation);
+      }
       packer = image.createImagePacker();
       const buffer: ArrayBuffer = await packer.packToData(pixelMap, {
         format: 'image/png',
@@ -3544,23 +3760,37 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     }
   }
 
-  private async disposePlayers(session: OhosPlayerSession): Promise<void> {
+  private async disposePlayers(
+    session: OhosPlayerSession,
+    preservePendingSeek: boolean = false,
+  ): Promise<void> {
+    if (session.avReleasePromise !== null) {
+      try {
+        await session.avReleasePromise;
+      } catch (_) {}
+    }
     this.clearAudioWaitTimer(session);
     this.clearAvStallWatchdog(session);
     const vp: media.AVPlayer | null = session.videoPlayer;
     const ap: media.AVPlayer | null = session.audioPlayer;
+    const vFd: number = session.videoFd;
+    const aFd: number = session.audioFd;
     session.videoPlayer = null;
     session.audioPlayer = null;
+    session.videoFd = -1;
+    session.audioFd = -1;
     session.videoPlayerState = 'idle';
     session.audioPlayerState = 'idle';
     session.videoPrepared = false;
     session.audioPrepared = false;
-    session.avPendingSeek = false;
+    if (!preservePendingSeek) {
+      session.avPendingSeek = false;
+      session.pendingSeekRequestId = 0;
+      session.pendingSeekAtMs = 0;
+    }
     session.avAudioPendingSeek = false;
     session.avAudioSeekTargetMs = 0;
     session.avAudioSeekAtMs = 0;
-    session.pendingSeekRequestId = 0;
-    session.pendingSeekAtMs = 0;
     session.lastAvTimeUpdateMs = -1;
     session.avAudioBuffering = false;
     session.avVideoErrorEmitted = false;
@@ -3590,11 +3820,21 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       releases.push(ap.release().catch((): void => {}));
     }
     if (releases.length > 0) {
-      await Promise.all(releases);
+      const releaseAll: Promise<void> = Promise.all(releases).then((): void => {});
+      session.avReleasePromise = releaseAll;
+      try {
+        await releaseAll;
+      } finally {
+        if (session.avReleasePromise === releaseAll) {
+          session.avReleasePromise = null;
+        }
+      }
     }
-    const fds: Array<number> = session.openFds.splice(0, session.openFds.length);
-    for (let i: number = 0; i < fds.length; i++) {
-      try { fs.closeSync(fds[i]); } catch (_) {}
+    if (vFd >= 0) {
+      try { fs.closeSync(vFd); } catch (_) {}
+    }
+    if (aFd >= 0) {
+      try { fs.closeSync(aFd); } catch (_) {}
     }
   }
 
@@ -3648,7 +3888,12 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       if (this.mpvNotifyEnabled) {
         return (
           (!session.paused && !session.eof && session.loaded) ||
-          (session.awaitingResizeForFirstFrame && !session.firstFrameEmitted)
+          session.buffering ||
+          (!session.loaded && !session.mpvLoadFailed) ||
+          (session.awaitingResizeForFirstFrame && !session.firstFrameEmitted) ||
+          session.pendingSeekRequestId > 0 ||
+          session.pendingPauseTarget !== null ||
+          nowMs < session.pollUntilMs
         );
       }
       return (
@@ -3674,7 +3919,8 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       }
     });
     if (!anyActive) return 0;
-    return allAudioOnly ? 1000 : 250;
+    if (this.appBackgrounded || allAudioOnly) return 1000;
+    return 250;
   }
 
   private ensureTicker(): void {
@@ -3719,9 +3965,38 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
     const hwdecVal: string = session.hwdec.length > 0 ? session.hwdec : (session.useMpv ? 'libmpv' : 'ohos_avplayer');
     const bufferedMs: number = Math.max(session.positionMs, session.bufferedMs);
     const effectiveBuffering: boolean = session.buffering || session.avAudioBuffering;
-    const stateKey: string = `${session.sourceVersion}|${session.positionMs}|${session.durationMs}|${bufferedMs}|${session.width}x${session.height}|${session.rotation}|${session.paused ? 1 : 0}|${effectiveBuffering ? 1 : 0}|${session.eof ? 1 : 0}|${session.loaded ? 1 : 0}|${session.rate}|${hwdecVal}`;
-    if (stateKey === session.lastStateKey) return;
-    session.lastStateKey = stateKey;
+    if (
+      session.hasEmittedState &&
+      session.lastEmittedSourceVersion === session.sourceVersion &&
+      session.lastEmittedPosMs === session.positionMs &&
+      session.lastEmittedDurMs === session.durationMs &&
+      session.lastEmittedBufMs === bufferedMs &&
+      session.lastEmittedWidth === session.width &&
+      session.lastEmittedHeight === session.height &&
+      session.lastEmittedRotation === session.rotation &&
+      session.lastEmittedPaused === session.paused &&
+      session.lastEmittedBuffering === effectiveBuffering &&
+      session.lastEmittedEof === session.eof &&
+      session.lastEmittedLoaded === session.loaded &&
+      session.lastEmittedRate === session.rate &&
+      session.lastEmittedHwdec === hwdecVal
+    ) {
+      return;
+    }
+    session.hasEmittedState = true;
+    session.lastEmittedSourceVersion = session.sourceVersion;
+    session.lastEmittedPosMs = session.positionMs;
+    session.lastEmittedDurMs = session.durationMs;
+    session.lastEmittedBufMs = bufferedMs;
+    session.lastEmittedWidth = session.width;
+    session.lastEmittedHeight = session.height;
+    session.lastEmittedRotation = session.rotation;
+    session.lastEmittedPaused = session.paused;
+    session.lastEmittedBuffering = effectiveBuffering;
+    session.lastEmittedEof = session.eof;
+    session.lastEmittedLoaded = session.loaded;
+    session.lastEmittedRate = session.rate;
+    session.lastEmittedHwdec = hwdecVal;
     const payload: Record<string, Object> = {
       'sessionId': session.sessionId,
       'type': 'state',
@@ -3838,6 +4113,7 @@ export class BiliPlayerPlugin implements FlutterPlugin, AbilityAware, MethodCall
       } catch (err) {
         hilog.warn(LOG_DOMAIN, LOG_TAG, 'bilimpv.codecCapabilitiesAsync failed: %{public}s', String(err));
       }
+      return this.probeAvPlayerCodecCapabilities(width, height, frameRate);
     }
     return this.probeCodecCapabilities(width, height, frameRate);
   }

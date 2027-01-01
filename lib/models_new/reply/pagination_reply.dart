@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PaginationReply {
   String? nextOffset;
 
@@ -5,7 +7,7 @@ class PaginationReply {
 
   factory PaginationReply.fromJson(Map<String, dynamic> json) {
     return PaginationReply(
-      nextOffset: json['next_offset'] as String?,
+      nextOffset: safeToString(json['next_offset']),
     );
   }
 }

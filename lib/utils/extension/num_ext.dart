@@ -11,11 +11,22 @@ extension ImageExtension on num {
       return null;
     }
     final rawDpr = MediaQuery.devicePixelRatioOf(context);
+    if (!rawDpr.isFinite || rawDpr <= 0) {
+      return null;
+    }
     final dpr = PlatformUtils.isOhos && rawDpr > 2.25 ? 2.25 : rawDpr;
-    return (this * dpr).round();
+    final scaled = this * dpr;
+    if (!scaled.isFinite) {
+      return null;
+    }
+    final res = scaled.round();
+    return res > 0 ? res : null;
   }
 
   String get formatSize {
+    if (!isFinite || this <= 0) {
+      return '0.00B';
+    }
     var value = this;
     int index = 0;
     while (value >= 1024) {

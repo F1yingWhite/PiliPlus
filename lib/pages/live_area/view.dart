@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -29,11 +31,16 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
   final _controller = Get.put(LiveAreaController());
 
   late ThemeData theme;
+  late double _tagMainAxisExtent;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
+    _tagMainAxisExtent = math.max(
+      80.0,
+      56.0 + MediaQuery.textScalerOf(context).scale(16),
+    );
   }
 
   @override
@@ -75,7 +82,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
 
   Widget _buildBody(LoadingState<List<AreaList>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? Column(
@@ -104,11 +111,12 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                                           sliver: SliverGrid.builder(
                                             addAutomaticKeepAlives: false,
                                             gridDelegate:
-                                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                                SliverGridDelegateWithMaxCrossAxisExtent(
                                                   maxCrossAxisExtent: 100,
                                                   mainAxisSpacing: 10,
                                                   crossAxisSpacing: 10,
-                                                  mainAxisExtent: 80,
+                                                  mainAxisExtent:
+                                                      _tagMainAxisExtent,
                                                 ),
                                             itemCount: e.areaList!.length,
                                             itemBuilder: (context, index) {
@@ -232,7 +240,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
         }
 
         Get.to(
-          LiveAreaDetailPage(
+          () => LiveAreaDetailPage(
             areaId: item.id,
             parentAreaId: item.parentId,
             parentName: item.parentName ?? '',
@@ -337,7 +345,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
               }
 
               Get.to(
-                LiveAreaDetailPage(
+                () => LiveAreaDetailPage(
                   areaId: item.id,
                   parentAreaId: item.parentId,
                   parentName: item.parentName ?? '',

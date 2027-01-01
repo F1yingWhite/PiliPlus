@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Publish {
   String? pubTimeShow;
 
@@ -6,6 +8,6 @@ class Publish {
   });
 
   factory Publish.fromJson(Map<String, dynamic> json) => Publish(
-    pubTimeShow: json['pub_time_show'] as String?,
+    pubTimeShow: safeToString(json['pub_time_show']),
   );
 }

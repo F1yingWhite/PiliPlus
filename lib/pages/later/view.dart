@@ -57,12 +57,78 @@ class _LaterPageState extends State<LaterPage>
       ..removeListener(listener)
       ..dispose();
     _tabIndex.dispose();
+    for (final item in LaterViewType.values) {
+      final tag = item.type.toString();
+      if (Get.isRegistered<LaterController>(tag: tag)) {
+        Get.delete<LaterController>(tag: tag);
+      }
+    }
     Get.delete<LaterBaseController>();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final tabBarViewChildren = LaterViewType.values
+        .map((item) => item.page)
+        .toList();
+    final child = SimpleScaffold(
+      appBar: _buildAppbar(),
+      fab: ViewSafeArea.fab(
+        minRight: kFloatingActionButtonMargin,
+        minBottom: kFloatingActionButtonMargin,
+        child: ValueListenableBuilder<int>(
+          valueListenable: _tabIndex,
+          builder: (context, tabIdx, _) {
+            final ctr = currCtr(tabIdx);
+            return Obx(
+              () => ctr.loadingState.value.isSuccess
+                  ? _baseCtr.playAllBtn(ctr.toViewPlayAll)
+                  : const SizedBox.shrink(),
+            );
+          },
+        ),
+      ),
+      body: ViewSafeArea.horizontal(
+        child: Column(
+          children: [
+            Obx(
+              () => TabBar(
+                // isScrollable: true,
+                // tabAlignment: TabAlignment.start,
+                controller: _tabController,
+                tabs: LaterViewType.values.map((item) {
+                  final count = _baseCtr.counts[item.index];
+                  return Tab(
+                    text: '${item.title}${count != -1 ? '($count)' : ''}',
+                  );
+                }).toList(),
+                onTap: (_) {
+                  if (!_tabController.indexIsChanging) {
+                    currCtr().scrollController.animToTop();
+                  } else if (_baseCtr.enableMultiSelect.value) {
+                    currCtr(_tabController.previousIndex).handleSelect();
+                  }
+                },
+              ),
+            ),
+            Expanded(
+              child: Obx(
+                () => TabBarView(
+                  physics: _baseCtr.enableMultiSelect.value
+                      ? const NeverScrollableScrollPhysics()
+                      : tabBarScrollPhysics,
+                  controller: _tabController,
+                  horizontalDragGestureRecognizer:
+                      CustomHorizontalDragGestureRecognizer.new,
+                  children: tabBarViewChildren,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Obx(
       () {
         final enableMultiSelect = _baseCtr.enableMultiSelect.value;
@@ -73,223 +139,171 @@ class _LaterPageState extends State<LaterPage>
               currCtr().handleSelect();
             }
           },
-          child: SimpleScaffold(
-            appBar: _buildAppbar(enableMultiSelect),
-            fab: ViewSafeArea.fab(
-              minRight: kFloatingActionButtonMargin,
-              minBottom: kFloatingActionButtonMargin,
-              child: ValueListenableBuilder<int>(
-                valueListenable: _tabIndex,
-                builder: (context, tabIdx, _) {
-                  final ctr = currCtr(tabIdx);
-                  return Obx(
-                    () => ctr.loadingState.value.isSuccess
-                        ? _baseCtr.playAllBtn(ctr.toViewPlayAll)
-                        : const SizedBox.shrink(),
-                  );
-                },
-              ),
-            ),
-            body: ViewSafeArea.horizontal(
-              child: Column(
-                children: [
-                  Obx(
-                    () => TabBar(
-                      // isScrollable: true,
-                      // tabAlignment: TabAlignment.start,
-                      controller: _tabController,
-                      tabs: LaterViewType.values.map((item) {
-                        final count = _baseCtr.counts[item.index];
-                        return Tab(
-                          text: '${item.title}${count != -1 ? '($count)' : ''}',
-                        );
-                      }).toList(),
-                      onTap: (_) {
-                        if (!_tabController.indexIsChanging) {
-                          currCtr().scrollController.animToTop();
-                        } else if (enableMultiSelect) {
-                          currCtr(_tabController.previousIndex).handleSelect();
-                        }
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      physics: enableMultiSelect
-                          ? const NeverScrollableScrollPhysics()
-                          : tabBarScrollPhysics,
-                      controller: _tabController,
-                      horizontalDragGestureRecognizer:
-                          CustomHorizontalDragGestureRecognizer.new,
-                      children: LaterViewType.values
-                          .map((item) => item.page)
-                          .toList(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: child,
         );
       },
     );
   }
 
-  PreferredSizeWidget _buildAppbar(bool enableMultiSelect) {
+  Widget _buildAppbar() {
     final theme = Theme.of(context);
     Color color = theme.colorScheme.secondary;
     final btnStyle = TextButton.styleFrom(visualDensity: .compact);
     final textStyle = TextStyle(color: theme.colorScheme.onSurfaceVariant);
-    return MultiSelectAppBarWidget(
-      visible: enableMultiSelect,
-      ctr: currCtr(),
+    final actions = [
+      TextButton(
+        style: btnStyle,
+        onPressed: () {
+          final ctr = currCtr();
+          RequestUtils.onCopyOrMove<LaterItemModel>(
+            context: context,
+            isCopy: true,
+            ctr: ctr,
+            mediaId: null,
+            mid: ctr.mid,
+          );
+        },
+        child: Text('复制', style: textStyle),
+      ),
+      TextButton(
+        style: btnStyle,
+        onPressed: () {
+          final ctr = currCtr();
+          RequestUtils.onCopyOrMove<LaterItemModel>(
+            context: context,
+            isCopy: false,
+            ctr: ctr,
+            mediaId: null,
+            mid: ctr.mid,
+          );
+        },
+        child: Text('移动', style: textStyle),
+      ),
+    ];
+    final appBar = AppBar(
+      title: const Text('稍后再看'),
       actions: [
-        TextButton(
-          style: btnStyle,
+        IconButton(
+          tooltip: '搜索',
           onPressed: () {
-            final ctr = currCtr();
-            RequestUtils.onCopyOrMove<LaterItemModel>(
-              context: context,
-              isCopy: true,
-              ctr: ctr,
-              mediaId: null,
-              mid: ctr.mid,
+            final mid = Accounts.main.mid;
+            Get.toNamed(
+              '/laterSearch',
+              arguments: {
+                'type': 0,
+                'mediaId': mid,
+                'mid': mid,
+                'title': '稍后再看',
+                'count': _baseCtr.counts[LaterViewType.all.index],
+              },
             );
           },
-          child: Text('复制', style: textStyle),
+          icon: const Icon(Icons.search),
         ),
-        TextButton(
-          style: btnStyle,
-          onPressed: () {
-            final ctr = currCtr();
-            RequestUtils.onCopyOrMove<LaterItemModel>(
-              context: context,
-              isCopy: false,
-              ctr: ctr,
-              mediaId: null,
-              mid: ctr.mid,
-            );
-          },
-          child: Text('移动', style: textStyle),
-        ),
-      ],
-      child: AppBar(
-        title: const Text('稍后再看'),
-        actions: [
-          IconButton(
-            tooltip: '搜索',
-            onPressed: () {
-              final mid = Accounts.main.mid;
-              Get.toNamed(
-                '/laterSearch',
-                arguments: {
-                  'type': 0,
-                  'mediaId': mid,
-                  'mid': mid,
-                  'title': '稍后再看',
-                  'count': _baseCtr.counts[LaterViewType.all.index],
-                },
-              );
-            },
-            icon: const Icon(Icons.search),
-          ),
-          ValueListenableBuilder<int>(
-            valueListenable: _tabIndex,
-            builder: (context, tabIdx, _) {
-              final ctr = currCtr(tabIdx);
-              return Obx(() {
-                final value = ctr.asc.value;
-                return PopupMenuButton(
-                  initialValue: value,
-                  tooltip: '排序',
-                  onSelected: (value) => ctr
-                    ..asc.value = value
-                    ..onReload(),
-                  borderRadius: const .all(.circular(20)),
-                  child: Padding(
-                    padding: const .symmetric(horizontal: 12, vertical: 6),
-                    child: Text.rich(
-                      style: TextStyle(fontSize: 14, height: 1, color: color),
-                      strutStyle: const StrutStyle(
-                        leading: 0,
-                        height: 1,
-                        fontSize: 14,
-                      ),
-                      TextSpan(
-                        children: [
-                          TextSpan(text: value ? '最早添加' : '最近添加'),
-                          WidgetSpan(
-                            alignment: .middle,
-                            child: Icon(
-                              size: 14,
-                              MdiIcons.unfoldMoreHorizontal,
-                              color: color,
-                            ),
+        ValueListenableBuilder<int>(
+          valueListenable: _tabIndex,
+          builder: (context, tabIdx, _) {
+            final ctr = currCtr(tabIdx);
+            return Obx(() {
+              final value = ctr.asc.value;
+              return PopupMenuButton(
+                initialValue: value,
+                tooltip: '排序',
+                onSelected: (value) => ctr
+                  ..asc.value = value
+                  ..onReload(),
+                borderRadius: const .all(.circular(20)),
+                child: Padding(
+                  padding: const .symmetric(horizontal: 12, vertical: 6),
+                  child: Text.rich(
+                    style: TextStyle(fontSize: 14, height: 1, color: color),
+                    strutStyle: const StrutStyle(
+                      leading: 0,
+                      height: 1,
+                      fontSize: 14,
+                    ),
+                    TextSpan(
+                      children: [
+                        TextSpan(text: value ? '最早添加' : '最近添加'),
+                        WidgetSpan(
+                          alignment: .middle,
+                          child: Icon(
+                            size: 14,
+                            MdiIcons.unfoldMoreHorizontal,
+                            color: color,
                           ),
-                        ],
-                        style: TextStyle(color: color),
-                      ),
+                        ),
+                      ],
+                      style: TextStyle(color: color),
                     ),
                   ),
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: false,
-                      child: Text('最近添加'),
-                    ),
-                    const PopupMenuItem(
-                      value: true,
-                      child: Text('最早添加'),
-                    ),
-                  ],
-                );
-              });
-            },
-          ),
-          PopupMenuButton(
-            tooltip: '清空',
-            borderRadius: const .all(.circular(20)),
-            child: Padding(
-              padding: const .symmetric(horizontal: 12, vertical: 6),
-              child: Text.rich(
-                style: TextStyle(fontSize: 14, height: 1, color: color),
-                strutStyle: const StrutStyle(
-                  leading: 0,
-                  height: 1,
-                  fontSize: 14,
                 ),
-                TextSpan(
-                  children: [
-                    const TextSpan(text: '清空'),
-                    WidgetSpan(
-                      alignment: .middle,
-                      child: Icon(
-                        size: 14,
-                        MdiIcons.unfoldMoreHorizontal,
-                        color: color,
-                      ),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: false,
+                    child: Text('最近添加'),
+                  ),
+                  const PopupMenuItem(
+                    value: true,
+                    child: Text('最早添加'),
+                  ),
+                ],
+              );
+            });
+          },
+        ),
+        PopupMenuButton(
+          tooltip: '清空',
+          borderRadius: const .all(.circular(20)),
+          child: Padding(
+            padding: const .symmetric(horizontal: 12, vertical: 6),
+            child: Text.rich(
+              style: TextStyle(fontSize: 14, height: 1, color: color),
+              strutStyle: const StrutStyle(
+                leading: 0,
+                height: 1,
+                fontSize: 14,
+              ),
+              TextSpan(
+                children: [
+                  const TextSpan(text: '清空'),
+                  WidgetSpan(
+                    alignment: .middle,
+                    child: Icon(
+                      size: 14,
+                      MdiIcons.unfoldMoreHorizontal,
+                      color: color,
                     ),
-                  ],
-                  style: TextStyle(color: color),
-                ),
+                  ),
+                ],
+                style: TextStyle(color: color),
               ),
             ),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context, 1),
-                child: const Text('清空失效'),
-              ),
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context, 2),
-                child: const Text('清空看完'),
-              ),
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context),
-                child: const Text('清空全部'),
-              ),
-            ],
           ),
-          const SizedBox(width: 8),
-        ],
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              onTap: () => currCtr().toViewClear(context, 1),
+              child: const Text('清空失效'),
+            ),
+            PopupMenuItem(
+              onTap: () => currCtr().toViewClear(context, 2),
+              child: const Text('清空看完'),
+            ),
+            PopupMenuItem(
+              onTap: () => currCtr().toViewClear(context),
+              child: const Text('清空全部'),
+            ),
+          ],
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+    return Obx(
+      () => MultiSelectAppBarWidget(
+        visible: _baseCtr.enableMultiSelect.value,
+        ctr: currCtr(),
+        actions: actions,
+        child: appBar,
       ),
     );
   }

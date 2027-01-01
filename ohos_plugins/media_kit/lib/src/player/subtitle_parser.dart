@@ -57,6 +57,7 @@ abstract final class SubtitleParser {
   );
   static final RegExp _htmlTagRe = RegExp(r'<[^>]+>');
   static final RegExp _assTagRe = RegExp(r'\{[^}]*\}');
+  static final RegExp _assDrawingTagRe = RegExp(r'\\p(\d+)(?![A-Za-z])');
   static final RegExp _whitespaceRe = RegExp(r'\s+');
 
   static List<SubtitleCue> parse(String raw) {
@@ -150,7 +151,10 @@ abstract final class SubtitleParser {
         j++;
       }
 
-      if (start != null && end != null && textLines.isNotEmpty) {
+      if (start != null &&
+          end != null &&
+          end >= start &&
+          textLines.isNotEmpty) {
         final cleaned = _stripTags(textLines.join('\n')).trim();
         if (cleaned.isNotEmpty) {
           cues.add(SubtitleCue(start: start, end: end, text: cleaned));
@@ -213,7 +217,7 @@ abstract final class SubtitleParser {
 
       final start = _parseTimestamp(fields[startIdx].trim());
       final end = _parseTimestamp(fields[endIdx].trim());
-      if (start == null || end == null) continue;
+      if (start == null || end == null || end < start) continue;
 
       final cleaned = _cleanAssText(fields[textIdx]);
       if (cleaned.isNotEmpty) {
@@ -241,8 +245,25 @@ abstract final class SubtitleParser {
   }
 
   static String _cleanAssText(String rawText) {
-    return rawText
-        .replaceAll(_assTagRe, '')
+    final sb = StringBuffer();
+    var drawingMode = false;
+    var lastEnd = 0;
+    for (final match in _assTagRe.allMatches(rawText)) {
+      if (!drawingMode && match.start > lastEnd) {
+        sb.write(rawText.substring(lastEnd, match.start));
+      }
+      final tagBlock = match.group(0)!;
+      for (final pMatch in _assDrawingTagRe.allMatches(tagBlock)) {
+        final scale = int.tryParse(pMatch.group(1)!) ?? 0;
+        drawingMode = scale > 0;
+      }
+      lastEnd = match.end;
+    }
+    if (!drawingMode && lastEnd < rawText.length) {
+      sb.write(rawText.substring(lastEnd));
+    }
+    return sb
+        .toString()
         .replaceAll(r'\N', '\n')
         .replaceAll(r'\n', '\n')
         .replaceAll(r'\h', ' ')
@@ -391,10 +412,12 @@ abstract final class SubtitleParser {
   static String _stripTags(String input) {
     return input
         .replaceAll(_htmlTagRe, '')
-        .replaceAll('&amp;', '&')
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
         .replaceAll('&nbsp;', ' ')
-        .replaceAll('&quot;', '"');
+        .replaceAll('&amp;', '&');
   }
 }

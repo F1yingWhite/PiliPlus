@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -47,7 +48,7 @@ class LoginDevicesPageState extends State<LoginDevicesPage> {
   ) {
     switch (loadingState) {
       case Loading():
-        return const SliverToBoxAdapter();
+        return linearLoading;
       case Success<List<LoginDevice>?>(:final response):
         if (response != null && response.isNotEmpty) {
           final divider = Divider(
@@ -55,6 +56,7 @@ class LoginDevicesPageState extends State<LoginDevicesPage> {
             color: colorScheme.outline.withValues(alpha: 0.1),
           );
           return SliverList.separated(
+            addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {
               return _buildItem(colorScheme, response[index]);
             },

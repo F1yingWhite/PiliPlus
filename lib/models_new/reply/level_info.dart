@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class LevelInfo {
   int? currentLevel;
   int? currentMin;
@@ -12,9 +14,9 @@ class LevelInfo {
   });
 
   factory LevelInfo.fromJson(Map<String, dynamic> json) => LevelInfo(
-    currentLevel: json['current_level'] as int?,
-    currentMin: json['current_min'] as int?,
-    currentExp: json['current_exp'] as int?,
-    nextExp: json['next_exp'] as int?,
+    currentLevel: safeToInt(json['current_level']),
+    currentMin: safeToInt(json['current_min']),
+    currentExp: safeToInt(json['current_exp']),
+    nextExp: safeToInt(json['next_exp']),
   );
 }

@@ -30,6 +30,7 @@ class FavTopicController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     total = null;
     return super.onRefresh();
   }

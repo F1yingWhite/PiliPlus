@@ -3,13 +3,14 @@ import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/video_progress_indicator.dart';
-import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
 import 'package:PiliPlus/http/search.dart';
+import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models/horizontal_video_model.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
@@ -199,26 +200,35 @@ class VideoCardH extends StatelessWidget {
               padding: const EdgeInsets.only(right: 26),
               child: Row(
                 children: [
+                  Icon(
+                    StatType.play.iconData,
+                    semanticLabel: StatType.play.label,
+                    size: 13,
+                    color: statColor,
+                  ),
+                  const SizedBox(width: 2),
                   Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Row(
-                        spacing: 8,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          StatWidget(
-                            type: .play,
-                            value: videoItem.stat.view,
-                            color: statColor,
-                          ),
-                          StatWidget(
-                            type: .danmaku,
-                            value: videoItem.stat.danmu,
-                            color: statColor,
-                          ),
-                        ],
-                      ),
+                    child: Text(
+                      NumUtils.numFormat(videoItem.stat.view),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: statColor),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    StatType.danmaku.iconData,
+                    semanticLabel: StatType.danmaku.label,
+                    size: 13,
+                    color: statColor,
+                  ),
+                  const SizedBox(width: 2),
+                  Flexible(
+                    child: Text(
+                      NumUtils.numFormat(videoItem.stat.danmu),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: statColor),
                     ),
                   ),
                 ],

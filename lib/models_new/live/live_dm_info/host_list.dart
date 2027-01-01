@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class HostList {
   String? host;
   int? port;
@@ -7,9 +10,9 @@ class HostList {
   HostList({this.host, this.port, this.wssPort, this.wsPort});
 
   factory HostList.fromJson(Map<String, dynamic> json) => HostList(
-    host: json['host'] as String?,
-    port: json['port'] as int?,
-    wssPort: json['wss_port'] as int?,
-    wsPort: json['ws_port'] as int?,
+    host: safeToString(json['host']),
+    port: safeToInt(json['port']),
+    wssPort: safeToInt(json['wss_port']),
+    wsPort: safeToInt(json['ws_port']),
   );
 }

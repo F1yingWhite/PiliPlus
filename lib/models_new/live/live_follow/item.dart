@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class LiveFollowItem {
   int? roomid;
   String? uname;
@@ -16,11 +19,11 @@ class LiveFollowItem {
   });
 
   factory LiveFollowItem.fromJson(Map<String, dynamic> json) => LiveFollowItem(
-    roomid: json['roomid'] as int?,
-    uname: json['uname'] as String?,
-    title: json['title'] as String?,
-    areaName: json['area_name'] as String?,
-    textSmall: json['text_small'] as String?,
-    roomCover: json['room_cover'] as String?,
+    roomid: safeToInt(json['roomid']),
+    uname: safeToString(json['uname']),
+    title: safeToString(json['title']),
+    areaName: safeToString(json['area_name']),
+    textSmall: safeToString(json['text_small']),
+    roomCover: safeToString(json['room_cover']),
   );
 }

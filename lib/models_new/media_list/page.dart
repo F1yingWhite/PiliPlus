@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Page {
   int? id;
 
@@ -6,6 +8,6 @@ class Page {
   });
 
   factory Page.fromJson(Map<String, dynamic> json) => Page(
-    id: json["id"],
+    id: safeToInt(json['id']),
   );
 }

@@ -26,9 +26,27 @@ class EmotePanel extends StatefulWidget {
 
 class _EmotePanelState extends State<EmotePanel>
     with AutomaticKeepAliveClientMixin {
-  final EmotePanelController _emotePanelController = Get.put(
-    EmotePanelController(),
-  );
+  static int _refCount = 0;
+  late final EmotePanelController _emotePanelController;
+
+  @override
+  void initState() {
+    super.initState();
+    _refCount++;
+    _emotePanelController = Get.put(EmotePanelController());
+  }
+
+  @override
+  void dispose() {
+    _refCount--;
+    if (_refCount <= 0) {
+      _refCount = 0;
+      if (Get.isRegistered<EmotePanelController>()) {
+        Get.delete<EmotePanelController>();
+      }
+    }
+    super.dispose();
+  }
 
   @override
   bool get wantKeepAlive => true;

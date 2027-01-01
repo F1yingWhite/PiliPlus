@@ -44,6 +44,11 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
   @override
   void dispose() {
     _controller.dispose();
+    _score.close();
+    if (!_isMod) {
+      _shareFeed.close();
+    }
+    _enablePost.close();
     super.dispose();
   }
 
@@ -83,105 +88,118 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
             ),
           ),
         ),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 8),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragUpdate: (details) =>
-                  _onScore(details.localPosition.dx),
-              onTapDown: (details) => _onScore(details.localPosition.dx),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(
-                  5,
-                  (index) {
-                    return Obx(
-                      () => index <= _score.value - 1
-                          ? const Icon(
-                              CustomIcons.star_favorite_solid,
-                              size: 50,
-                              color: Color(0xFFFFAD35),
-                            )
-                          : const Icon(
-                              CustomIcons.star_favorite_line,
-                              size: 50,
-                              color: Colors.grey,
-                            ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-        Center(
-          child: Obx(
-            () {
-              final score = _score.value;
-              return Text(
-                switch (score) {
-                  1 => '很差',
-                  2 => '较差',
-                  3 => '还行',
-                  4 => '很好',
-                  5 => '佳作',
-                  _ => '轻触评分',
-                },
-                style: TextStyle(
-                  fontSize: 16,
-                  color: score == 0
-                      ? theme.colorScheme.outline
-                      : const Color(0xFFFFAD35),
-                ),
-              );
-            },
-          ),
-        ),
         Flexible(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: TextField(
-              maxLength: 100,
-              minLines: 5,
-              maxLines: 5,
-              controller: _controller,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-              ),
-              textInputAction: TextInputAction.done,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 8),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragUpdate: (details) =>
+                          _onScore(details.localPosition.dx),
+                      onTapDown: (details) =>
+                          _onScore(details.localPosition.dx),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(
+                          5,
+                          (index) {
+                            return Obx(
+                              () => index <= _score.value - 1
+                                  ? const Icon(
+                                      CustomIcons.star_favorite_solid,
+                                      size: 50,
+                                      color: Color(0xFFFFAD35),
+                                    )
+                                  : Icon(
+                                      CustomIcons.star_favorite_line,
+                                      size: 50,
+                                      color: theme.colorScheme.outlineVariant,
+                                    ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Center(
+                  child: Obx(
+                    () {
+                      final score = _score.value;
+                      return Text(
+                        switch (score) {
+                          1 => '很差',
+                          2 => '较差',
+                          3 => '还行',
+                          4 => '很好',
+                          5 => '佳作',
+                          _ => '轻触评分',
+                        },
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: score == 0
+                              ? theme.colorScheme.outline
+                              : const Color(0xFFFFAD35),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    maxLength: 100,
+                    minLines: 3,
+                    maxLines: 5,
+                    controller: _controller,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                    ),
+                    textInputAction: TextInputAction.done,
+                  ),
+                ),
+                if (!_isMod)
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                    ),
+                    child: GestureDetector(
+                      behavior: .opaque,
+                      onTap: _shareFeed.toggle,
+                      child: Obx(
+                        () {
+                          final shareFeed = _shareFeed.value;
+                          Color color = shareFeed
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.outline;
+                          return Row(
+                            mainAxisSize: .min,
+                            children: [
+                              Icon(
+                                size: 22,
+                                shareFeed
+                                    ? Icons.check_box_outlined
+                                    : Icons.check_box_outline_blank_outlined,
+                                color: color,
+                              ),
+                              Text(' 分享到动态', style: TextStyle(color: color)),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
-        if (!_isMod)
-          Padding(
-            padding: const EdgeInsets.only(left: 12, right: 12, bottom: 12),
-            child: GestureDetector(
-              behavior: .opaque,
-              onTap: _shareFeed.toggle,
-              child: Obx(
-                () {
-                  final shareFeed = _shareFeed.value;
-                  Color color = shareFeed
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outline;
-                  return Row(
-                    mainAxisSize: .min,
-                    children: [
-                      Icon(
-                        size: 22,
-                        shareFeed
-                            ? Icons.check_box_outlined
-                            : Icons.check_box_outline_blank_outlined,
-                        color: color,
-                      ),
-                      Text(' 分享到动态', style: TextStyle(color: color)),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
         ViewInsetsSafeArea(
           child: Container(
             padding: EdgeInsets.only(
@@ -223,6 +241,7 @@ class _PgcReviewPostPanelState extends State<PgcReviewPostPanel> {
 
   Future<void> _onPost() async {
     if (_isPosting) return;
+    if (widget.mediaId == null) return;
     if (!_isMod && !Accounts.main.isLogin) {
       SmartDialog.showToast('账号未登录');
       return;

@@ -2,9 +2,9 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
-import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
 import 'package:PiliPlus/http/search.dart';
+import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
@@ -13,6 +13,7 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -23,11 +24,13 @@ import 'package:material_ui/material_ui.dart';
 class VideoCardV extends StatelessWidget {
   final BaseRcmdVideoItemModel videoItem;
   final VoidCallback? onRemove;
+  final double? width;
 
   const VideoCardV({
     super.key,
     required this.videoItem,
     this.onRemove,
+    this.width,
   });
 
   Future<void> onPushDetail() async {
@@ -104,13 +107,21 @@ class VideoCardV extends StatelessWidget {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    AspectRatio(
-                      aspectRatio: Style.aspectRatio,
-                      child: NetworkImgLayer.adaptive(
+                    if (width case final cardWidth? when cardWidth > 0)
+                      NetworkImgLayer(
                         src: videoItem.cover,
+                        width: cardWidth,
+                        height: cardWidth / Style.aspectRatio,
                         borderRadius: const .vertical(top: .circular(12)),
+                      )
+                    else
+                      AspectRatio(
+                        aspectRatio: Style.aspectRatio,
+                        child: NetworkImgLayer.adaptive(
+                          src: videoItem.cover,
+                          borderRadius: const .vertical(top: .circular(12)),
+                        ),
                       ),
-                    ),
                     if (videoItem.duration > 0)
                       PBadge(
                         bottom: 6,
@@ -229,33 +240,55 @@ class VideoCardV extends StatelessWidget {
 
   Widget videoStat(ThemeData theme) {
     final statColor = theme.colorScheme.outline.withValues(alpha: 0.8);
+    final statStyle = TextStyle(fontSize: 12, color: statColor);
     final stats = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        StatWidget(
-          type: .play,
-          value: videoItem.stat.view,
+        Icon(
+          StatType.play.iconData,
+          semanticLabel: StatType.play.label,
+          size: 13,
           color: statColor,
+        ),
+        const SizedBox(width: 2),
+        Flexible(
+          child: Text(
+            NumUtils.numFormat(videoItem.stat.view),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: statStyle,
+          ),
         ),
         if (videoItem.goto != 'picture') ...[
           const SizedBox(width: 4),
-          StatWidget(
-            type: .danmaku,
-            value: videoItem.stat.danmu,
+          Icon(
+            StatType.danmaku.iconData,
+            semanticLabel: StatType.danmaku.label,
+            size: 13,
             color: statColor,
+          ),
+          const SizedBox(width: 2),
+          Flexible(
+            child: Text(
+              NumUtils.numFormat(videoItem.stat.danmu),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: statStyle,
+            ),
           ),
         ],
       ],
     );
     if (videoItem is! RcmdVideoItemModel) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: stats,
-        ),
-      );
+      return stats;
+    }
+    final pubdate = DateFormatUtils.dateFormat(
+      videoItem.pubdate,
+      short: shortFormat,
+      long: longFormat,
+    );
+    if (pubdate.isEmpty) {
+      return stats;
     }
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -264,22 +297,14 @@ class VideoCardV extends StatelessWidget {
           flex: 2,
           child: Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: stats,
-            ),
+            child: stats,
           ),
         ),
         Flexible(
           child: Padding(
             padding: const EdgeInsets.only(right: 2),
             child: Text(
-              DateFormatUtils.dateFormat(
-                videoItem.pubdate,
-                short: shortFormat,
-                long: longFormat,
-              ),
+              pubdate,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

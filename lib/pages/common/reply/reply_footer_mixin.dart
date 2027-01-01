@@ -3,6 +3,7 @@ import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show FoldCard;
 import 'package:PiliPlus/pages/common/reply/fold/reply_fold_mixin.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 mixin ReplyFooterMixin<T extends StatefulWidget, R> on State<T> {
@@ -13,8 +14,15 @@ mixin ReplyFooterMixin<T extends StatefulWidget, R> on State<T> {
     final fold = controller.foldCard;
     if (fold != null) return _buildFoldItem(fold);
 
-    controller.onLoadMore();
-    return _buildFooter(controller.isEnd);
+    if (!controller.loadMoreError.rawValue && !controller.isEnd) {
+      controller.onLoadMore();
+    }
+    return Obx(
+      () => _buildFooter(
+        controller.isEnd,
+        hasError: controller.loadMoreError.value,
+      ),
+    );
   }
 
   Widget _buildFoldItem(FoldCard fold) {
@@ -47,7 +55,30 @@ mixin ReplyFooterMixin<T extends StatefulWidget, R> on State<T> {
     return _buildFooter(true);
   }
 
-  Widget _buildFooter(bool isEnd) {
+  Widget _buildFooter(bool isEnd, {bool hasError = false}) {
+    if (!isEnd && hasError) {
+      return ViewSafeArea.bottom(
+        child: SizedBox(
+          height: 125,
+          child: Material(
+            type: .transparency,
+            child: InkWell(
+              onTap: () {
+                controller.loadMoreError.value = false;
+                controller.onLoadMore();
+              },
+              child: Center(
+                child: Text(
+                  '加载失败，点击重试',
+                  textAlign: .center,
+                  style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return ViewSafeArea.bottom(
       child: SizedBox(
         height: 125,

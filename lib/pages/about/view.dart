@@ -51,6 +51,12 @@ class _AboutPageState extends State<AboutPage> {
     getCacheSize();
   }
 
+  @override
+  void dispose() {
+    cacheSize.close();
+    super.dispose();
+  }
+
   void getCacheSize() {
     CacheManager.loadApplicationCache().then((res) {
       if (mounted) {
@@ -117,10 +123,12 @@ class _AboutPageState extends State<AboutPage> {
                   subtitle: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        '使用Flutter开发的B站第三方客户端',
-                        style: TextStyle(color: outline),
-                        semanticsLabel: '与你一起，发现不一样的世界',
+                      Flexible(
+                        child: Text(
+                          '使用Flutter开发的B站第三方客户端',
+                          style: TextStyle(color: outline),
+                          semanticsLabel: '与你一起，发现不一样的世界',
+                        ),
                       ),
                       const Icon(
                         Icons.accessibility_new,
@@ -269,7 +277,7 @@ Commit Hash: ${BuildConfig.commitHash}''',
                   leading: const Icon(Icons.settings_backup_restore_outlined),
                   onTap: () => showDialog(
                     context: context,
-                    builder: (context) {
+                    builder: (dialogContext) {
                       return SimpleDialog(
                         clipBehavior: Clip.hardEdge,
                         title: const Text('是否重置所有设置？'),
@@ -277,6 +285,7 @@ Commit Hash: ${BuildConfig.commitHash}''',
                           DialogOption(
                             onPressed: () async {
                               Get.back();
+                              await GStorage.ensureVideoBox();
                               await Future.wait([
                                 GStorage.setting.clear(),
                                 GStorage.video.clear(),
@@ -288,10 +297,23 @@ Commit Hash: ${BuildConfig.commitHash}''',
                           DialogOption(
                             onPressed: () async {
                               Get.back();
+                              final confirmed = await showConfirmDialog(
+                                context: context,
+                                title: const Text('提示'),
+                                content: const Text(
+                                  '该操作将清除所有本地数据及登录信息，且无法恢复，确认重置？',
+                                ),
+                              );
+                              if (!confirmed) return;
                               await GStorage.clear();
                               SmartDialog.showToast('重置成功');
                             },
-                            child: const Text('重置所有数据（含登录信息）', style: style),
+                            child: Text(
+                              '重置所有数据（含登录信息）',
+                              style: style.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
                           ),
                         ],
                       );

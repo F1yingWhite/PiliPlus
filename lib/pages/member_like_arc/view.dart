@@ -32,6 +32,8 @@ class MemberLikeArcPage extends StatefulWidget {
 class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
   late final mid = Accounts.main.mid;
   late final MemberLikeArcController _ctr;
+  TextScaler? _textScaler;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
 
   @override
   void initState() {
@@ -43,16 +45,33 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != textScaler) {
+      _textScaler = textScaler;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: textScaler.scale(75),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.mid == mid ? '我' : '${widget.name}'}的推荐',
+          '${widget.mid == mid ? '我' : (widget.name ?? '')}的推荐',
         ),
       ),
       body: refreshIndicator(
         onRefresh: _ctr.onRefresh,
         child: CustomScrollView(
+          controller: _ctr.scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -67,14 +86,6 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
       ),
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(75),
-  );
 
   Widget _buildBody(LoadingState<List<CoinLikeArcItem>?> loadingState) {
     return switch (loadingState) {

@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:hive_ce/hive.dart';
 
@@ -27,20 +28,38 @@ abstract final class Accounts {
   // static set main(Account account) => set(AccountType.main, account);
 
   static Future<void> init() async {
-    account = await Hive.openBox(
+    account = await GStorage.openBoxWithRecovery<LoginAccount>(
       'account',
       compactionStrategy: (int entries, int deletedEntries) {
         return deletedEntries > 2;
       },
+      backupCorrupt: true,
     );
+    if (account.isEmpty) {
+      final anonymous = AnonymousAccount();
+      for (int i = 0; i < AccountType.values.length; i++) {
+        accountMode[i] = anonymous;
+      }
+    }
   }
 
-  static Future<void> refresh() {
+  static Future<void> refresh({bool activateNetwork = true}) {
+    final anonymous = AnonymousAccount();
+    for (int i = 0; i < AccountType.values.length; i++) {
+      accountMode[i] = anonymous;
+    }
     for (final a in account.values) {
       for (final t in a.type) {
         accountMode[t.index] = a;
       }
     }
+    if (!activateNetwork) {
+      return Future.value();
+    }
+    return activatePendingAccounts();
+  }
+
+  static Future<void> activatePendingAccounts() {
     for (final a in accountMode) {
       if (a is AnonymousAccount) {
         a.ensureBuvidInitialized();
@@ -103,9 +122,35 @@ abstract final class Accounts {
   }
 
   static Future<void> importJsonAccount(Map<String, dynamic> json) async {
-    final res = json.map(
-      (key, value) => MapEntry(key, LoginAccount.fromJson(value)),
-    );
+    final res = <String, LoginAccount>{};
+    final claimedTypes = <AccountType>{};
+    for (final entry in json.entries) {
+      final value = entry.value;
+      if (value is! Map || value['cookies'] is! Map) continue;
+      final imported = LoginAccount.fromJson(value);
+      if (imported.mid <= 0) continue;
+      final key = imported.mid.toString();
+      if (res.containsKey(key)) continue;
+      imported.type.removeWhere(claimedTypes.contains);
+      claimedTypes.addAll(imported.type);
+      res[key] = imported;
+    }
+    if (res.isEmpty) return;
+    if (claimedTypes.isNotEmpty) {
+      final modified = <dynamic, LoginAccount>{};
+      for (final entry in Accounts.account.toMap().entries) {
+        if (res.containsKey(entry.key)) continue;
+        final existing = entry.value;
+        final prevLen = existing.type.length;
+        existing.type.removeAll(claimedTypes);
+        if (existing.type.length != prevLen) {
+          modified[entry.key] = existing;
+        }
+      }
+      if (modified.isNotEmpty) {
+        await Accounts.account.putAll(modified);
+      }
+    }
     await Accounts.account.putAll(res);
     await Accounts.refresh();
     MineController.anonymity.value = !Accounts.heartbeat.isLogin;

@@ -42,6 +42,7 @@ class MemberOpusController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     next = null;
     collection = null;
     return super.onRefresh();
@@ -50,7 +51,7 @@ class MemberOpusController
   @override
   List<OpusFlowItem>? getDataList(OpusSpaceFlowResp response) {
     final next = response.nextPage.next;
-    if (next.isNotEmpty) {
+    if (next.isNotEmpty && next != this.next) {
       this.next = next;
     } else {
       isEnd = true;

@@ -206,6 +206,8 @@ class _MemberPageState extends State<MemberPage> {
     );
   }
 
+  final Set<int> _pendingReserveSids = {};
+
   void _showReserveList(List<ReservationCardItem> list) {
     showModalBottomSheet(
       context: context,
@@ -236,133 +238,156 @@ class _MemberPageState extends State<MemberPage> {
                   ),
                 ),
               ),
-              ...list.map((e) {
-                return Builder(
-                  builder: (context) {
-                    Widget trailing = FilledButton.tonal(
-                      onPressed: () async {
-                        final sid = e.sid;
-                        if (sid == null) return;
-                        final isFollow = e.isFollow;
-                        final res = await UserHttp.spaceReserve(
-                          sid: sid,
-                          isFollow: isFollow,
-                        );
-                        if (res.isSuccess) {
-                          e
-                            ..total += isFollow ? -1 : 1
-                            ..isFollow = !isFollow;
-                          if (context.mounted) {
-                            context.refresh();
-                          }
-                        } else {
-                          res.toast();
-                        }
-                      },
-                      style: ButtonStyle(
-                        tapTargetSize: .shrinkWrap,
-                        visualDensity: const .new(horizontal: -2, vertical: -3),
-                        padding: const WidgetStatePropertyAll(
-                          .symmetric(horizontal: 10),
-                        ),
-                        shape: const WidgetStatePropertyAll(
-                          RoundedRectangleBorder(
-                            borderRadius: .all(.circular(6)),
-                          ),
-                        ),
-                        overlayColor: e.isFollow
-                            ? overlayColor(scheme.outline)
-                            : null,
-                        foregroundColor: e.isFollow
-                            ? WidgetStatePropertyAll(scheme.outline)
-                            : null,
-                        backgroundColor: e.isFollow
-                            ? WidgetStatePropertyAll(
-                                scheme.surface == Colors.black
-                                    ? scheme.surfaceContainerHigh
-                                    : scheme.onInverseSurface,
-                              )
-                            : null,
-                        minimumSize: const WidgetStatePropertyAll(Size(68, 40)),
-                      ),
-                      child: Text(
-                        '${e.isFollow ? '已' : ''}预约',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    );
-                    if (e.dynamicId?.isNotEmpty ?? false) {
-                      trailing = Row(
-                        spacing: 8,
-                        mainAxisSize: .min,
-                        children: [
-                          iconButton(
-                            tooltip: '预约动态',
-                            size: 40,
-                            iconSize: 20,
-                            iconColor: scheme.outline,
-                            icon: const Icon(Icons.open_in_browser),
-                            onPressed: () => PageUtils.pushDynFromId(
-                              id: e.dynamicId,
-                            ),
-                          ),
-                          trailing,
-                        ],
-                      );
-                    }
-                    return ListTile(
-                      dense: true,
-                      title: Text(
-                        e.name ?? '',
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                      subtitle: Padding(
-                        padding: const .only(top: 2.0),
-                        child: ManagedRichText(
-                          style: TextStyle(fontSize: 12, color: scheme.outline),
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text:
-                                    '${e.descText1 == null ? '' : '${e.descText1}  '}'
-                                    '${NumUtils.numFormat(e.total)}人预约',
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: .min,
+                    children: list.map((e) {
+                      return Builder(
+                        builder: (context) {
+                          Widget trailing = FilledButton.tonal(
+                            onPressed: () async {
+                              final sid = e.sid;
+                              if (sid == null ||
+                                  !_pendingReserveSids.add(sid)) {
+                                return;
+                              }
+                              try {
+                                final isFollow = e.isFollow;
+                                final res = await UserHttp.spaceReserve(
+                                  sid: sid,
+                                  isFollow: isFollow,
+                                );
+                                if (res.isSuccess) {
+                                  e
+                                    ..total += isFollow ? -1 : 1
+                                    ..isFollow = !isFollow;
+                                  if (context.mounted) {
+                                    context.refresh();
+                                  }
+                                } else {
+                                  res.toast();
+                                }
+                              } finally {
+                                _pendingReserveSids.remove(sid);
+                              }
+                            },
+                            style: ButtonStyle(
+                              tapTargetSize: .shrinkWrap,
+                              visualDensity: const .new(
+                                horizontal: -2,
+                                vertical: -3,
                               ),
-                              if (e.lotteryPrizeInfo case final lottery?) ...[
-                                const TextSpan(text: '\n'),
-                                WidgetSpan(
-                                  alignment: .middle,
-                                  child: Icon(
-                                    size: 15,
-                                    Icons.card_giftcard,
-                                    color: scheme.primary,
+                              padding: const WidgetStatePropertyAll(
+                                .symmetric(horizontal: 10),
+                              ),
+                              shape: const WidgetStatePropertyAll(
+                                RoundedRectangleBorder(
+                                  borderRadius: .all(.circular(6)),
+                                ),
+                              ),
+                              overlayColor: e.isFollow
+                                  ? overlayColor(scheme.outline)
+                                  : null,
+                              foregroundColor: e.isFollow
+                                  ? WidgetStatePropertyAll(scheme.outline)
+                                  : null,
+                              backgroundColor: e.isFollow
+                                  ? WidgetStatePropertyAll(
+                                      scheme.surface == Colors.black
+                                          ? scheme.surfaceContainerHigh
+                                          : scheme.onInverseSurface,
+                                    )
+                                  : null,
+                              minimumSize: const WidgetStatePropertyAll(
+                                Size(68, 40),
+                              ),
+                            ),
+                            child: Text(
+                              '${e.isFollow ? '已' : ''}预约',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          );
+                          if (e.dynamicId?.isNotEmpty ?? false) {
+                            trailing = Row(
+                              spacing: 8,
+                              mainAxisSize: .min,
+                              children: [
+                                iconButton(
+                                  tooltip: '预约动态',
+                                  size: 40,
+                                  iconSize: 20,
+                                  iconColor: scheme.outline,
+                                  icon: const Icon(Icons.open_in_browser),
+                                  onPressed: () => PageUtils.pushDynFromId(
+                                    id: e.dynamicId,
                                   ),
+                                ),
+                                trailing,
+                              ],
+                            );
+                          }
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              e.name ?? '',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            subtitle: Padding(
+                              padding: const .only(top: 2.0),
+                              child: ManagedRichText(
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.outline,
                                 ),
                                 TextSpan(
-                                  text: ' ${lottery.text}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: scheme.primary,
-                                  ),
-                                  recognizer:
-                                      lottery.jumpUrl?.isNotEmpty == true
-                                      ? (NoDeadlineTapGestureRecognizer()
-                                          ..onTap = () => Get.toNamed(
-                                            '/webview',
-                                            parameters: {
-                                              'url': lottery.jumpUrl!,
-                                            },
-                                          ))
-                                      : null,
+                                  children: [
+                                    TextSpan(
+                                      text:
+                                          '${e.descText1 == null ? '' : '${e.descText1}  '}'
+                                          '${NumUtils.numFormat(e.total)}人预约',
+                                    ),
+                                    if (e.lotteryPrizeInfo
+                                        case final lottery?) ...[
+                                      const TextSpan(text: '\n'),
+                                      WidgetSpan(
+                                        alignment: .middle,
+                                        child: Icon(
+                                          size: 15,
+                                          Icons.card_giftcard,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: ' ${lottery.text}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: scheme.primary,
+                                        ),
+                                        recognizer:
+                                            lottery.jumpUrl?.isNotEmpty == true
+                                            ? (NoDeadlineTapGestureRecognizer()
+                                                ..onTap = () => Get.toNamed(
+                                                  '/webview',
+                                                  parameters: {
+                                                    'url': lottery.jumpUrl!,
+                                                  },
+                                                ))
+                                            : null,
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      trailing: trailing,
-                    );
-                  },
-                );
-              }),
+                              ),
+                            ),
+                            trailing: trailing,
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
             ],
           ),
         );
@@ -629,6 +654,7 @@ class _MemberPageState extends State<MemberPage> {
   );
 
   String? _cacheFollowTime;
+  bool _isLoadingFollowTime = false;
   Future<void> _showFollowTime() async {
     void onShow() {
       if (!mounted) return;
@@ -652,16 +678,22 @@ class _MemberPageState extends State<MemberPage> {
       onShow();
       return;
     }
-    final res = await UserHttp.userRelation(_mid);
-    if (res case Success(:final response)) {
-      if (response.mtime == null) return;
-      _cacheFollowTime =
-          '关注时间: ${DateFormatUtils.longFormatDs.format(
-            DateTime.fromMillisecondsSinceEpoch(response.mtime! * 1000),
-          )}';
-      onShow();
-    } else {
-      res.toast();
+    if (_isLoadingFollowTime) return;
+    _isLoadingFollowTime = true;
+    try {
+      final res = await UserHttp.userRelation(_mid);
+      if (res case Success(:final response)) {
+        if (response.mtime == null) return;
+        _cacheFollowTime =
+            '关注时间: ${DateFormatUtils.longFormatDs.format(
+              DateTime.fromMillisecondsSinceEpoch(response.mtime! * 1000),
+            )}';
+        onShow();
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isLoadingFollowTime = false;
     }
   }
 

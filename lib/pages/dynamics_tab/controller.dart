@@ -41,7 +41,14 @@ class DynamicsTabController
 
   @override
   List<DynamicItemModel>? getDataList(DynamicsDataModel response) {
-    offset = response.offset;
+    final nextOffset = response.offset;
+    if (response.hasMore == false ||
+        nextOffset == null ||
+        nextOffset.isEmpty ||
+        nextOffset == offset) {
+      isEnd = true;
+    }
+    offset = nextOffset;
     return response.items;
   }
 

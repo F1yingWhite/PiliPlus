@@ -54,19 +54,27 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
   final ctr = Get.put(_ColorSelectController());
   FlexSchemeVariant _dynamicSchemeVariant = Pref.schemeVariant;
 
+  bool _isChangingDynamicColor = false;
+
   Future<void> _onChanged([bool? val]) async {
-    val ??= !ctr.dynamicColor.value;
-    if (val && !await MyApp.initPlatformState()) {
-      if (!mounted) return;
-      SmartDialog.showToast('设备可能不支持动态取色');
-      if (kReleaseMode) {
-        return;
+    if (_isChangingDynamicColor) return;
+    _isChangingDynamicColor = true;
+    try {
+      val ??= !ctr.dynamicColor.value;
+      if (val && !await MyApp.initPlatformState()) {
+        if (!mounted) return;
+        SmartDialog.showToast('设备可能不支持动态取色');
+        if (kReleaseMode) {
+          return;
+        }
       }
+      if (!mounted) return;
+      ctr.dynamicColor.value = val;
+      await GStorage.setting.put(SettingBoxKey.dynamicColor, val);
+      if (mounted) Get.updateMyAppTheme();
+    } finally {
+      _isChangingDynamicColor = false;
     }
-    if (!mounted) return;
-    ctr.dynamicColor.value = val;
-    await GStorage.setting.put(SettingBoxKey.dynamicColor, val);
-    if (mounted) Get.updateMyAppTheme();
   }
 
   late ThemeData theme;
@@ -366,6 +374,14 @@ class _Preview extends StatelessWidget {
                   backgroundColor: isPureBlack
                       ? colorScheme.surfaceContainerHigh
                       : colorScheme.onInverseSurface,
+                  side: isPureBlack
+                      ? BorderSide(
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.22,
+                          ),
+                          width: 0.5,
+                        )
+                      : null,
                 ),
                 onPressed: () {},
                 icon: Icon(

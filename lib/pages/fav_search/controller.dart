@@ -8,6 +8,7 @@ import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/pages/common/search/common_search_controller.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
@@ -27,11 +28,11 @@ class FavSearchController
 
   @override
   void onInit() {
-    final args = Get.arguments as Map? ?? const {};
-    type = args['type'] ?? 0;
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    type = safeToInt(args['type']) ?? 0;
     mediaId =
-        args['mediaId'] ?? int.tryParse(Get.parameters['mediaId'] ?? '') ?? 0;
-    isOwner = args['isOwner'] ?? false;
+        safeToInt(args['mediaId']) ?? safeToInt(Get.parameters['mediaId']) ?? 0;
+    isOwner = args['isOwner'] == true;
     count = args['count'];
     title = args['title'];
     super.onInit();
@@ -45,7 +46,7 @@ class FavSearchController
         pn: page,
         ps: 20,
         mediaId: mediaId,
-        keyword: editController.text,
+        keyword: submittedKeyword,
         type: type,
         order: order.value,
       );

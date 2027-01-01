@@ -36,7 +36,7 @@ class DynMentionPanel extends StatefulWidget {
     MentionItem? top,
   }) {
     return showModalBottomSheet(
-      context: Get.context!,
+      context: context,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(),
@@ -91,6 +91,18 @@ class _DynMentionPanelState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isPureBlack = colorScheme.surface == Colors.black;
+    final inputBorder = OutlineInputBorder(
+      gapPadding: 0,
+      borderSide: isPureBlack
+          ? BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+              width: 0.5,
+            )
+          : BorderSide.none,
+      borderRadius: const BorderRadius.all(Radius.circular(25)),
+    );
     final padding = MediaQuery.paddingOf(context).bottom;
     return Column(
       children: [
@@ -101,7 +113,7 @@ class _DynMentionPanelState
               width: 32,
               height: 3,
               decoration: BoxDecoration(
-                color: theme.colorScheme.outline,
+                color: colorScheme.outline,
                 borderRadius: const BorderRadius.all(Radius.circular(3)),
               ),
             ),
@@ -115,16 +127,14 @@ class _DynMentionPanelState
             onChanged: ctr!.add,
             decoration: InputDecoration(
               visualDensity: .standard,
-              border: const OutlineInputBorder(
-                gapPadding: 0,
-                borderSide: BorderSide.none,
-                borderRadius: BorderRadius.all(Radius.circular(25)),
-              ),
+              border: inputBorder,
+              enabledBorder: isPureBlack ? inputBorder : null,
+              focusedBorder: isPureBlack ? inputBorder : null,
               isDense: true,
               filled: true,
-              fillColor: theme.colorScheme.surface == Colors.black
-                  ? theme.colorScheme.surfaceContainerHigh
-                  : theme.colorScheme.onInverseSurface,
+              fillColor: isPureBlack
+                  ? colorScheme.surfaceContainerHigh
+                  : colorScheme.onInverseSurface,
               hintText: '输入你想@的人',
               hintStyle: const TextStyle(fontSize: 14),
               prefixIcon: const Padding(
@@ -198,27 +208,34 @@ class _DynMentionPanelState
               ),
             ),
             fab: Obx(() {
+              final hidden = !_controller.showBtn.value;
               return Padding(
                 padding: .only(
                   right: kFloatingActionButtonMargin,
                   bottom: kFloatingActionButtonMargin + padding,
                 ),
                 child: ViewInsetsSafeArea(
-                  child: AnimatedSlide(
-                    offset: _controller.showBtn.value
-                        ? .zero
-                        : const Offset(0, 3),
-                    duration: const Duration(milliseconds: 120),
-                    child: FloatingActionButton(
-                      onPressed: () {
-                        if (_controller.mentionList.isNullOrEmpty) {
-                          _controller.showBtn.value = false;
-                          return;
-                        }
-                        Get.back(result: _controller.mentionList);
-                        _controller.showBtn.value = false;
-                      },
-                      child: const Icon(Icons.check),
+                  child: ExcludeSemantics(
+                    excluding: hidden,
+                    child: IgnorePointer(
+                      ignoring: hidden,
+                      child: AnimatedSlide(
+                        offset: hidden ? const Offset(0, 3) : .zero,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: FloatingActionButton(
+                          tooltip: '确认',
+                          onPressed: () {
+                            if (_controller.mentionList.isNullOrEmpty) {
+                              _controller.showBtn.value = false;
+                              return;
+                            }
+                            Get.back(result: _controller.mentionList);
+                            _controller.showBtn.value = false;
+                          },
+                          child: const Icon(Icons.check),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -268,7 +285,7 @@ class _DynMentionPanelState
                               horizontal: 16,
                               vertical: 10,
                             ),
-                            child: Text(group.groupName!),
+                            child: Text(group.groupName ?? ''),
                           ),
                         ),
                         SliverList.builder(

@@ -40,6 +40,12 @@ class _GroupPanelState extends State<GroupPanel> {
     _queryFollowUpTags();
   }
 
+  @override
+  void dispose() {
+    showDefaultBtn.close();
+    super.dispose();
+  }
+
   void _queryFollowUpTags() {
     MemberHttp.followUpTags().then((res) {
       if (mounted) {
@@ -166,7 +172,9 @@ class _GroupPanelState extends State<GroupPanel> {
         Expanded(child: _buildBody),
         Divider(
           height: 1,
-          color: theme.disabledColor.withValues(alpha: 0.08),
+          color: theme.colorScheme.surface == Colors.black
+              ? theme.colorScheme.outlineVariant.withValues(alpha: 0.22)
+              : theme.colorScheme.outline.withValues(alpha: 0.1),
         ),
         ViewSafeArea.bottom(
           minTop: 12,

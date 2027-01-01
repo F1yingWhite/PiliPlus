@@ -40,9 +40,10 @@ class _LocalIntroPanelState extends State<LocalIntroPanel> {
   @override
   void initState() {
     super.initState();
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
     _controller = Get.putOrFind(
       LocalIntroController.new,
-      tag: Get.arguments['heroTag'],
+      tag: args['heroTag'] is String ? args['heroTag'] as String : '',
     );
     _listener = _controller.index.listen((_) {
       if (mounted) setState(() {});

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 @immutable
@@ -18,10 +19,10 @@ class AreaItem {
 
   factory AreaItem.fromJson(Map<String, dynamic> json) => AreaItem(
     id: json['id'],
-    name: json['name'] as String?,
-    pic: json['pic'] as String?,
+    name: safeToString(json['name']),
+    pic: safeToString(json['pic']),
     parentId: json['parent_id'],
-    parentName: json['parent_name'] as String?,
+    parentName: safeToString(json['parent_name']),
   );
 
   @override

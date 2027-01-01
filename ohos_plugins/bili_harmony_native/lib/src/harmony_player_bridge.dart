@@ -46,34 +46,98 @@ class HarmonyCodecCapabilities {
   }
 }
 
+class _CachedEventStream {
+  _CachedEventStream(this._channel);
+
+  final EventChannel _channel;
+  StreamController<Map<String, Object?>>? _controller;
+  Stream<Map<String, Object?>>? _cached;
+
+  Stream<Map<String, Object?>> get stream {
+    final existing = _cached;
+    if (existing != null && !(_controller?.isClosed ?? true)) {
+      return existing;
+    }
+
+    StreamSubscription<dynamic>? upstream;
+    late final StreamController<Map<String, Object?>> controller;
+
+    void clearAndCleanup() {
+      if (identical(_controller, controller)) {
+        _controller = null;
+        _cached = null;
+      }
+      final cancelFuture = upstream?.cancel();
+      upstream = null;
+      if (cancelFuture != null) {
+        unawaited(cancelFuture.catchError((Object _) {}));
+      }
+    }
+
+    controller = StreamController<Map<String, Object?>>.broadcast(
+      onListen: () {
+        if (upstream != null || controller.isClosed) return;
+        try {
+          upstream = _channel.receiveBroadcastStream().listen(
+            (dynamic event) {
+              if (controller.isClosed) return;
+              if (event is Map) {
+                controller.add(
+                  event.map(
+                    (dynamic k, dynamic v) =>
+                        MapEntry<String, Object?>(k.toString(), v),
+                  ),
+                );
+              } else {
+                controller.add(const <String, Object?>{});
+              }
+            },
+            onError: (Object _) {
+              clearAndCleanup();
+              if (!controller.isClosed) {
+                unawaited(controller.close());
+              }
+            },
+            onDone: () {
+              clearAndCleanup();
+              if (!controller.isClosed) {
+                unawaited(controller.close());
+              }
+            },
+            cancelOnError: true,
+          );
+        } catch (_) {
+          clearAndCleanup();
+          if (!controller.isClosed) {
+            unawaited(controller.close());
+          }
+        }
+      },
+      onCancel: () {
+        clearAndCleanup();
+        if (!controller.isClosed) {
+          unawaited(controller.close());
+        }
+      },
+    );
+
+    final cachedStream = controller.stream;
+    _controller = controller;
+    _cached = cachedStream;
+    return cachedStream;
+  }
+}
+
 /// Native `libbilimpv.so` (+ AVPlayer fallback) texture playback channel client.
 class HarmonyPlayerBridge {
   HarmonyPlayerBridge._();
 
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/player');
-  static const EventChannel _events = EventChannel('com.piliplus.harmony/player/events');
+  static final _CachedEventStream _eventStream = _CachedEventStream(
+    const EventChannel('com.piliplus.harmony/player/events'),
+  );
 
-  static Stream<Map<String, Object?>>? _broadcastEvents;
-
-  static Stream<Map<String, Object?>> get events =>
-      _broadcastEvents ??= _events
-          .receiveBroadcastStream()
-          .map<Map<String, Object?>>((dynamic event) {
-            if (event is Map) {
-              return event.map(
-                (dynamic k, dynamic v) =>
-                    MapEntry<String, Object?>(k.toString(), v),
-              );
-            }
-            return const <String, Object?>{};
-          })
-          .handleError((Object _) {})
-          .asBroadcastStream(
-            onCancel: (sub) {
-              unawaited(sub.cancel());
-              _broadcastEvents = null;
-            },
-          );
+  static Stream<Map<String, Object?>> get events => _eventStream.stream;
 
   static Future<HarmonyCodecCapabilities?> codecCapabilities({
     int width = 1920,
@@ -260,29 +324,11 @@ class HarmonyAvSessionBridge {
   HarmonyAvSessionBridge._();
 
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/avsession');
-  static const EventChannel _events = EventChannel('com.piliplus.harmony/avsession/events');
+  static final _CachedEventStream _commandStream = _CachedEventStream(
+    const EventChannel('com.piliplus.harmony/avsession/events'),
+  );
 
-  static Stream<Map<String, Object?>>? _broadcastCommands;
-
-  static Stream<Map<String, Object?>> get commands =>
-      _broadcastCommands ??= _events
-          .receiveBroadcastStream()
-          .map<Map<String, Object?>>((dynamic event) {
-            if (event is Map) {
-              return event.map(
-                (dynamic k, dynamic v) =>
-                    MapEntry<String, Object?>(k.toString(), v),
-              );
-            }
-            return const <String, Object?>{};
-          })
-          .handleError((Object _) {})
-          .asBroadcastStream(
-            onCancel: (sub) {
-              unawaited(sub.cancel());
-              _broadcastCommands = null;
-            },
-          );
+  static Stream<Map<String, Object?>> get commands => _commandStream.stream;
 
   static Future<bool> updateSession({
     required String assetId,
@@ -295,6 +341,10 @@ class HarmonyAvSessionBridge {
     required bool playing,
     bool buffering = false,
     bool keepBackground = false,
+    bool isLive = false,
+    bool completed = false,
+    bool canSkipNext = false,
+    bool canSkipPrev = false,
   }) async {
     try {
       final ok = await _method.invokeMethod<bool>('updateSession', <String, Object?>{
@@ -308,6 +358,10 @@ class HarmonyAvSessionBridge {
         'playing': playing,
         'buffering': buffering,
         'keepBackground': keepBackground,
+        'isLive': isLive,
+        'completed': completed,
+        'canSkipNext': canSkipNext,
+        'canSkipPrev': canSkipPrev,
       });
       return ok == true;
     } on MissingPluginException {
@@ -346,29 +400,11 @@ class HarmonyPipBridge {
   HarmonyPipBridge._();
 
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/pip');
-  static const EventChannel _events = EventChannel('com.piliplus.harmony/pip/events');
+  static final _CachedEventStream _eventStream = _CachedEventStream(
+    const EventChannel('com.piliplus.harmony/pip/events'),
+  );
 
-  static Stream<Map<String, Object?>>? _broadcastEvents;
-
-  static Stream<Map<String, Object?>> get events =>
-      _broadcastEvents ??= _events
-          .receiveBroadcastStream()
-          .map<Map<String, Object?>>((dynamic event) {
-            if (event is Map) {
-              return event.map(
-                (dynamic k, dynamic v) =>
-                    MapEntry<String, Object?>(k.toString(), v),
-              );
-            }
-            return const <String, Object?>{};
-          })
-          .handleError((Object _) {})
-          .asBroadcastStream(
-            onCancel: (sub) {
-              unawaited(sub.cancel());
-              _broadcastEvents = null;
-            },
-          );
+  static Stream<Map<String, Object?>> get events => _eventStream.stream;
 
   static Future<bool> isSupported() async {
     try {
@@ -380,11 +416,20 @@ class HarmonyPipBridge {
     }
   }
 
-  static Future<bool> enterPip({int? width, int? height}) async {
+  static Future<bool> enterPip({
+    int? width,
+    int? height,
+    bool autoEnter = false,
+    bool isLive = false,
+    bool isPlaying = false,
+  }) async {
     try {
       return (await _method.invokeMethod<bool>('enterPip', <String, Object?>{
             'width': ?width,
             'height': ?height,
+            'autoEnter': autoEnter,
+            'isLive': isLive,
+            'isPlaying': isPlaying,
           })) ==
           true;
     } on MissingPluginException {
@@ -394,10 +439,14 @@ class HarmonyPipBridge {
     }
   }
 
-  static Future<void> updatePipState({required bool playing}) async {
+  static Future<void> updatePipState({
+    required bool isPlaying,
+    bool isLive = false,
+  }) async {
     try {
       await _method.invokeMethod<void>('updatePipState', <String, Object?>{
-        'playing': playing,
+        'isPlaying': isPlaying,
+        'isLive': isLive,
       });
     } on MissingPluginException {
       return;
@@ -422,29 +471,11 @@ class HarmonyAvMuxBridge {
   HarmonyAvMuxBridge._();
 
   static const MethodChannel _method = MethodChannel('com.piliplus.harmony/avmux');
-  static const EventChannel _events = EventChannel('com.piliplus.harmony/avmux/events');
+  static final _CachedEventStream _eventStream = _CachedEventStream(
+    const EventChannel('com.piliplus.harmony/avmux/events'),
+  );
 
-  static Stream<Map<String, Object?>>? _broadcastEvents;
-
-  static Stream<Map<String, Object?>> get events =>
-      _broadcastEvents ??= _events
-          .receiveBroadcastStream()
-          .map<Map<String, Object?>>((dynamic event) {
-            if (event is Map) {
-              return event.map(
-                (dynamic k, dynamic v) =>
-                    MapEntry<String, Object?>(k.toString(), v),
-              );
-            }
-            return const <String, Object?>{};
-          })
-          .handleError((Object _) {})
-          .asBroadcastStream(
-            onCancel: (sub) {
-              unawaited(sub.cancel());
-              _broadcastEvents = null;
-            },
-          );
+  static Stream<Map<String, Object?>> get events => _eventStream.stream;
 
   static Future<Map<String, Object?>?> startMux({
     required String jobId,
@@ -461,6 +492,8 @@ class HarmonyAvMuxBridge {
       });
     } on MissingPluginException {
       return null;
+    } on PlatformException {
+      return null;
     }
   }
 
@@ -468,6 +501,8 @@ class HarmonyAvMuxBridge {
     try {
       await _method.invokeMethod<void>('cancelMux', <String, Object?>{'jobId': jobId});
     } on MissingPluginException {
+      return;
+    } on PlatformException {
       return;
     }
   }
@@ -478,6 +513,8 @@ class HarmonyAvMuxBridge {
         'path': path,
       });
     } on MissingPluginException {
+      return null;
+    } on PlatformException {
       return null;
     }
   }

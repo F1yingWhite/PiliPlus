@@ -9,8 +9,9 @@ import 'package:material_ui/material_ui.dart';
 
 class LiveItem extends StatelessWidget {
   final SearchLiveItemModel liveItem;
+  final double? width;
 
-  const LiveItem({super.key, required this.liveItem});
+  const LiveItem({super.key, required this.liveItem, this.width});
 
   @override
   Widget build(BuildContext context) {
@@ -31,13 +32,21 @@ class LiveItem extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                AspectRatio(
-                  aspectRatio: Style.aspectRatio,
-                  child: NetworkImgLayer.adaptive(
+                if (width case final cardWidth? when cardWidth > 0)
+                  NetworkImgLayer(
                     src: liveItem.cover,
+                    width: cardWidth,
+                    height: cardWidth / Style.aspectRatio,
                     borderRadius: const .vertical(top: .circular(12)),
+                  )
+                else
+                  AspectRatio(
+                    aspectRatio: Style.aspectRatio,
+                    child: NetworkImgLayer.adaptive(
+                      src: liveItem.cover,
+                      borderRadius: const .vertical(top: .circular(12)),
+                    ),
                   ),
-                ),
                 Positioned(
                   left: 0,
                   right: 0,

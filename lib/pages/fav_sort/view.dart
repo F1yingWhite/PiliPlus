@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/models/common/fav_order_type.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/media.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart';
 import 'package:PiliPlus/pages/fav_detail/widget/fav_video_card.dart';
@@ -22,12 +23,25 @@ class FavSortPage extends StatefulWidget {
 class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
   FavDetailController get _favDetailController => widget.favDetailController;
 
+  bool get _isCanonicalOrder =>
+      _favDetailController.order.value == FavOrderType.mtime &&
+      !_favDetailController.pageDesc;
+
   late List<FavDetailItemModel> sortList = List<FavDetailItemModel>.from(
-    _favDetailController.loadingState.value.data!,
+    _favDetailController.loadingState.value.dataOrNull ?? const [],
   );
   List<String> sort = <String>[];
+  bool _isSubmitting = false;
 
   late EdgeInsets padding;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isCanonicalOrder) {
+      SmartDialog.showToast('请切换为「最近收藏」正序后再排序');
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -38,15 +52,18 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
   }
 
   void onLoadMore() {
-    if (_favDetailController.isEnd) {
+    if (!_isCanonicalOrder ||
+        _favDetailController.isEnd ||
+        _favDetailController.isClosed) {
       return;
     }
     _favDetailController.onLoadMore().whenComplete(() {
+      if (_favDetailController.isClosed) return;
       try {
         if (_favDetailController.loadingState.value case Success(
           :final response,
-        )) {
-          sortList.addAll(response!.skip(sortList.length));
+        ) when response != null) {
+          sortList.addAll(response.skip(sortList.length));
           if (mounted) {
             setState(() {});
           }
@@ -62,26 +79,42 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
         title: Text('排序: ${_favDetailController.folderInfo.value.title}'),
         actions: [
           TextButton(
-            onPressed: () {
-              if (sort.isEmpty) {
-                Get.back();
-                return;
-              }
-              FavHttp.sortFav(
-                mediaId: _favDetailController.mediaId,
-                sort: sort.join(','),
-              ).then((res) {
-                if (res.isSuccess) {
-                  SmartDialog.showToast('排序完成');
-                  _favDetailController.loadingState.value = Success(sortList);
-                  if (mounted) {
-                    Get.back();
+            onPressed: _isCanonicalOrder
+                ? () async {
+                    if (_isSubmitting || !_isCanonicalOrder) return;
+                    if (sort.isEmpty) {
+                      _isSubmitting = true;
+                      Get.back();
+                      return;
+                    }
+                    _isSubmitting = true;
+                    var popped = false;
+                    try {
+                      final res = await FavHttp.sortFav(
+                        mediaId: _favDetailController.mediaId,
+                        sort: sort.join(','),
+                      );
+                      if (res.isSuccess) {
+                        SmartDialog.showToast('排序完成');
+                        if (!_favDetailController.isClosed) {
+                          _favDetailController.loadingState.value = Success(
+                            sortList,
+                          );
+                        }
+                        if (mounted) {
+                          popped = true;
+                          Get.back();
+                        }
+                      } else {
+                        res.toast();
+                      }
+                    } finally {
+                      if (!popped) {
+                        _isSubmitting = false;
+                      }
+                    }
                   }
-                } else {
-                  res.toast();
-                }
-              });
-            },
+                : null,
             child: const Text('完成'),
           ),
           const SizedBox(width: 16),
@@ -92,6 +125,7 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
+    if (!_isCanonicalOrder) return;
     final oldItem = sortList[oldIndex];
     final newItem = sortList.getOrNull(
       oldIndex > newIndex ? newIndex - 1 : newIndex, // might be Negative
@@ -106,6 +140,17 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
   }
 
   Widget get _buildBody {
+    if (!_isCanonicalOrder) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            '仅在「最近收藏」正序模式下支持排序\n请返回切换排序方式后再试',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     final child = ReorderableListView.builder(
       onReorderItem: onReorderItem,
       proxyDecorator: proxyDecorator,
@@ -115,7 +160,7 @@ class _FavSortPageState extends State<FavSortPage> with ReorderMixin {
       itemBuilder: (context, index) {
         final item = sortList[index];
         return SizedBox(
-          key: ValueKey(item.id),
+          key: ValueKey('${item.id}:${item.type}'),
           height: 110,
           child: FavVideoCardH(item: item),
         );

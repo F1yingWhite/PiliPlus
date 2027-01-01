@@ -18,11 +18,15 @@ class AtMeController extends CommonListController<MsgAtData, MsgAtItem> {
 
   @override
   List<MsgAtItem>? getDataList(MsgAtData response) {
-    if (response.cursor?.isEnd == true) {
+    final nextId = response.cursor?.id;
+    final nextTime = response.cursor?.time;
+    if (response.cursor?.isEnd == true ||
+        (nextId == null && nextTime == null) ||
+        (nextId == cursor && nextTime == cursorTime)) {
       isEnd = true;
     }
-    cursor = response.cursor?.id;
-    cursorTime = response.cursor?.time;
+    cursor = nextId;
+    cursorTime = nextTime;
     return response.items;
   }
 

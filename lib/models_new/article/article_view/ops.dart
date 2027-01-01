@@ -1,3 +1,10 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
+Map<String, dynamic> _normalizeStringKeyMap(Map<dynamic, dynamic> raw) => {
+  for (final entry in raw.entries) entry.key.toString(): entry.value,
+};
+
 class ArticleOps {
   dynamic insert;
   Attributes? attributes;
@@ -9,13 +16,16 @@ class ArticleOps {
     if (rawInsert is Map<String, dynamic>) {
       insert = Insert.fromJson(rawInsert);
     } else if (rawInsert is Map) {
-      insert = Insert.fromJson(Map<String, dynamic>.from(rawInsert));
+      insert = Insert.fromJson(_normalizeStringKeyMap(rawInsert));
     } else {
       insert = rawInsert;
     }
-    attributes = json['attributes'] is Map<String, dynamic>
-        ? Attributes.fromJson(json['attributes'] as Map<String, dynamic>)
-        : null;
+    final rawAttr = json['attributes'];
+    if (rawAttr is Map<String, dynamic>) {
+      attributes = Attributes.fromJson(rawAttr);
+    } else if (rawAttr is Map) {
+      attributes = Attributes.fromJson(_normalizeStringKeyMap(rawAttr));
+    }
   }
 }
 
@@ -25,7 +35,7 @@ class Attributes {
   Attributes({this.clazz});
 
   factory Attributes.fromJson(Map<String, dynamic> json) => Attributes(
-    clazz: json['class'] as String?,
+    clazz: safeToString(json['class']),
   );
 }
 
@@ -48,6 +58,9 @@ class Insert {
       final value = json[key];
       if (value is Map<String, dynamic>) {
         card = InsertCard.fromJson(value);
+        return;
+      } else if (value is Map) {
+        card = InsertCard.fromJson(_normalizeStringKeyMap(value));
         return;
       }
     }
@@ -80,10 +93,10 @@ class InsertCard {
     final rawId = json['id']?.toString();
     id = (rawId == null || rawId.isEmpty) ? null : rawId;
     alt = json['alt'];
-    url = json['url'] as String?;
-    width = (json['width'] as num?)?.toDouble();
-    height = (json['height'] as num?)?.toDouble();
-    size = json['size'] as num?;
+    url = safeToString(json['url']);
+    width = safeToNum(json['width'])?.toDouble();
+    height = safeToNum(json['height'])?.toDouble();
+    size = safeToNum(json['size']);
     status = json['status']?.toString();
   }
 }

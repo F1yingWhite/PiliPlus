@@ -93,6 +93,7 @@ class PgcCardVTimeline extends StatelessWidget {
             Text(
               item.pubIndex ?? '',
               maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: theme.textTheme.labelMedium!.fontSize,
                 color: theme.colorScheme.outline,

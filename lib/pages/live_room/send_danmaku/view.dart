@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/live.dart';
@@ -48,32 +49,44 @@ class _ReplyPageState extends CommonRichTextPubPageState<LiveSendDmPanel>
 
   @override
   Widget build(BuildContext context) {
-    return ViewSafeArea.horizontal(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 640),
-            decoration: BoxDecoration(
-              color:
-                  theme.bottomSheetTheme.backgroundColor ??
-                  theme.colorScheme.surface,
-              border: Border(
-                top: BorderSide(
-                  width: 0.6,
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.2,
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop && panelType.value != .none) {
+            hidePanel();
+          }
+        },
+        child: ViewSafeArea.horizontal(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(12),
+              ),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 640),
+                decoration: BoxDecoration(
+                  color:
+                      theme.bottomSheetTheme.backgroundColor ??
+                      theme.colorScheme.surface,
+                  border: Border(
+                    top: BorderSide(
+                      width: 0.6,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.2,
+                      ),
+                    ),
                   ),
                 ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    buildInputView(),
+                    Flexible(child: buildPanelContainer(Colors.transparent)),
+                  ],
+                ),
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                buildInputView(),
-                Flexible(child: buildPanelContainer(Colors.transparent)),
-              ],
             ),
           ),
         ),

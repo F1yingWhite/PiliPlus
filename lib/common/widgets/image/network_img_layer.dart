@@ -1,7 +1,6 @@
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
-import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -118,7 +117,9 @@ class NetworkImgLayer extends StatelessWidget {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       if (dpr > _ohosMaxImageDpr) {
         return MediaQuery(
-          data: const MediaQueryData(devicePixelRatio: _ohosMaxImageDpr),
+          data: MediaQuery.of(context).copyWith(
+            devicePixelRatio: _ohosMaxImageDpr,
+          ),
           child: image,
         );
       }
@@ -155,7 +156,7 @@ class NetworkImgLayer extends StatelessWidget {
         isAvatar ? Assets.avatarPlaceHolder : Assets.loading,
         width: width,
         height: height,
-        cacheWidth: width?.cacheSize(context) ?? 120,
+        cacheWidth: type == ImageType.avatar ? 96 : 120,
         opacity: isDark && !isAvatar
             ? const AlwaysStoppedAnimation(0.55)
             : null,

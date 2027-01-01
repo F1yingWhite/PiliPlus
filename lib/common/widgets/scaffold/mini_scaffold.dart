@@ -2,8 +2,6 @@ import 'dart:async' show Completer;
 
 import 'package:PiliPlus/common/widgets/scaffold/bottom_sheet.dart';
 import 'package:PiliPlus/common/widgets/scaffold/bottom_sheet_layout.dart';
-import 'package:get/get_core/src/get_main.dart';
-import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MiniScaffold extends StatefulWidget {
@@ -29,19 +27,30 @@ class MiniScaffold extends StatefulWidget {
 class MiniScaffoldState extends State<MiniScaffold>
     with TickerProviderStateMixin {
   PersistentBottomSheetController? _currentBottomSheet;
+  VoidCallback? _disposePendingController;
+
+  void _disposePendingOwnedController() {
+    final disposePending = _disposePendingController;
+    _disposePendingController = null;
+    disposePending?.call();
+  }
 
   void _closeCurrentBottomSheet() {
-    if (_currentBottomSheet != null) {
-      if (!_currentBottomSheet!.isLocalHistoryEntry) {
-        _currentBottomSheet!.close();
+    final current = _currentBottomSheet;
+    if (current != null) {
+      current.close();
+      if (!current.completer.isCompleted) {
+        current.completer.complete();
       }
-      assert(() {
-        _currentBottomSheet?.completer.future.whenComplete(() {
-          assert(_currentBottomSheet == null);
-        });
-        return true;
-      }());
+      _currentBottomSheet = null;
     }
+    _disposePendingOwnedController();
+  }
+
+  @override
+  void dispose() {
+    _disposePendingOwnedController();
+    super.dispose();
   }
 
   PersistentBottomSheetController _buildBottomSheet(
@@ -58,18 +67,34 @@ class MiniScaffoldState extends State<MiniScaffold>
 
     var removedEntry = false;
     var doingDispose = false;
+    var attached = false;
+    var controllerDisposed = false;
+
+    void disposeOwnedController() {
+      if (shouldDisposeAnimationController && !controllerDisposed) {
+        controllerDisposed = true;
+        animationController.dispose();
+      }
+    }
+
+    late final VoidCallback disposeIfUnattached;
+    disposeIfUnattached = () {
+      if (!attached) {
+        disposeOwnedController();
+      }
+    };
+    if (shouldDisposeAnimationController) {
+      _disposePendingController = disposeIfUnattached;
+    }
 
     void removeCurrentBottomSheet() {
       removedEntry = true;
-      if (_currentBottomSheet == null) {
-        return;
+      if (_currentBottomSheet?.widget == bottomSheet) {
+        bottomSheetKey.currentState?.close();
       }
-      assert(_currentBottomSheet!.widget == bottomSheet);
-      assert(bottomSheetKey.currentState != null);
-
-      bottomSheetKey.currentState!.close();
-
-      completer.complete();
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
     }
 
     final LocalHistoryEntry entry = LocalHistoryEntry(
@@ -82,9 +107,15 @@ class MiniScaffoldState extends State<MiniScaffold>
       },
     );
 
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+
     void removeEntryIfNeeded() {
       if (!removedEntry) {
-        entry.remove();
+        if (route != null) {
+          entry.remove();
+        } else if (!doingDispose) {
+          removeCurrentBottomSheet();
+        }
         removedEntry = true;
       }
     }
@@ -94,11 +125,16 @@ class MiniScaffoldState extends State<MiniScaffold>
       animationController: animationController,
       enableDrag: enableDrag ?? true,
       dragHeight: dragHeight,
+      onAttach: () {
+        attached = true;
+        if (identical(_disposePendingController, disposeIfUnattached)) {
+          _disposePendingController = null;
+        }
+      },
       onClosing: () {
-        if (_currentBottomSheet == null) {
+        if (_currentBottomSheet?.widget != bottomSheet) {
           return;
         }
-        assert(_currentBottomSheet!.widget == bottomSheet);
         removeEntryIfNeeded();
       },
       onDismissed: () {
@@ -112,25 +148,29 @@ class MiniScaffoldState extends State<MiniScaffold>
       onDispose: () {
         doingDispose = true;
         removeEntryIfNeeded();
-        if (shouldDisposeAnimationController) {
-          animationController.dispose();
+        if (!completer.isCompleted) {
+          completer.complete();
         }
+        if (identical(_disposePendingController, disposeIfUnattached)) {
+          _disposePendingController = null;
+        }
+        disposeOwnedController();
       },
       builder: builder,
       isPersistent: false,
       constraints: constraints,
     );
 
-    (Get.routing.route! as ModalRoute).addLocalHistoryEntry(entry);
+    route?.addLocalHistoryEntry(entry);
 
     return PersistentBottomSheetController(
       bottomSheet,
       completer,
-      entry.remove,
+      removeEntryIfNeeded,
       (VoidCallback fn) {
         bottomSheetKey.currentState?.setState(fn);
       },
-      true,
+      route != null,
     );
   }
 
@@ -183,9 +223,11 @@ class _StandardBottomSheet extends StandardBottomSheet {
     super.isPersistent,
     super.constraints,
     super.onDispose,
+    this.onAttach,
     this.dragHeight = kBottomSheetDragHeight,
   });
 
+  final VoidCallback? onAttach;
   final double dragHeight;
 
   @override
@@ -195,6 +237,11 @@ class _StandardBottomSheet extends StandardBottomSheet {
 
 class _StandardBottomSheetState
     extends StandardBottomSheetState<_StandardBottomSheet> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onAttach?.call();
+  }
   @override
   Widget build(BuildContext context) {
     final child = BottomSheet_(

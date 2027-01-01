@@ -52,7 +52,10 @@ abstract final class MemberHttp {
         'reason_v2': ?reasonV2,
         'csrf': Accounts.main.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
     if (res.data is Map && res.data['status'] == true) {
       SmartDialog.showToast('举报成功');

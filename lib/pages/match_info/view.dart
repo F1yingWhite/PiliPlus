@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -41,12 +42,21 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
           child: refreshIndicator(
             onRefresh: controller.onRefresh,
             child: CustomScrollView(
+              controller: controller.scrollController,
               physics: ReloadScrollPhysics(controller: controller),
               scrollCacheExtent: const ScrollCacheExtent.pixels(600),
               slivers: [
                 Obx(() => _buildInfo(controller.infoState.value)),
-                buildReplyHeader(),
-                Obx(() => replyList(controller.loadingState.value)),
+                Obx(
+                  () => controller.infoState.value is Error
+                      ? const SliverToBoxAdapter()
+                      : buildReplyHeader(),
+                ),
+                Obx(
+                  () => controller.infoState.value is Error
+                      ? const SliverToBoxAdapter()
+                      : replyList(controller.loadingState.value),
+                ),
               ],
             ),
           ),
@@ -72,13 +82,19 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
         return const SliverToBoxAdapter();
       }
     }
+    if (infoState case Error(:final errMsg)) {
+      return HttpError(
+        errMsg: errMsg,
+        onReload: controller.getMatchInfo,
+      );
+    }
     return const SliverToBoxAdapter();
   }
 
   @override
   void replyReply(BuildContext context, ReplyInfo replyItem, int? id) {
     Get.to(
-      SimpleScaffold(
+      () => SimpleScaffold(
         appBar: AppBar(
           title: const Text('评论详情'),
           shape: Border(

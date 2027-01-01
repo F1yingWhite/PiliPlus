@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/fav.dart';
@@ -23,10 +24,62 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
   FavController get _favController => widget.favController;
 
   late List<FavFolderInfo> sortList = List<FavFolderInfo>.from(
-    _favController.loadingState.value.data!,
+    _favController.loadingState.value.dataOrNull ?? const [],
   );
+  late bool _allLoaded = _favController.isEnd;
+  bool _isLoadingAll = false;
+  String? _loadError;
+  bool _isSubmitting = false;
 
   late EdgeInsets padding;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_allLoaded) {
+      _loadAllFolders();
+    }
+  }
+
+  Future<void> _loadAllFolders() async {
+    if (_isLoadingAll) return;
+    setState(() {
+      _isLoadingAll = true;
+      _loadError = null;
+    });
+    final res = await FavHttp.allFavFolders(_favController.account.mid);
+    if (!mounted) return;
+    if (res case Success(:final response)) {
+      final allList = response.list;
+      if (allList != null && allList.isNotEmpty) {
+        final existingById = {
+          for (final item in sortList) item.id: item,
+        };
+        sortList = allList.map((item) {
+          final existing = existingById[item.id];
+          if (existing != null) {
+            if (item.cover.isEmpty && existing.cover.isNotEmpty) {
+              item.cover = existing.cover;
+            }
+            if ((item.intro == null || item.intro!.isEmpty) &&
+                existing.intro?.isNotEmpty == true) {
+              item.intro = existing.intro;
+            }
+          }
+          return item;
+        }).toList();
+        _allLoaded = true;
+      } else {
+        _loadError = '未获取到全部收藏夹';
+      }
+    } else {
+      _loadError = res is Error ? (res.errMsg ?? '加载全部收藏夹失败') : '加载全部收藏夹失败';
+      res.toast();
+    }
+    setState(() {
+      _isLoadingAll = false;
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -43,20 +96,47 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
         title: const Text('收藏夹排序'),
         actions: [
           TextButton(
-            onPressed: () async {
-              final res = await FavHttp.sortFavFolder(
-                sort: sortList.map((item) => item.id).join(','),
-              );
-              if (res.isSuccess) {
-                SmartDialog.showToast('排序完成');
-                _favController.loadingState.value = Success(sortList);
-                if (mounted) {
-                  Get.back();
-                }
-              } else {
-                res.toast();
-              }
-            },
+            onPressed: _allLoaded && !_isSubmitting
+                ? () async {
+                    if (_isSubmitting || !_allLoaded) return;
+                    if (sortList.isEmpty) {
+                      _isSubmitting = true;
+                      Get.back();
+                      return;
+                    }
+                    setState(() => _isSubmitting = true);
+                    var popped = false;
+                    try {
+                      final res = await FavHttp.sortFavFolder(
+                        sort: sortList.map((item) => item.id).join(','),
+                      );
+                      if (res.isSuccess) {
+                        SmartDialog.showToast('排序完成');
+                        if (!_favController.isClosed) {
+                          if (_favController.isEnd) {
+                            _favController.loadingState.value = Success(
+                              sortList,
+                            );
+                          } else {
+                            _favController.onReload();
+                          }
+                        }
+                        if (mounted) {
+                          popped = true;
+                          Get.back();
+                        }
+                      } else {
+                        res.toast();
+                      }
+                    } finally {
+                      if (!popped && mounted) {
+                        setState(() => _isSubmitting = false);
+                      } else if (!popped) {
+                        _isSubmitting = false;
+                      }
+                    }
+                  }
+                : null,
             child: const Text('完成'),
           ),
           const SizedBox(width: 16),
@@ -67,6 +147,7 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
+    if (!_allLoaded) return;
     if (oldIndex == 0 || newIndex == 0) {
       SmartDialog.showToast('默认收藏夹不支持排序');
       return;
@@ -78,6 +159,15 @@ class _FavFolderSortPageState extends State<FavFolderSortPage>
   }
 
   Widget get _buildBody {
+    if (_isLoadingAll) {
+      return m3eLoading;
+    }
+    if (!_allLoaded) {
+      return scrollErrorWidget(
+        errMsg: _loadError,
+        onReload: _loadAllFolders,
+      );
+    }
     return ReorderableListView.builder(
       onReorderItem: onReorderItem,
       proxyDecorator: proxyDecorator,

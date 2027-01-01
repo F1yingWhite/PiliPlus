@@ -65,6 +65,7 @@ abstract final class ReplyHttp {
     required int type,
     bool isCheck = false,
   }) async {
+    final account = Accounts.heartbeat;
     final res = await Request().get(
       Api.replyReplyList,
       queryParameters: {
@@ -73,9 +74,9 @@ abstract final class ReplyHttp {
         'pn': pageNum,
         'type': type,
         'sort': 1,
-        if (isLogin) 'csrf': Accounts.main.csrf,
+        if (isLogin && account.isLogin) 'csrf': account.csrf,
       },
-      options: !isLogin ? options : null,
+      options: !isLogin ? options : Options(extra: {'account': account}),
     );
     if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       ReplyReplyData replyData = ReplyReplyData.fromJson(resData);
@@ -185,6 +186,7 @@ abstract final class ReplyHttp {
   static Future<LoadingState<void>> report({
     required Object rpid,
     required Object oid,
+    required Object type,
     required int reasonType,
     bool banUid = true,
     String? reasonDesc,
@@ -200,7 +202,7 @@ abstract final class ReplyHttp {
         'reason': reasonType,
         'rpid': rpid,
         'scene': 'main',
-        'type': 1,
+        'type': type,
         'content': ?reasonDesc,
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
@@ -249,7 +251,10 @@ abstract final class ReplyHttp {
         'action': action,
         'csrf': Accounts.main.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
     if (res.data case {'code': 0}) {
       if (res.data['data'] case {'action_toast': final String toast}) {

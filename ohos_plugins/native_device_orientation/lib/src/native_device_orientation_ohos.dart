@@ -188,8 +188,14 @@ class MethodChannelNativeDeviceOrientation
     }
     _controller ??= StreamController<OrientationParams>.broadcast(
       onListen: _startNativeStream,
-      onCancel: _stopNativeStream,
+      onCancel: () {
+        _paused = false;
+        _stopNativeStream();
+      },
     );
+    if (!(_controller?.hasListener ?? false)) {
+      _paused = false;
+    }
     if (configChanged && _nativeSubscription != null) {
       _stopNativeStream();
       if (!_paused && (_controller?.hasListener ?? false)) {
@@ -204,17 +210,22 @@ class MethodChannelNativeDeviceOrientation
     bool useSensor = false,
     DeviceOrientation defaultOrientation = DeviceOrientation.portraitUp,
   }) async {
-    if (_nativeSubscription != null && _hasNativeOrientation) {
+    if (useSensor && _nativeSubscription != null && _hasNativeOrientation) {
       return _lastOrientation;
     }
     try {
       final raw = await _methodChannel.invokeMethod<Object?>('getOrientation');
       final parsed = _parseOrientation(raw);
       if (parsed != null) {
-        _lastOrientation = parsed;
+        if (_nativeSubscription == null || !_hasNativeOrientation) {
+          _lastOrientation = parsed;
+        }
         return parsed;
       }
     } catch (_) {}
+    if (_nativeSubscription != null && _hasNativeOrientation) {
+      return _lastOrientation;
+    }
     return defaultOrientation;
   }
 

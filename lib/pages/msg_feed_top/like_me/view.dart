@@ -87,7 +87,9 @@ class _LikeMePageState extends State<LikeMePage> {
           indent: 72,
           endIndent: 20,
           height: 6,
-          color: Colors.grey.withValues(alpha: 0.1),
+          color: theme.colorScheme.outlineVariant.withValues(
+            alpha: theme.colorScheme.surface == Colors.black ? 0.35 : 0.25,
+          ),
         );
         Pair<List<MsgLikeItem>, List<MsgLikeItem>> pair = response;
         List<MsgLikeItem> latest = pair.first;

@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
@@ -55,6 +57,37 @@ class _FavDetailPageState extends State<FavDetailPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final child = SimpleScaffold(
+      fab: ViewSafeArea.fab(
+        minRight: kFloatingActionButtonMargin,
+        minBottom: kFloatingActionButtonMargin,
+        child: Obx(
+          () => controller.folderInfo.value.mediaCount > 0
+              ? controller.playAllBtn(controller.toViewPlayAll)
+              : const SizedBox.shrink(),
+        ),
+      ),
+      body: refreshIndicator(
+        onRefresh: controller.onRefresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          controller: controller.scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          slivers: [
+            _buildHeader(theme),
+            ViewSliverSafeArea.horizontal(
+              bottom: true,
+              sliver: Obx(
+                () => _buildBody(
+                  theme,
+                  controller.loadingState.value,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Obx(
       () {
         final enableMultiSelect = controller.enableMultiSelect.value;
@@ -65,88 +98,63 @@ class _FavDetailPageState extends State<FavDetailPage>
               controller.handleSelect();
             }
           },
-          child: SimpleScaffold(
-            fab: ViewSafeArea.fab(
-              minRight: kFloatingActionButtonMargin,
-              minBottom: kFloatingActionButtonMargin,
-              child: Obx(
-                () => controller.folderInfo.value.mediaCount > 0
-                    ? controller.playAllBtn(controller.toViewPlayAll)
-                    : const SizedBox.shrink(),
-              ),
-            ),
-            body: refreshIndicator(
-              onRefresh: controller.onRefresh,
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                controller: controller.scrollController,
-                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                slivers: [
-                  _buildHeader(enableMultiSelect, theme),
-                  ViewSliverSafeArea.horizontal(
-                    bottom: true,
-                    sliver: Obx(
-                      () => _buildBody(
-                        enableMultiSelect,
-                        theme,
-                        controller.loadingState.value,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: child,
         );
       },
     );
   }
 
-  Widget _buildHeader(bool enableMultiSelect, ThemeData theme) {
-    return SliverAppBar.medium(
-      leadingWidth: enableMultiSelect ? 125 : null,
-      leading: enableMultiSelect
-          ? Row(
-              mainAxisSize: .min,
-              children: [
-                IconButton(
-                  tooltip: '取消',
-                  onPressed: controller.handleSelect,
-                  icon: const Icon(Icons.close_outlined),
-                ),
-                Obx(
-                  () {
-                    return Text(
-                      '已选: ${controller.checkedCount}',
-                      style: const TextStyle(fontSize: 15),
-                    );
-                  },
-                ),
-              ],
-            )
-          : null,
-      expandedHeight: kToolbarHeight + 127,
-      pinned: true,
-      title: enableMultiSelect
-          ? null
-          : Obx(
-              () => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHeader(ThemeData theme) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final headerHeight = max(110.0, 110.0 * textScale);
+    final flexibleSpace = _flexibleSpace(theme, headerHeight);
+    return Obx(() {
+      final enableMultiSelect = controller.enableMultiSelect.value;
+      return SliverAppBar.medium(
+        leadingWidth: enableMultiSelect ? 125 : null,
+        leading: enableMultiSelect
+            ? Row(
+                mainAxisSize: .min,
                 children: [
-                  Text(
-                    controller.folderInfo.value.title,
-                    style: theme.textTheme.titleMedium,
+                  IconButton(
+                    tooltip: '取消',
+                    onPressed: controller.handleSelect,
+                    icon: const Icon(Icons.close_outlined),
                   ),
-                  Text(
-                    '共${controller.folderInfo.value.mediaCount}条视频',
-                    style: theme.textTheme.labelMedium,
+                  Obx(
+                    () {
+                      return Text(
+                        '已选: ${controller.checkedCount}',
+                        style: const TextStyle(fontSize: 15),
+                      );
+                    },
                   ),
                 ],
+              )
+            : null,
+        expandedHeight: kToolbarHeight + headerHeight + 17,
+        pinned: true,
+        title: enableMultiSelect
+            ? null
+            : Obx(
+                () => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      controller.folderInfo.value.title,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      '共${controller.folderInfo.value.mediaCount}条视频',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                  ],
+                ),
               ),
-            ),
-      actions: enableMultiSelect ? _selectActions(theme) : _actions(theme),
-      flexibleSpace: _flexibleSpace(theme),
-    );
+        actions: enableMultiSelect ? _selectActions(theme) : _actions(theme),
+        flexibleSpace: flexibleSpace,
+      );
+    });
   }
 
   List<Widget> _actions(ThemeData theme) {
@@ -330,7 +338,7 @@ class _FavDetailPageState extends State<FavDetailPage>
     ];
   }
 
-  Widget _flexibleSpace(ThemeData theme) {
+  Widget _flexibleSpace(ThemeData theme, double headerHeight) {
     final style = TextStyle(
       height: 1,
       fontSize: 12.5,
@@ -345,7 +353,7 @@ class _FavDetailPageState extends State<FavDetailPage>
         minRight: 12,
         minBottom: 7,
         child: SizedBox(
-          height: 110,
+          height: headerHeight,
           child: Obx(
             () {
               final folderInfo = controller.folderInfo.value;
@@ -439,6 +447,8 @@ class _FavDetailPageState extends State<FavDetailPage>
                           Text(
                             '共${folderInfo.mediaCount}条视频 · '
                             '${BiliUtils.isPublicFavText(folderInfo.attr)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: style,
                           ),
                         ],
@@ -454,7 +464,6 @@ class _FavDetailPageState extends State<FavDetailPage>
   }
 
   Widget _buildBody(
-    bool enableMultiSelect,
     ThemeData theme,
     LoadingState<List<FavDetailItemModel>?> loadingState,
   ) {

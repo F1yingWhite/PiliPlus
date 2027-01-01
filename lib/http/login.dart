@@ -30,7 +30,6 @@ abstract final class LoginHttp {
     'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
   };
 
-  @pragma('vm:notify-debugger-on-exception')
   static Future<LoadingState<({String authCode, String url})>>
   getHDcode() async {
     final params = {
@@ -42,12 +41,11 @@ abstract final class LoginHttp {
     AppSign.appSign(params);
     final res = await Request().post(Api.getTVCode, queryParameters: params);
 
-    if (res.data case {'code': 0, 'data': final Map<String, dynamic> data}) {
-      try {
-        return Success((authCode: data['auth_code'], url: data['url']));
-      } catch (e, s) {
-        return Error('$e\n\n$s');
-      }
+    if (res.data case {
+      'code': 0,
+      'data': {'auth_code': final String authCode, 'url': final String url},
+    }) {
+      return Success((authCode: authCode, url: url));
     } else {
       return Error(res.data is Map ? res.data['message']?.toString() : null);
     }
@@ -569,6 +567,8 @@ abstract final class LoginHttp {
     };
   }
 
+  static final RegExp _setCookieSplitRegExp = RegExp(r',(?=[^;,]+?=)');
+
   // 风控验证成功后，用 code 换登录 cookie（从响应头 Set-Cookie 解析）
   static Future webExchangeCookie({
     required String source,
@@ -594,12 +594,14 @@ abstract final class LoginHttp {
     final List<String>? setCookies = res.headers.map['set-cookie'];
     if (setCookies != null) {
       for (final raw in setCookies) {
-        final first = raw.split(';').first.trim();
-        final eq = first.indexOf('=');
-        if (eq > 0) {
-          final name = first.substring(0, eq).trim();
-          final value = first.substring(eq + 1).trim();
-          if (name.isNotEmpty && value.isNotEmpty) cookies[name] = value;
+        for (final part in raw.split(_setCookieSplitRegExp)) {
+          final first = part.split(';').first.trim();
+          final eq = first.indexOf('=');
+          if (eq > 0) {
+            final name = first.substring(0, eq).trim();
+            final value = first.substring(eq + 1).trim();
+            if (name.isNotEmpty && value.isNotEmpty) cookies[name] = value;
+          }
         }
       }
     }

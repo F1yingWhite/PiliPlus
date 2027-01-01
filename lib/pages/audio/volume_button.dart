@@ -71,9 +71,6 @@ class _VolumeButtonState extends State<VolumeButton> {
   @override
   void dispose() {
     _stopTimer();
-    if (_controller.isShowing) {
-      _controller.hide();
-    }
     super.dispose();
   }
 
@@ -121,6 +118,7 @@ class _VolumeButtonState extends State<VolumeButton> {
   }
 
   Widget _volumeSlider(Offset offset) {
+    final isPureBlack = theme.surface == Colors.black;
     return _VolumeWidget(
       offset: offset,
       child: MouseRegion(
@@ -129,11 +127,19 @@ class _VolumeButtonState extends State<VolumeButton> {
         child: Container(
           padding: const .fromLTRB(6, 8, 6, 2),
           decoration: BoxDecoration(
-            color: ElevationOverlay.applySurfaceTint(
-              cardTheme.color ?? theme.surfaceContainerLow,
-              cardTheme.surfaceTintColor,
-              2,
-            ),
+            color: isPureBlack
+                ? theme.surfaceContainerHigh
+                : ElevationOverlay.applySurfaceTint(
+                    cardTheme.color ?? theme.surfaceContainerLow,
+                    cardTheme.surfaceTintColor,
+                    2,
+                  ),
+            border: isPureBlack
+                ? Border.all(
+                    color: theme.outlineVariant.withValues(alpha: 0.22),
+                    width: 0.6,
+                  )
+                : null,
             borderRadius: const .all(.circular(6)),
           ),
           child: SliderTheme(

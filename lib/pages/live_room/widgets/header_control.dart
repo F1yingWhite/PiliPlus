@@ -16,12 +16,12 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/android/android_helper.dart';
-import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -94,6 +94,7 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
       velocity: 30,
       strutStyle: const StrutStyle(fontSize: 15, leading: 0),
       style: const TextStyle(fontSize: 15, height: 1, color: Colors.white),
+      provider: effectiveProvider,
     );
   }
 
@@ -284,7 +285,7 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                     children: [
                       const Icon(Icons.volume_up, size: 17),
                       Text(
-                        '播放器音量: ${player.getProperty('volume').subLength(3)}%',
+                        '播放器音量: ${Pref.playerVolume.toStringAsFixed(0)}%',
                         style: const TextStyle(fontSize: 14),
                       ),
                     ],
@@ -292,7 +293,8 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                   onTap: () => showPlayerVolumeDialog(
                     darkContext,
                     () {},
-                    onChanged: player.setVolume,
+                    onChanged: (v) =>
+                        plPlayerController.setVolumeCapped(player, v / 100),
                   ),
                 ),
             ],

@@ -35,17 +35,21 @@ class LikeMeController
   @override
   bool customHandleResponse(bool isRefresh, Success<MsgLikeData> response) {
     MsgLikeData data = response.response;
+    final nextId = data.total?.cursor?.id;
+    final nextTime = data.total?.cursor?.time;
     if (data.total?.cursor?.isEnd == true ||
-        data.total?.items.isNullOrEmpty == true) {
+        data.total?.items.isNullOrEmpty == true ||
+        (nextId == null && nextTime == null) ||
+        (!isRefresh && nextId == cursor && nextTime == cursorTime)) {
       isEnd = true;
     }
-    cursor = data.total?.cursor?.id;
-    cursorTime = data.total?.cursor?.time;
+    cursor = nextId;
+    cursorTime = nextTime;
     List<MsgLikeItem> latest = data.latest?.items ?? <MsgLikeItem>[];
     List<MsgLikeItem> total = data.total?.items ?? <MsgLikeItem>[];
     if (!isRefresh) {
       if (loadingState.value case Success(:final response)) {
-        latest.insertAll(0, response.first);
+        latest = response.first;
         total.insertAll(0, response.second);
       }
     }
@@ -55,6 +59,7 @@ class LikeMeController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     cursor = null;
     cursorTime = null;
     isEnd = false;
@@ -94,21 +99,27 @@ class LikeMeController
     }
   }
 
+  final Set<dynamic> _updatingNoticeIds = {};
+
   Future<void> onSetNotice(MsgLikeItem item, bool isNotice) async {
     final id = item.id;
-    if (id == null) return;
-    int noticeState = isNotice ? 1 : 0;
-    final res = await MsgHttp.msgSetNotice(
-      id: id,
-      noticeState: noticeState,
-    );
-    if (isClosed) return;
-    if (res.isSuccess) {
-      item.noticeState = noticeState;
-      loadingState.refresh();
-      SmartDialog.showToast('设置成功');
-    } else {
-      res.toast();
+    if (id == null || !_updatingNoticeIds.add(id)) return;
+    try {
+      int noticeState = isNotice ? 1 : 0;
+      final res = await MsgHttp.msgSetNotice(
+        id: id,
+        noticeState: noticeState,
+      );
+      if (isClosed) return;
+      if (res.isSuccess) {
+        item.noticeState = noticeState;
+        loadingState.refresh();
+        SmartDialog.showToast('设置成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _updatingNoticeIds.remove(id);
     }
   }
 }

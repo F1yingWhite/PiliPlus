@@ -74,25 +74,27 @@ class RenderSliverPinnedHeader extends RenderSliverSingleBoxAdapter {
     child!.layout(constraints.asBoxConstraints(), parentUsesSize: true);
     final double childExtent = child!.size.height;
     final double effectiveRemainingPaintExtent = math.max(
-      0,
-      constraints.remainingPaintExtent - constraints.overlap,
+      0.0,
+      constraints.remainingPaintExtent - math.max(0.0, constraints.overlap),
+    );
+    final double paintExtent = math.min(
+      childExtent,
+      effectiveRemainingPaintExtent,
     );
     final double layoutExtent = clampDouble(
       childExtent - constraints.scrollOffset,
       0.0,
-      effectiveRemainingPaintExtent,
+      paintExtent,
     );
     _isPinned = constraints.overlap > 0.0 || constraints.scrollOffset > 0.0;
     geometry = SliverGeometry(
       scrollExtent: childExtent,
       paintOrigin: constraints.overlap,
-      paintExtent: math.min(childExtent, effectiveRemainingPaintExtent),
+      paintExtent: paintExtent,
       layoutExtent: layoutExtent,
       maxPaintExtent: childExtent,
       maxScrollObstructionExtent: childExtent,
-      cacheExtent: layoutExtent > 0.0
-          ? -constraints.cacheOrigin + layoutExtent
-          : layoutExtent,
+      cacheExtent: calculateCacheOffset(constraints, from: 0.0, to: childExtent),
       hasVisualOverflow: false,
     );
   }

@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 typedef VideoLayoutInfo = ({
   bool isVertical,
@@ -40,19 +41,16 @@ class Dimension {
        height = rotate ? width : height;
 
   static Dimension? fromJson(Map<String, dynamic> json) {
-    try {
-      final width = (json['width'] as num?)?.toInt();
-      final height = (json['height'] as num?)?.toInt();
-      if (width == null || height == null || width <= 0 || height <= 0) {
-        return null;
-      }
-      return Dimension(
-        rotate: json['rotate'] == 1,
-        width: width,
-        height: height,
-      );
-    } catch (_) {}
-    return null;
+    final width = safeToInt(json['width']);
+    final height = safeToInt(json['height']);
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return null;
+    }
+    return Dimension(
+      rotate: safeToInt(json['rotate']) == 1,
+      width: width,
+      height: height,
+    );
   }
 
   @override

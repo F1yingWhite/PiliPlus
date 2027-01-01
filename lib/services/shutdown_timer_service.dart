@@ -379,7 +379,9 @@ class ShutdownTimerService {
     PageUtils.showVideoBottomSheet(
       context,
       maxWidth: 512,
-      child: isLive ? Theme(data: ThemeUtils.darkTheme, child: child) : child,
+      child: isLive || (PlPlayerController.instance?.darkVideoPage ?? false)
+          ? Theme(data: ThemeUtils.darkTheme, child: child)
+          : child,
     );
   }
 }
@@ -416,7 +418,16 @@ class _ShutdownPanelState extends State<ShutdownPanel> with ShutdownMixin {
   @override
   Widget build(BuildContext context) {
     final countdown = Obx(() => widget.buildCountdownText(countdownText.value));
-    return widget.builder(context, countdown, _startTimer, setState);
+    return widget.builder(
+      context,
+      countdown,
+      _startTimer,
+      (fn) {
+        if (mounted) {
+          setState(fn);
+        }
+      },
+    );
   }
 }
 
@@ -432,10 +443,16 @@ mixin ShutdownMixin<T extends StatefulWidget> on State<T> {
 
   void _updateCountdownTextEnd([String? value]) {
     _stopTimer();
-    countdownText.value = value;
+    if (!countdownText.subject.isClosed) {
+      countdownText.value = value;
+    }
   }
 
   bool _updateCountdownText([_]) {
+    if (!mounted || countdownText.subject.isClosed) {
+      _stopTimer();
+      return false;
+    }
     if (shutdownTimerService.isWaiting) {
       _updateCountdownTextEnd('当前播放结束后关闭');
       return false;
@@ -455,6 +472,7 @@ mixin ShutdownMixin<T extends StatefulWidget> on State<T> {
   }
 
   void _startTimer() {
+    if (!mounted || countdownText.subject.isClosed) return;
     _stopTimer();
     if (_updateCountdownText()) {
       _countdownTimer = .periodic(
@@ -474,6 +492,9 @@ mixin ShutdownMixin<T extends StatefulWidget> on State<T> {
   @override
   void dispose() {
     _stopTimer();
+    if (!countdownText.subject.isClosed) {
+      countdownText.close();
+    }
     super.dispose();
   }
 }

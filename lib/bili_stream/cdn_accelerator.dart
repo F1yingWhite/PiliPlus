@@ -281,7 +281,8 @@ class CdnAccelerator {
 
     // 1. Find a clean, non-bad, non-excluded UPOS/official URL from API candidates.
     String? healthyCandidate;
-    String? uposTemplate;
+    String? healthyUposTemplate;
+    String? fallbackUposTemplate;
     String? szbdydRewritten;
     String? mcdnV1;
 
@@ -311,16 +312,23 @@ class CdnAccelerator {
         }
       }
 
+      final isBad = isBadHostOrUrl(uri);
       if (isUposRewritable(uri)) {
-        uposTemplate ??= raw;
+        if (!isBad) {
+          healthyUposTemplate ??= raw;
+        } else {
+          fallbackUposTemplate ??= raw;
+        }
       }
 
-      if (!isBadHostOrUrl(uri) && !_isExcluded(uri.host, normalizedExclude)) {
+      if (!isBad && !_isExcluded(uri.host, normalizedExclude)) {
         healthyCandidate ??= raw;
       } else if (uri.path.startsWith('/v1/resource/')) {
         mcdnV1 ??= raw;
       }
     }
+
+    final uposTemplate = healthyUposTemplate ?? fallbackUposTemplate;
 
     String chosen;
     if (preferredHost != null &&
@@ -645,6 +653,20 @@ class CdnAccelerator {
       await Future<void>.delayed(_probeStartDelay);
       if (gen != _probeGen) return;
       client = HttpClient()..connectionTimeout = probeTimeout;
+      try {
+        if (Pref.enableSystemProxy) {
+          final host = Pref.systemProxyHost.trim();
+          final port = int.tryParse(Pref.systemProxyPort.trim());
+          if (host.isNotEmpty && port != null && port > 0 && port <= 65535) {
+            client.findProxy = (_) => 'PROXY $host:$port';
+          }
+        }
+      } catch (_) {}
+      try {
+        if (kDebugMode || Pref.badCertificateCallback) {
+          client.badCertificateCallback = (cert, host, port) => true;
+        }
+      } catch (_) {}
       _activeProbeClient = client;
       final targets = <String>{};
       final apiHost = templateUri.host.toLowerCase();

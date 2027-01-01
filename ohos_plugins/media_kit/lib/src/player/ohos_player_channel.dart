@@ -23,49 +23,141 @@ abstract final class OhosPlayerChannel {
     'com.piliplus.harmony/player/events',
   );
 
-  static Stream<Map<String, Object?>>? _broadcastEvents;
+  static const int _maxEventRetryAttempts = 3;
+  static const int _initialEventRetryDelayMs = 250;
+
+  static StreamController<Map<String, Object?>>? _eventsController;
+  static StreamSubscription<dynamic>? _nativeEventsSub;
+  static Timer? _eventsRetryTimer;
+  static int _eventsRetryAttempts = 0;
+
+  static void _scheduleNativeEventsRetry() {
+    if (_eventsRetryTimer != null) return;
+    final controller = _eventsController;
+    if (controller == null || !controller.hasListener) return;
+    if (_eventsRetryAttempts >= _maxEventRetryAttempts) return;
+    final delayMs = _initialEventRetryDelayMs << _eventsRetryAttempts;
+    _eventsRetryAttempts++;
+    _eventsRetryTimer = Timer(Duration(milliseconds: delayMs), () {
+      _eventsRetryTimer = null;
+      final currentController = _eventsController;
+      if (currentController == null || !currentController.hasListener) return;
+      _ensureNativeEventsSubscription();
+    });
+  }
+
+  static void _ensureNativeEventsSubscription() {
+    if (_nativeEventsSub != null) return;
+    _eventsRetryTimer?.cancel();
+    _eventsRetryTimer = null;
+    try {
+      _nativeEventsSub = _events.receiveBroadcastStream().listen(
+        (dynamic event) {
+          _eventsRetryAttempts = 0;
+          final controller = _eventsController;
+          if (controller == null || !controller.hasListener) return;
+          if (event is Map<String, Object?>) {
+            controller.add(event);
+          } else if (event is Map) {
+            controller.add(
+              event.map<String, Object?>(
+                (Object? k, Object? v) =>
+                    MapEntry<String, Object?>(k.toString(), v),
+              ),
+            );
+          } else {
+            controller.add(const <String, Object?>{});
+          }
+        },
+        onError: (Object error) {
+          // Swallow transient EventChannel / MissingPluginException errors.
+          _nativeEventsSub = null;
+          if (error is! MissingPluginException) {
+            _scheduleNativeEventsRetry();
+          }
+        },
+        onDone: () {
+          _nativeEventsSub = null;
+          _scheduleNativeEventsRetry();
+        },
+        cancelOnError: true,
+      );
+    } catch (error) {
+      _nativeEventsSub = null;
+      if (error is! MissingPluginException) {
+        _scheduleNativeEventsRetry();
+      }
+    }
+  }
+
+  static void _stopNativeEventsSubscription() {
+    _eventsRetryTimer?.cancel();
+    _eventsRetryTimer = null;
+    _eventsRetryAttempts = 0;
+    final cancelFuture = _nativeEventsSub?.cancel();
+    _nativeEventsSub = null;
+    if (cancelFuture != null) {
+      unawaited(cancelFuture.catchError((Object _) {}));
+    }
+  }
 
   /// Shared broadcast stream of native player state & discrete event payloads.
   static Stream<Map<String, Object?>> get events {
-    return _broadcastEvents ??= _events
-        .receiveBroadcastStream()
-        .map<Map<String, Object?>>((dynamic event) {
-          if (event is Map<String, Object?>) {
-            return event;
-          }
-          if (event is Map) {
-            return event.map<String, Object?>(
-              (Object? k, Object? v) =>
-                  MapEntry<String, Object?>(k.toString(), v),
-            );
-          }
-          return const <String, Object?>{};
-        })
-        .handleError((Object _) {})
-        .asBroadcastStream(
-          onCancel: (StreamSubscription<Map<String, Object?>> sub) {
-            unawaited(sub.cancel());
-            _broadcastEvents = null;
-          },
+    final controller = _eventsController ??=
+        StreamController<Map<String, Object?>>.broadcast(
+          onListen: _ensureNativeEventsSubscription,
+          onCancel: _stopNativeEventsSubscription,
         );
+    if (controller.hasListener &&
+        _nativeEventsSub == null &&
+        _eventsRetryTimer == null &&
+        _eventsRetryAttempts < _maxEventRetryAttempts) {
+      _ensureNativeEventsSubscription();
+    }
+    return controller.stream;
   }
 
   static Future<OhosPlayerSessionHandle?> create({
     bool diagnostics = false,
   }) async {
+    final rawFuture = _method.invokeMapMethod<Object?, Object?>(
+      'create',
+      <String, Object?>{'diagnostics': diagnostics},
+    );
+    var timedOut = false;
+    unawaited(
+      rawFuture.then(
+        (Map<Object?, Object?>? lateResult) {
+          if (timedOut && lateResult != null) {
+            final sid = (lateResult['sessionId'] as num?)?.toInt() ?? 0;
+            if (sid > 0) {
+              unawaited(release(sid));
+            }
+          }
+        },
+        onError: (Object _) {},
+      ),
+    );
     try {
-      final raw = await _method
-          .invokeMapMethod<Object?, Object?>(
-            'create',
-            <String, Object?>{'diagnostics': diagnostics},
-          )
-          .timeout(const Duration(seconds: 5));
+      final raw = await rawFuture.timeout(const Duration(seconds: 5));
       if (raw == null) return null;
       final sid = (raw['sessionId'] as num?)?.toInt() ?? 0;
       final tid = (raw['textureId'] as num?)?.toInt() ?? -1;
-      if (sid <= 0 || tid < 0) return null;
+      if (sid <= 0 || tid < 0) {
+        if (sid > 0) {
+          unawaited(release(sid));
+        }
+        return null;
+      }
+      if (_eventsController?.hasListener == true &&
+          _nativeEventsSub == null &&
+          _eventsRetryTimer == null) {
+        _eventsRetryAttempts = 0;
+        _ensureNativeEventsSubscription();
+      }
       return OhosPlayerSessionHandle(sessionId: sid, textureId: tid);
     } on TimeoutException {
+      timedOut = true;
       return null;
     } on MissingPluginException {
       return null;

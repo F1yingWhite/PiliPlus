@@ -18,6 +18,7 @@ import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:catcher_2/utils/log_printer.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _snackBarDisplayDuration = Duration(seconds: 1);
@@ -54,6 +55,7 @@ class _LogsPageState extends State<LogsPage> {
   List<_ExpandedItem<Report>> logsContent = [];
   _ExpandedItem<_DeviceInfo>? _deviceInfo;
   late bool enableLog = Pref.enableLog;
+  bool _isLoading = true;
 
   @override
   void initState() {
@@ -81,13 +83,22 @@ class _LogsPageState extends State<LogsPage> {
       final parsed = await compute(_parseLogLines, lines);
       if (!mounted) return;
       logsContent = parsed;
-      setState(() {});
     } catch (e) {
       if (kDebugMode) debugPrint('getLog failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
   void copyLogs() {
+    if (logsContent.isEmpty) {
+      SmartDialog.showToast('暂无日志可复制');
+      return;
+    }
     Utils.copyText(
       '```\n${logsContent.join('\n\n')}```',
       needToast: false,
@@ -174,7 +185,9 @@ class _LogsPageState extends State<LogsPage> {
           const SizedBox(width: 6),
         ],
       ),
-      body: logsContent.isNotEmpty || _deviceInfo != null
+      body: _isLoading
+          ? m3eLoading
+          : logsContent.isNotEmpty || _deviceInfo != null
           ? ViewSafeArea.horizontal(
               minLeft: 12,
               minRight: 12,

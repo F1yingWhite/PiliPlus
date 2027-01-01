@@ -22,6 +22,24 @@ class LiveFollowPage extends StatefulWidget {
 
 class _LiveFollowPageState extends State<LiveFollowPage> {
   final _controller = Get.put(LiveFollowController());
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mainAxisExtent = MediaQuery.textScalerOf(context).scale(90);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +55,7 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          controller: _controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
@@ -50,14 +69,6 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
       ),
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(90),
-  );
 
   Widget _buildBody(LoadingState<List<LiveFollowItem>?> loadingState) {
     return switch (loadingState) {

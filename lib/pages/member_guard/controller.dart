@@ -3,20 +3,39 @@ import 'package:PiliPlus/http/member.dart';
 import 'package:PiliPlus/models_new/member_guard/data.dart';
 import 'package:PiliPlus/models_new/member_guard/guard_top_list.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/get_navigation.dart';
 
 class MemberGuardController
     extends CommonListController<MemberGuardData, GuardItem> {
+  static int _parseRuid() {
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    return safeToInt(args['ruid']) ?? safeToInt(Get.parameters['ruid']) ?? 0;
+  }
+
+  final int ruid = _parseRuid();
+
+  List<GuardItem> tops = const [];
+
   @override
   void onInit() {
     super.onInit();
+    if (ruid <= 0) {
+      loadingState.value = const Error('舰队参数无效');
+      return;
+    }
     queryData();
   }
 
-  final Object ruid = Get.arguments['ruid'];
-
-  late List<GuardItem> tops;
+  @override
+  Future<void> queryData([bool isRefresh = true]) {
+    if (ruid <= 0) {
+      loadingState.value = const Error('舰队参数无效');
+      return Future.syncValue(null);
+    }
+    return super.queryData(isRefresh);
+  }
 
   @override
   List<GuardItem>? getDataList(MemberGuardData response) {

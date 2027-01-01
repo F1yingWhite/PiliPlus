@@ -68,7 +68,9 @@ class ArticleController extends CommonDynController
   void onInit() {
     super.onInit();
     id = args['id']?.toString() ?? '';
-    type = args['type'] as ArticleType? ?? .opus;
+    type = args['type'] is ArticleType
+        ? args['type'] as ArticleType
+        : ArticleType.opus;
     url = type == .read
         ? 'https://www.bilibili.com/read/cv$id'
         : 'https://www.bilibili.com/opus/$id';

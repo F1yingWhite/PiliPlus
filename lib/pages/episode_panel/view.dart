@@ -50,12 +50,14 @@ class EpisodePanel extends CommonSlidePage {
     required this.type,
     this.episodeType,
     required this.isSidePanel,
+    this.isModal = false,
     required this.introController,
   });
 
   final EpisodeType type;
   final PgcEpisodeType? episodeType;
   final bool isSidePanel;
+  final bool isModal;
   final VoidCallback? onReverse;
   final CommonIntroController introController;
 
@@ -78,10 +80,17 @@ class _EpisodePanelState extends State<EpisodePanel>
   late VideoDetailData _videoDetail;
   PgcEpisodeType get _episodeType =>
       widget.episodeType ?? _pgcController.episodeType;
-  List<ugc.BaseEpisodeItem> get _pgcEpisodes =>
-      _isSidePanel || _episodeType == .episode
-      ? _pgcItem.episodes!
-      : _pgcItem.sections![_pgcController.sectionIndex].episodes!;
+  List<ugc.BaseEpisodeItem> get _pgcEpisodes {
+    if (_isSidePanel || _episodeType == .episode) {
+      return _pgcItem.episodes ?? const [];
+    }
+    final sections = _pgcItem.sections;
+    final idx = _pgcController.sectionIndex;
+    if (sections == null || idx < 0 || idx >= sections.length) {
+      return const [];
+    }
+    return sections[idx].episodes ?? const [];
+  }
   late final _ugcController = _introController as UgcIntroController;
 
   // pgc
@@ -89,8 +98,9 @@ class _EpisodePanelState extends State<EpisodePanel>
   late final _pgcController = _introController as PgcIntroController;
 
   // fav
-  late final int _seasonId;
+  int? _seasonId;
   RxnBool? _favState;
+  bool _isFavPending = false;
 
   // reverse
   late final _rxTabIndex = Rx(_tabIndex());
@@ -99,14 +109,18 @@ class _EpisodePanelState extends State<EpisodePanel>
 
   bool _isReversed(int tabIndex) {
     if (_hasSections) {
-      return _reverseList[tabIndex];
+      return tabIndex >= 0 && tabIndex < _reverseList.length
+          ? _reverseList[tabIndex]
+          : false;
     }
     return _reverse;
   }
 
   void _setReverse(int tabIndex, bool value) {
     if (_hasSections) {
-      _reverseList[tabIndex] = value;
+      if (tabIndex >= 0 && tabIndex < _reverseList.length) {
+        _reverseList[tabIndex] = value;
+      }
     }
     _reverse = value;
   }
@@ -124,12 +138,10 @@ class _EpisodePanelState extends State<EpisodePanel>
   final _scrollController = ScrollController();
   late final List<int?> _posList;
 
-  int _posIndex(int tabIndex) {
-    return _posList[tabIndex]!;
-  }
-
   void setPosIndex(int tabIndex) {
-    _posList[tabIndex] ??= _scrollController.positions.length;
+    if (tabIndex >= 0 && tabIndex < _posList.length) {
+      _posList[tabIndex] ??= _scrollController.positions.length;
+    }
   }
 
   void _addUgcListener() {
@@ -164,11 +176,16 @@ class _EpisodePanelState extends State<EpisodePanel>
     switch (_type) {
       case .part:
         _videoDetail = _ugcController.videoDetail.rawValue;
-        _episodes = _videoDetail.pages!;
+        _episodes = _videoDetail.pages ?? const [];
       case .season:
         _videoDetail = _ugcController.videoDetail.rawValue;
-        _sections = _videoDetail.ugcSeason!.sections!;
-        _episodes = _sections[tabIndex].episodes!;
+        _sections = _videoDetail.ugcSeason?.sections ?? const [];
+        if (_sections.isEmpty) {
+          _episodes = const [];
+        } else {
+          final safeTabIndex = tabIndex.clamp(0, _sections.length - 1);
+          _episodes = _sections[safeTabIndex].episodes ?? const [];
+        }
       case .pgc:
         _pgcItem = _pgcController.pgcItem;
         _episodes = _pgcEpisodes;
@@ -208,33 +225,38 @@ class _EpisodePanelState extends State<EpisodePanel>
         _tabIndex = () => 0;
         _itemIndex = () => _ugcController.partIndex;
         _videoDetail = _ugcController.videoDetail.rawValue;
-        _episodes = _videoDetail.pages!;
+        _episodes = _videoDetail.pages ?? const [];
         _addUgcListener();
 
       case .season:
         _isUgc = true;
-        _tabIndex = () => _ugcController.sectionIndex;
+        _tabIndex = () => _sections.isEmpty
+            ? 0
+            : _ugcController.sectionIndex.clamp(0, _sections.length - 1);
         _itemIndex = () => _ugcController.seasonIndex;
         _videoDetail = _ugcController.videoDetail.rawValue;
-        _sections = _videoDetail.ugcSeason!.sections!;
+        _sections = _videoDetail.ugcSeason?.sections ?? const [];
         if (_sections.length > 1) {
+          final initialTabIndex = _tabIndex();
           _tabController = TabController(
             vsync: this,
             length: _sections.length,
-            initialIndex: _ugcController.sectionIndex,
+            initialIndex: initialTabIndex,
           )..addListener(_tabListener);
-          _episodes = _sections[_tabIndex()].episodes!;
+          _episodes = _sections[initialTabIndex].episodes ?? const [];
           _reverseList = List.filled(_sections.length, false);
           _posList = List.filled(_sections.length, null);
         } else {
           _reverse = false;
-          _episodes = _sections.first.episodes!;
+          _episodes = _sections.isNotEmpty
+              ? (_sections.first.episodes ?? const [])
+              : const [];
         }
         _addUgcListener();
 
-        if (Accounts.main.isLogin) {
-          _seasonId = _videoDetail.seasonId!;
-          final favState = _ugcController.seasonFavState[_seasonId];
+        if (Accounts.main.isLogin && _videoDetail.seasonId != null) {
+          final seasonId = _seasonId = _videoDetail.seasonId!;
+          final favState = _ugcController.seasonFavState[seasonId];
           if (favState != null) {
             _favState = RxnBool(favState);
           } else {
@@ -245,7 +267,7 @@ class _EpisodePanelState extends State<EpisodePanel>
                 if (result case Success(:final response)) {
                   final seasonFav = response.seasonFav ?? false;
                   _favState!.value = seasonFav;
-                  _ugcController.seasonFavState[_seasonId] = seasonFav;
+                  _ugcController.seasonFavState[seasonId] = seasonFav;
                 }
               },
             );
@@ -269,9 +291,10 @@ class _EpisodePanelState extends State<EpisodePanel>
     _lastTabIndex = _tabIndex();
     _lastItemIndex = _itemIndex();
     if (_lastItemIndex > 0) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _jumpToIndex(index: _lastItemIndex),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _jumpToIndex(index: _lastItemIndex);
+      });
     }
   }
 
@@ -284,7 +307,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     if (itemIndex == -1) return; // pgc
 
     if (_hasSections) {
-      final tabIndex = _tabIndex();
+      final tabIndex = _tabIndex().clamp(0, _tabController!.length - 1);
       if (_tabController!.index != tabIndex) {
         _tabController!.animateTo(tabIndex);
         await Future.pause(const Duration(milliseconds: 225));
@@ -306,13 +329,39 @@ class _EpisodePanelState extends State<EpisodePanel>
     final List<ugc.BaseEpisodeItem> episodes;
     if (_hasSections) {
       tabIndex = _tabController!.index;
-      episodes = _sections[tabIndex].episodes!;
+      if (tabIndex < 0 || tabIndex >= _sections.length) {
+        return;
+      }
+      episodes = _sections[tabIndex].episodes ?? const [];
     } else {
       tabIndex = 0;
       episodes = _episodes;
     }
+    if (episodes.isEmpty) {
+      return;
+    }
+    final ScrollPosition position;
+    if (_hasSections) {
+      if (tabIndex >= _posList.length) {
+        return;
+      }
+      final posIdx = _posList[tabIndex];
+      if (posIdx == null || posIdx >= _scrollController.positions.length) {
+        return;
+      }
+      position = _scrollController.positions.elementAt(posIdx);
+    } else {
+      final pos = _scrollController.positions.lastOrNull;
+      if (pos == null) {
+        return;
+      }
+      position = pos;
+    }
     final isReversed = _isReversed(tabIndex);
-    itemIndex = index ?? (top! ^ isReversed ? 0 : episodes.length - 1);
+    itemIndex = (index ?? (top! ^ isReversed ? 0 : episodes.length - 1)).clamp(
+      0,
+      episodes.length - 1,
+    );
 
     final (double height, double offset, double remain) = calcItemOffset(
       index: itemIndex,
@@ -321,9 +370,6 @@ class _EpisodePanelState extends State<EpisodePanel>
       bottomPadding: padding.bottom + 100,
     );
 
-    final position = _hasSections
-        ? _scrollController.positions.elementAt(_posIndex(tabIndex))
-        : _scrollController.position;
     final adjustOffset = adjustScrollOffset(
       extent: height,
       offset: offset,
@@ -377,12 +423,33 @@ class _EpisodePanelState extends State<EpisodePanel>
             controller: _tabController,
             padding: const .only(right: 60),
             tabs: _sections.map((e) => Tab(text: e.title)).toList(),
-            dividerColor: colorScheme.outline.withValues(alpha: 0.1),
+            dividerColor: colorScheme.dividerBorderColor,
           ),
         Expanded(child: enableSlide ? slideList() : buildList()),
       ],
     );
     if (!_isSidePanel) {
+      if ((widget.isModal || !widget.enableSlide) &&
+          colorScheme.surface == Colors.black) {
+        final isPortrait =
+            MediaQuery.orientationOf(context) == Orientation.portrait;
+        return Material(
+          clipBehavior: Clip.hardEdge,
+          color:
+              theme.bottomSheetTheme.backgroundColor ??
+              colorScheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: isPortrait
+                ? Style.bottomSheetRadius
+                : const BorderRadius.horizontal(left: Radius.circular(12)),
+            side: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+              width: 0.5,
+            ),
+          ),
+          child: child,
+        );
+      }
       return ColoredBox(color: colorScheme.surface, child: child);
     }
     return child;
@@ -396,7 +463,7 @@ class _EpisodePanelState extends State<EpisodePanel>
         physics: tabBarScrollPhysics,
         horizontalDragGestureRecognizer: horizontalDragGestureRecognizer,
         children: _sections
-            .mapIndexed((i, e) => _buildBody(e.episodes!, tabIndex: i))
+            .mapIndexed((i, e) => _buildBody(e.episodes ?? const [], tabIndex: i))
             .toList(),
       );
     }
@@ -420,7 +487,8 @@ class _EpisodePanelState extends State<EpisodePanel>
           length: episodes.length,
           isCurrItem: isCurrItem,
         );
-        if (episode is ugc.EpisodeItem && episode.pages!.length > 1) {
+        if (episode is ugc.EpisodeItem && (episode.pages?.length ?? 0) > 1) {
+          final aid = episode.aid;
           return Column(
             mainAxisSize: .min,
             crossAxisAlignment: .start,
@@ -433,7 +501,8 @@ class _EpisodePanelState extends State<EpisodePanel>
                   onBack: _isSidePanel ? null : _pop,
                   parts: isCurrItem ? null : episode.pages,
                   cover: episode.arc?.pic,
-                  bvid: episode.bvid ?? IdUtils.av2bv(episode.aid!),
+                  bvid:
+                      episode.bvid ?? (aid != null ? IdUtils.av2bv(aid) : null),
                   ugcIntroController: _ugcController,
                 ),
               ),
@@ -518,13 +587,13 @@ class _EpisodePanelState extends State<EpisodePanel>
     switch (episode) {
       case Part part:
         cover = part.firstFrame ?? _videoDetail.pic;
-        title = part.part!;
+        title = part.part ?? _videoDetail.title ?? '';
         duration = part.duration;
         pubdate = part.ctime;
         isCacheWidth = part.dimension?.isCacheWidth;
         break;
       case ugc.EpisodeItem item:
-        title = item.title!;
+        title = item.title ?? '';
         bvid = item.bvid;
         if (item.arc case final arc?) {
           cover = arc.pic;
@@ -542,13 +611,14 @@ class _EpisodePanelState extends State<EpisodePanel>
         break;
       case pgc.EpisodeItem item:
         bvid = item.bvid;
-        title = item.showTitle ?? item.title!;
+        title = item.showTitle ?? item.title ?? '';
         cover = item.cover;
         if (item.from == 'pugv') {
           duration = item.duration;
           view = item.play;
         } else {
-          duration = item.duration == null ? null : item.duration! ~/ 1000;
+          final d = item.duration;
+          duration = d == null ? null : d ~/ 1000;
         }
         pubdate = item.pubTime;
         isCacheWidth = item.dimension?.isCacheWidth;
@@ -709,16 +779,24 @@ class _EpisodePanelState extends State<EpisodePanel>
   }
 
   Future<void> _onFavSeason(bool isFav) async {
-    final res = await FavHttp.seasonFav(
-      isFav: isFav,
-      seasonId: _seasonId,
-    );
-    if (res.isSuccess) {
-      _favState!.toggle();
-      _ugcController.seasonFavState[_seasonId] = !isFav;
-      SmartDialog.showToast('${isFav ? '取消' : ''}订阅成功');
-    } else {
-      res.toast();
+    final seasonId = _seasonId;
+    if (_isFavPending || seasonId == null) return;
+    _isFavPending = true;
+    try {
+      final res = await FavHttp.seasonFav(
+        isFav: isFav,
+        seasonId: seasonId,
+      );
+      if (!mounted || _ugcController.isClosed) return;
+      if (res.isSuccess) {
+        _favState?.value = !isFav;
+        _ugcController.seasonFavState[seasonId] = !isFav;
+        SmartDialog.showToast('${isFav ? '取消' : ''}订阅成功');
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isFavPending = false;
     }
   }
 
@@ -737,6 +815,9 @@ class _EpisodePanelState extends State<EpisodePanel>
   Widget get _buildDataReverseBtn => Obx(() {
     final tabIndex = _rxTabIndex.value;
     if (tabIndex != _tabIndex()) return const SizedBox.shrink();
+    if (_type == .season && (tabIndex < 0 || tabIndex >= _sections.length)) {
+      return const SizedBox.shrink();
+    }
     final isReversed = switch (_type) {
       .part => _videoDetail.isPageReversed,
       .season => _sections[tabIndex].isReversed,
@@ -748,7 +829,10 @@ class _EpisodePanelState extends State<EpisodePanel>
       icon: isReversed
           ? const Icon(MdiIcons.sortDescending)
           : const Icon(MdiIcons.sortAscending),
-      onPressed: () => {_popIfNeeded(), widget.onReverse!()},
+      onPressed: () {
+        _popIfNeeded();
+        widget.onReverse?.call();
+      },
     );
   });
 
@@ -772,7 +856,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     padding: .symmetric(horizontal: !_isSidePanel ? 14 : 6),
     decoration: BoxDecoration(
       border: Border(
-        bottom: BorderSide(color: colorScheme.outline.withValues(alpha: 0.1)),
+        bottom: BorderSide(color: colorScheme.dividerBorderColor),
       ),
     ),
     child: Row(

@@ -34,12 +34,25 @@ Widget liveRcmdPanel(
         Stack(
           clipBehavior: Clip.none,
           children: [
-            AspectRatio(
-              aspectRatio: Style.aspectRatio,
-              child: NetworkImgLayer.adaptive(
-                src: liveRcmd.cover,
-                quality: 40,
-              ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (!constraints.hasBoundedWidth || constraints.maxWidth <= 0) {
+                  return AspectRatio(
+                    aspectRatio: Style.aspectRatio,
+                    child: NetworkImgLayer.adaptive(
+                      src: liveRcmd.cover,
+                      quality: 40,
+                    ),
+                  );
+                }
+                final width = constraints.maxWidth;
+                return NetworkImgLayer(
+                  src: liveRcmd.cover,
+                  width: width,
+                  height: width / Style.aspectRatio,
+                  quality: 40,
+                );
+              },
             ),
             PBadge(
               text: liveRcmd.watchedShow?.textLarge,

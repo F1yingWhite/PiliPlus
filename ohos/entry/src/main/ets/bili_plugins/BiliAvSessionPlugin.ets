@@ -18,11 +18,14 @@ import {
 import { common, WantAgent, wantAgent } from '@kit.AbilityKit';
 import lazy { avSession } from '@kit.AVSessionKit';
 import lazy { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import lazy { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const LOG_DOMAIN: number = 0x0000;
 const LOG_TAG: string = 'BiliAvSessionPlugin';
 const REQUEST_CODE: number = 26082001;
+const METADATA_MAX_CONSECUTIVE_FAILURES: number = 2;
+const METADATA_RETRY_BACKOFF_MS: number = 30000;
 
 class AvSessionEventHandler implements StreamHandler {
   private onSink: (sink: EventSink | null) => void;
@@ -57,10 +60,19 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   private backgroundTransition: Promise<void> | null = null;
   private sessionGen: number = 0;
   private updateGen: number = 0;
+  private bgGen: number = 0;
   private lastMetadataKey: string = '';
   private desiredMetadataKey: string = '';
   private desiredMetadata: avSession.AVMetadata | null = null;
   private metadataTransition: Promise<void> | null = null;
+  private failedMetadataKey: string = '';
+  private failedMetadataCount: number = 0;
+  private failedMetadataUntilMs: number = 0;
+  private capSeek: boolean = false;
+  private capFastForward: boolean = false;
+  private capRewind: boolean = false;
+  private capNext: boolean = false;
+  private capPrev: boolean = false;
   private detached: boolean = false;
 
   getUniqueClassName(): string {
@@ -109,9 +121,11 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     const ctx: common.UIAbilityContext | null = this.activeBackgroundCtx ?? this.abilityContext;
     this.sessionGen++;
     this.updateGen++;
+    this.bgGen++;
     this.lastMetadataKey = '';
     this.desiredMetadataKey = '';
     this.desiredMetadata = null;
+    this.resetMetadataFailureBackoff();
     this.desiredBackground = false;
     if (ctx !== null && this.backgroundActive) {
       this.backgroundActive = false;
@@ -120,6 +134,7 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     }
     const current: avSession.AVSession | null = this.session;
     this.session = null;
+    this.resetCapabilities();
     if (current !== null) {
       this.detachSessionListeners(current);
       current.deactivate()
@@ -144,13 +159,33 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
       const playing: boolean = call.argument('playing') === true;
       const buffering: boolean = call.argument('buffering') === true;
       const keepBackground: boolean = call.argument('keepBackground') === true;
-      this.updateSession(assetId, title, artist, mediaImage, durationMs, positionMs, speed, playing, buffering, keepBackground)
-        .then((): void => this.replySuccess(result, true))
+      const isLive: boolean = call.argument('isLive') === true;
+      const completed: boolean = call.argument('completed') === true;
+      const canSkipNext: boolean = call.argument('canSkipNext') === true;
+      const canSkipPrev: boolean = call.argument('canSkipPrev') === true;
+      this.updateSession(
+        assetId,
+        title,
+        artist,
+        mediaImage,
+        durationMs,
+        positionMs,
+        speed,
+        playing,
+        buffering,
+        keepBackground,
+        isLive,
+        completed,
+        canSkipNext,
+        canSkipPrev,
+      )
+        .then((ok: boolean): void => this.replySuccess(result, ok))
         .catch((): void => this.replySuccess(result, false));
       return;
     }
 
     if (call.method === 'setBackgroundAudio') {
+      this.bgGen++;
       const enabled: boolean = call.argument('enabled') === true;
       this.setBackgroundAudio(enabled)
         .then((ok: boolean): void => this.replySuccess(result, ok))
@@ -189,9 +224,6 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
         created.on('play', (): void => this.emitCommand('play'));
         created.on('pause', (): void => this.emitCommand('pause'));
         created.on('stop', (): void => this.emitCommand('stop'));
-        created.on('playNext', (): void => this.emitCommand('next'));
-        created.on('playPrevious', (): void => this.emitCommand('previous'));
-        created.on('seek', (timeMs: number): void => this.emitCommand('seek', timeMs));
         const agent: WantAgent | null = await this.ensureClickAgent(ctx);
         if (agent !== null) {
           await created.setLaunchAbility(agent);
@@ -204,9 +236,11 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
           return null;
         }
         this.session = created;
+        this.resetCapabilities();
         this.lastMetadataKey = '';
         this.desiredMetadataKey = '';
         this.desiredMetadata = null;
+        this.resetMetadataFailureBackoff();
         return created;
       } catch (err) {
         if (created !== null) {
@@ -227,6 +261,98 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     return run;
   }
 
+  private resetCapabilities(): void {
+    this.capSeek = false;
+    this.capFastForward = false;
+    this.capRewind = false;
+    this.capNext = false;
+    this.capPrev = false;
+  }
+
+  private syncCapabilities(
+    session: avSession.AVSession,
+    isLive: boolean,
+    canSkipPrev: boolean,
+    canSkipNext: boolean,
+  ): void {
+    const wantSeek: boolean = !isLive;
+    const wantFastForward: boolean = !isLive;
+    const wantRewind: boolean = !isLive;
+    const wantNext: boolean = !isLive && canSkipNext;
+    const wantPrev: boolean = !isLive && canSkipPrev;
+
+    if (wantSeek !== this.capSeek) {
+      try {
+        if (wantSeek) {
+          session.on('seek', (timeMs: number): void => {
+            this.emitCommand('seek', timeMs);
+          });
+        } else {
+          session.off('seek');
+        }
+        this.capSeek = wantSeek;
+      } catch (_) {}
+    }
+
+    if (wantFastForward !== this.capFastForward) {
+      try {
+        if (wantFastForward) {
+          session.on('fastForward', (time?: number): void => {
+            const deltaMs: number | undefined = time !== undefined && Number.isFinite(time) && time > 0
+              ? (time <= 600 ? Math.round(time * 1000) : Math.round(time))
+              : undefined;
+            this.emitCommand('fastForward', undefined, deltaMs);
+          });
+        } else {
+          session.off('fastForward');
+        }
+        this.capFastForward = wantFastForward;
+      } catch (_) {}
+    }
+
+    if (wantRewind !== this.capRewind) {
+      try {
+        if (wantRewind) {
+          session.on('rewind', (time?: number): void => {
+            const deltaMs: number | undefined = time !== undefined && Number.isFinite(time) && time > 0
+              ? (time <= 600 ? Math.round(time * 1000) : Math.round(time))
+              : undefined;
+            this.emitCommand('rewind', undefined, deltaMs);
+          });
+        } else {
+          session.off('rewind');
+        }
+        this.capRewind = wantRewind;
+      } catch (_) {}
+    }
+
+    if (wantNext !== this.capNext) {
+      try {
+        if (wantNext) {
+          session.on('playNext', (): void => {
+            this.emitCommand('next');
+          });
+        } else {
+          session.off('playNext');
+        }
+        this.capNext = wantNext;
+      } catch (_) {}
+    }
+
+    if (wantPrev !== this.capPrev) {
+      try {
+        if (wantPrev) {
+          session.on('playPrevious', (): void => {
+            this.emitCommand('previous');
+          });
+        } else {
+          session.off('playPrevious');
+        }
+        this.capPrev = wantPrev;
+      } catch (_) {}
+    }
+  }
+
   private detachSessionListeners(target: avSession.AVSession): void {
     try { target.off('play'); } catch (_) {}
     try { target.off('pause'); } catch (_) {}
@@ -234,6 +360,9 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     try { target.off('playNext'); } catch (_) {}
     try { target.off('playPrevious'); } catch (_) {}
     try { target.off('seek'); } catch (_) {}
+    try { target.off('fastForward'); } catch (_) {}
+    try { target.off('rewind'); } catch (_) {}
+    this.resetCapabilities();
   }
 
   private normalizeMediaImage(raw: string): string {
@@ -248,6 +377,12 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     return trimmed;
   }
 
+  private resetMetadataFailureBackoff(): void {
+    this.failedMetadataKey = '';
+    this.failedMetadataCount = 0;
+    this.failedMetadataUntilMs = 0;
+  }
+
   private async updateSession(
     assetId: string,
     title: string,
@@ -259,46 +394,69 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     playing: boolean,
     buffering: boolean,
     keepBackground: boolean,
-  ): Promise<void> {
+    isLive: boolean,
+    completed: boolean,
+    canSkipNext: boolean,
+    canSkipPrev: boolean,
+  ): Promise<boolean> {
     const reqGen: number = ++this.updateGen;
+    const bgReqGen: number = ++this.bgGen;
     const gen: number = this.sessionGen;
     const session: avSession.AVSession | null = await this.ensureSession();
-    if (session === null || reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
+    if (session === null) return false;
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return true;
+
+    this.syncCapabilities(session, isLive, canSkipPrev, canSkipNext);
 
     const normalizedMediaImage: string = this.normalizeMediaImage(mediaImage);
-    // Only push AVMetadata when asset/title/artist/cover/duration actually changes
-    // so 1Hz position updates do not re-fetch cover art or spam AVSession IPC.
-    const metadataKey: string = `${assetId}\u0000${title}\u0000${artist}\u0000${normalizedMediaImage}\u0000${durationMs}`;
+    const effectiveDurationMs: number = !isLive && durationMs > 0 ? durationMs : 0;
+    // Only push AVMetadata when asset/title/artist/cover/duration/live/skip flags
+    // actually change so 1Hz position updates do not re-fetch cover art or spam AVSession IPC.
+    const metadataKey: string =
+      `${assetId}\u0000${title}\u0000${artist}\u0000${normalizedMediaImage}\u0000${effectiveDurationMs}\u0000${isLive ? '1' : '0'}\u0000${canSkipPrev ? '1' : '0'}\u0000${canSkipNext ? '1' : '0'}`;
     const metadata: avSession.AVMetadata = {
       assetId: assetId,
       title: title,
       artist: artist,
       mediaImage: normalizedMediaImage.length > 0 ? normalizedMediaImage : undefined,
-      duration: durationMs > 0 ? durationMs : undefined,
+      duration: effectiveDurationMs > 0 ? effectiveDurationMs : undefined,
+      skipIntervals: isLive ? undefined : avSession.SkipIntervals.SECONDS_10,
+      previousAssetId: !isLive && canSkipPrev ? 'prev' : undefined,
+      nextAssetId: !isLive && canSkipNext ? 'next' : undefined,
     };
     await this.syncMetadata(session, gen, metadataKey, metadata);
 
-    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return true;
 
-    const playbackState: avSession.AVPlaybackState = {
-      state: buffering
+    const playbackStateValue: avSession.PlaybackState = completed
+      ? avSession.PlaybackState.PLAYBACK_STATE_COMPLETED
+      : (buffering && playing
         ? avSession.PlaybackState.PLAYBACK_STATE_BUFFERING
         : (playing
           ? avSession.PlaybackState.PLAYBACK_STATE_PLAY
-          : avSession.PlaybackState.PLAYBACK_STATE_PAUSE),
-      speed: speed,
-      position: {
-        elapsedTime: positionMs,
-        updateTime: Date.now(),
-      },
-    };
+          : avSession.PlaybackState.PLAYBACK_STATE_PAUSE));
+    const playbackState: avSession.AVPlaybackState = isLive
+      ? {
+          state: playbackStateValue,
+          speed: speed,
+        }
+      : {
+          state: playbackStateValue,
+          speed: speed,
+          position: {
+            elapsedTime: positionMs,
+            updateTime: Date.now(),
+          },
+        };
     try {
       await session.setAVPlaybackState(playbackState);
     } catch (_) {}
 
-    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
-    await this.setBackgroundAudio(keepBackground && (playing || buffering));
-    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return;
+    if (reqGen !== this.updateGen || gen !== this.sessionGen || this.session !== session) return true;
+    if (bgReqGen === this.bgGen) {
+      await this.setBackgroundAudio(keepBackground && playing);
+    }
+    return true;
   }
 
   private async syncMetadata(
@@ -308,9 +466,18 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     metadata: avSession.AVMetadata,
   ): Promise<void> {
     if (gen !== this.sessionGen || this.session !== session) return;
+    if (metadataKey !== this.failedMetadataKey) {
+      this.resetMetadataFailureBackoff();
+    }
     this.desiredMetadataKey = metadataKey;
     this.desiredMetadata = metadata;
     if (this.desiredMetadataKey === this.lastMetadataKey) {
+      return;
+    }
+    if (
+      this.desiredMetadataKey === this.failedMetadataKey &&
+      Date.now() < this.failedMetadataUntilMs
+    ) {
       return;
     }
     while (this.metadataTransition !== null) {
@@ -318,6 +485,12 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     }
     if (gen !== this.sessionGen || this.session !== session) return;
     if (this.desiredMetadata === null || this.desiredMetadataKey === this.lastMetadataKey) {
+      return;
+    }
+    if (
+      this.desiredMetadataKey === this.failedMetadataKey &&
+      Date.now() < this.failedMetadataUntilMs
+    ) {
       return;
     }
     const run: Promise<void> = (async (): Promise<void> => {
@@ -329,13 +502,139 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
       ) {
         const targetKey: string = this.desiredMetadataKey;
         const targetMetadata: avSession.AVMetadata = this.desiredMetadata;
+        if (
+          targetKey === this.failedMetadataKey &&
+          Date.now() < this.failedMetadataUntilMs
+        ) {
+          break;
+        }
         try {
-          await session.setAVMetadata(targetMetadata);
-          if (gen === this.sessionGen && this.session === session) {
-            this.lastMetadataKey = targetKey;
+          const rawMediaImage: image.PixelMap | string | undefined = targetMetadata.mediaImage;
+          const mediaUri: string = typeof rawMediaImage === 'string' ? rawMediaImage : '';
+          const isLocalCover: boolean = mediaUri.startsWith('file://') || mediaUri.startsWith('/');
+          if (isLocalCover) {
+            let localPath: string = mediaUri;
+            if (mediaUri.startsWith('file://')) {
+              const lowerUri: string = localPath.toLowerCase();
+              if (lowerUri.startsWith('file://localhost/')) {
+                localPath = localPath.substring('file://localhost'.length);
+              } else if (lowerUri === 'file://localhost' || lowerUri.startsWith('file://localhost?') || lowerUri.startsWith('file://localhost#')) {
+                localPath = '';
+              } else {
+                localPath = localPath.substring('file://'.length);
+              }
+              const queryIdx: number = localPath.indexOf('?');
+              if (queryIdx >= 0) {
+                localPath = localPath.substring(0, queryIdx);
+              }
+              const hashIdx: number = localPath.indexOf('#');
+              if (hashIdx >= 0) {
+                localPath = localPath.substring(0, hashIdx);
+              }
+              try {
+                localPath = decodeURIComponent(localPath);
+              } catch (_) {}
+            }
+            let imageSource: image.ImageSource | null | undefined = null;
+            let pixelMap: image.PixelMap | null = null;
+            try {
+              if (localPath.length > 0) {
+                try {
+                  imageSource = image.createImageSource(localPath);
+                  if (imageSource !== null && imageSource !== undefined) {
+                    const decodingOptions: image.DecodingOptions = {
+                      desiredSize: { width: 256, height: 256 },
+                    };
+                    pixelMap = await imageSource.createPixelMap(decodingOptions);
+                  }
+                } catch (err) {
+                  hilog.warn(LOG_DOMAIN, LOG_TAG, 'local cover decode failed: %{public}s', String(err));
+                  pixelMap = null;
+                }
+              }
+              if (gen !== this.sessionGen || this.session !== session) {
+                break;
+              }
+              const metaToApply: avSession.AVMetadata = {
+                assetId: targetMetadata.assetId,
+                title: targetMetadata.title,
+                artist: targetMetadata.artist,
+                mediaImage: pixelMap !== null ? pixelMap : undefined,
+                duration: targetMetadata.duration,
+                skipIntervals: targetMetadata.skipIntervals,
+                previousAssetId: targetMetadata.previousAssetId,
+                nextAssetId: targetMetadata.nextAssetId,
+              };
+              await session.setAVMetadata(metaToApply);
+              if (gen === this.sessionGen && this.session === session) {
+                this.lastMetadataKey = targetKey;
+                this.resetMetadataFailureBackoff();
+              }
+            } finally {
+              if (pixelMap !== null) {
+                try { await pixelMap.release().catch((): void => {}); } catch (_) {}
+              }
+              if (imageSource !== null && imageSource !== undefined) {
+                try { await imageSource.release().catch((): void => {}); } catch (_) {}
+              }
+            }
+          } else {
+            try {
+              await session.setAVMetadata(targetMetadata);
+            } catch (remoteErr) {
+              if (
+                targetMetadata.mediaImage !== undefined &&
+                gen === this.sessionGen &&
+                this.session === session
+              ) {
+                hilog.warn(
+                  LOG_DOMAIN,
+                  LOG_TAG,
+                  'setAVMetadata with remote cover failed; retrying without cover: %{public}s',
+                  String(remoteErr),
+                );
+                const fallbackMetadata: avSession.AVMetadata = {
+                  assetId: targetMetadata.assetId,
+                  title: targetMetadata.title,
+                  artist: targetMetadata.artist,
+                  mediaImage: undefined,
+                  duration: targetMetadata.duration,
+                  skipIntervals: targetMetadata.skipIntervals,
+                  previousAssetId: targetMetadata.previousAssetId,
+                  nextAssetId: targetMetadata.nextAssetId,
+                };
+                await session.setAVMetadata(fallbackMetadata);
+              } else {
+                if (remoteErr instanceof Error) {
+                  throw remoteErr;
+                }
+                throw new Error(String(remoteErr));
+              }
+            }
+            if (gen === this.sessionGen && this.session === session) {
+              this.lastMetadataKey = targetKey;
+              this.resetMetadataFailureBackoff();
+            }
           }
-        } catch (_) {
-          if (this.desiredMetadataKey === targetKey) {
+        } catch (err) {
+          if (gen === this.sessionGen && this.session === session && this.desiredMetadataKey === targetKey) {
+            if (this.failedMetadataKey === targetKey) {
+              this.failedMetadataCount++;
+            } else {
+              this.failedMetadataKey = targetKey;
+              this.failedMetadataCount = 1;
+            }
+            if (this.failedMetadataCount >= METADATA_MAX_CONSECUTIVE_FAILURES) {
+              this.failedMetadataUntilMs = Date.now() + METADATA_RETRY_BACKOFF_MS;
+              hilog.warn(
+                LOG_DOMAIN,
+                LOG_TAG,
+                'setAVMetadata failed %{public}d times; backing off %{public}dms: %{public}s',
+                this.failedMetadataCount,
+                METADATA_RETRY_BACKOFF_MS,
+                String(err),
+              );
+            }
             break;
           }
         }
@@ -414,11 +713,14 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
   private async releaseSession(): Promise<void> {
     this.sessionGen++;
     this.updateGen++;
+    this.bgGen++;
     this.lastMetadataKey = '';
     this.desiredMetadataKey = '';
     this.desiredMetadata = null;
+    this.resetMetadataFailureBackoff();
     const current: avSession.AVSession | null = this.session;
     this.session = null;
+    this.resetCapabilities();
     if (current !== null) {
       this.detachSessionListeners(current);
     }
@@ -453,11 +755,14 @@ export class BiliAvSessionPlugin implements FlutterPlugin, AbilityAware, MethodC
     }
   }
 
-  private emitCommand(command: string, positionMs?: number): void {
+  private emitCommand(command: string, positionMs?: number, deltaMs?: number): void {
     if (this.eventSink === null) return;
     const payload: Record<string, Object> = { 'command': command };
     if (positionMs !== undefined && Number.isFinite(positionMs)) {
       payload['positionMs'] = Math.max(0, Math.round(positionMs));
+    }
+    if (deltaMs !== undefined && Number.isFinite(deltaMs) && deltaMs > 0) {
+      payload['deltaMs'] = Math.round(deltaMs);
     }
     try {
       this.eventSink.success(payload);

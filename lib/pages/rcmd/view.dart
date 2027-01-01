@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -105,64 +107,94 @@ class _RcmdPageState extends State<RcmdPage>
     };
   }
 
+  double? _computeItemWidth(double crossAxisExtent) {
+    if (crossAxisExtent <= 0 || !crossAxisExtent.isFinite) {
+      return null;
+    }
+    final crossAxisCount = math.max(
+      1,
+      (crossAxisExtent /
+              (gridDelegate.maxCrossAxisExtent + gridDelegate.crossAxisSpacing))
+          .ceil(),
+    );
+    return math.max(
+      0.0,
+      (crossAxisExtent -
+              gridDelegate.crossAxisSpacing * (crossAxisCount - 1)) /
+          crossAxisCount,
+    );
+  }
+
   Widget _buildSuccess(ColorScheme colorScheme, List<dynamic>? response) {
     if (response == null || response.isEmpty) {
       return HttpError(onReload: controller.onReload);
     }
     final tipIdx = controller.lastRefreshAt;
     final hasTip = tipIdx != null && tipIdx > 0 && tipIdx < response.length;
-    return SliverGrid.builder(
-      gridDelegate: gridDelegate,
-      addAutomaticKeepAlives: false,
-      itemBuilder: (context, index) {
-        if (index >= response.length - 4) {
-          controller.onLoadMore();
+    Widget? cachedGrid;
+    double? cachedWidth;
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final itemWidth = _computeItemWidth(constraints.crossAxisExtent);
+        if (cachedGrid != null && cachedWidth == itemWidth) {
+          return cachedGrid!;
         }
-        if (hasTip && index == tipIdx) {
-          return GestureDetector(
-            onTap: () => controller
-              ..animateToTop()
-              ..showRefresh(),
-            child: Card(
-              child: Container(
-                alignment: Alignment.center,
-                padding: const .symmetric(horizontal: 10),
-                child: Text(
-                  '上次看到这里\n点击刷新',
-                  textAlign: .center,
-                  style: TextStyle(
-                    color: colorScheme.onSurfaceVariant,
+        cachedWidth = itemWidth;
+        return cachedGrid = SliverGrid.builder(
+          gridDelegate: gridDelegate,
+          addAutomaticKeepAlives: false,
+          itemBuilder: (context, index) {
+            if (index >= response.length - 4) {
+              controller.onLoadMore();
+            }
+            if (hasTip && index == tipIdx) {
+              return GestureDetector(
+                onTap: () => controller
+                  ..animateToTop()
+                  ..showRefresh(),
+                child: Card(
+                  child: Container(
+                    alignment: Alignment.center,
+                    padding: const .symmetric(horizontal: 10),
+                    child: Text(
+                      '上次看到这里\n点击刷新',
+                      textAlign: .center,
+                      style: TextStyle(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          );
-        }
-        final actualIndex = hasTip && index > tipIdx ? index - 1 : index;
-        final item = response[actualIndex];
-        return VideoCardV(
-          videoItem: item,
-          onRemove: () {
-            final list = controller.loadingState.value.dataOrNull;
-            if (list == null) return;
-            final idx = list.indexOf(item);
-            if (idx == -1) return;
-            list.removeAt(idx);
-            final currentTip = controller.lastRefreshAt;
-            if (currentTip != null) {
-              if (idx < currentTip) {
-                final nextTip = currentTip - 1;
-                controller.lastRefreshAt =
-                    nextTip > 0 && nextTip < list.length ? nextTip : null;
-              } else if (currentTip >= list.length) {
-                controller.lastRefreshAt = null;
-              }
+              );
             }
-            controller.loadingState.refresh();
+            final actualIndex = hasTip && index > tipIdx ? index - 1 : index;
+            final item = response[actualIndex];
+            return VideoCardV(
+              videoItem: item,
+              width: itemWidth,
+              onRemove: () {
+                final list = controller.loadingState.value.dataOrNull;
+                if (list == null) return;
+                final idx = list.indexOf(item);
+                if (idx == -1) return;
+                list.removeAt(idx);
+                final currentTip = controller.lastRefreshAt;
+                if (currentTip != null) {
+                  if (idx < currentTip) {
+                    final nextTip = currentTip - 1;
+                    controller.lastRefreshAt =
+                        nextTip > 0 && nextTip < list.length ? nextTip : null;
+                  } else if (currentTip >= list.length) {
+                    controller.lastRefreshAt = null;
+                  }
+                }
+                controller.loadingState.refresh();
+              },
+            );
           },
+          itemCount: hasTip ? response.length + 1 : response.length,
         );
       },
-      itemCount: hasTip ? response.length + 1 : response.length,
     );
   }
 

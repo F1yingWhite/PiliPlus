@@ -188,14 +188,17 @@ abstract final class UserHttp {
         'bvid': ?bvid,
         'csrf': Accounts.main.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
     if (res.data is Map && res.data['code'] == 0) {
       SmartDialog.showToast('yeah！稍后再看');
       return const Success(null);
     } else {
       SmartDialog.showToast(
-        (res.data is Map ? res.data['message'] : res.data).toString(),
+        (res.data is Map ? res.data['message']?.toString() : null) ?? '操作失败',
       );
       return const Error(null);
     }
@@ -210,14 +213,17 @@ abstract final class UserHttp {
     final res = await Request().post(
       Api.toViewDel,
       data: params,
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: const {'silent': true},
+      ),
     );
     if (res.data is Map && res.data['code'] == 0) {
       SmartDialog.showToast('yeah！成功移除');
       return const Success(null);
     } else {
       SmartDialog.showToast(
-        (res.data is Map ? res.data['message'] : res.data).toString(),
+        (res.data is Map ? res.data['message']?.toString() : null) ?? '操作失败',
       );
       return const Error(null);
     }

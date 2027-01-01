@@ -43,7 +43,16 @@ class RenderParagraphMore extends RenderParagraph {
   set onShowMore(VoidCallback? onShowMore) {
     if (_onShowMore != onShowMore) {
       _onShowMore = onShowMore;
-      _tapGestureRecognizer?.onTap = onShowMore;
+      if (onShowMore != null) {
+        (_tapGestureRecognizer ??= TapGestureRecognizer()).onTap = onShowMore;
+      } else {
+        _tapGestureRecognizer?.dispose();
+        _tapGestureRecognizer = null;
+      }
+      if (_morePainter != null) {
+        _morePainter!.text = _moreTextSpan();
+        _layoutMorePainter(_lastMoreMaxWidth ?? double.infinity);
+      }
     }
   }
 
@@ -96,6 +105,7 @@ class RenderParagraphMore extends RenderParagraph {
         case RenderComparison.layout:
           _morePainter!.text = textSpan;
           _layoutMorePainter(_lastMoreMaxWidth ?? double.infinity);
+          markNeedsPaint();
         default:
       }
     }

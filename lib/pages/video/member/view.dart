@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_h.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -60,6 +62,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   ColorScheme get colorScheme => theme.colorScheme;
   late final _isRefreshing = RxBool(false);
 
+  double _itemExtent(BuildContext context) =>
+      math.max(112.0, MediaQuery.textScalerOf(context).scale(100.0) + 14);
+
   @override
   void initState() {
     super.initState();
@@ -85,7 +90,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         if (index > 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _controller.scrollController.hasClients) {
-              _controller.scrollController.jumpTo(112.0 * index);
+              _controller.scrollController.jumpTo(
+                _itemExtent(context) * index,
+              );
             }
           });
         }
@@ -100,6 +107,12 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   }
 
   @override
+  void dispose() {
+    _isRefreshing.close();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Material(
       child: Obx(
@@ -109,7 +122,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   }
 
   Future<void> _loadPrevAndKeepPos() async {
-    assert(_controller.hasPrev);
+    if (!mounted || !_controller.hasPrev || _controller.isLoading) return;
     _isRefreshing.value = true;
     try {
       final lastCount = _controller.loadingState.value.dataOrNull?.length;
@@ -120,11 +133,15 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
             newCount != null &&
             newCount > lastCount &&
             _controller.scrollController.hasClients) {
-          _controller.scrollController.jumpTo((newCount - lastCount) * 112);
+          _controller.scrollController.jumpTo(
+            (newCount - lastCount) * _itemExtent(context),
+          );
         }
       }
     } finally {
-      _isRefreshing.value = false;
+      if (mounted) {
+        _isRefreshing.value = false;
+      }
     }
   }
 
@@ -214,9 +231,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   Widget _buildSortBtn() {
     return TextButton.icon(
       style: Style.buttonStyle,
-      onPressed: () => _controller
-        ..lastAid = widget.videoDetailController.aid.toString()
-        ..queryBySort(),
+      onPressed: _controller.queryBySort,
       icon: Icon(
         Icons.sort,
         size: 16,
@@ -235,13 +250,14 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   Widget _buildVideoList(
     LoadingState<List<SpaceArchiveItem>?> loadingState,
   ) {
+    final itemExtent = _itemExtent(context);
     return switch (loadingState) {
-      Loading() => const SliverFixedExtentList(
-        delegate: SliverSingleChildDelegate(
+      Loading() => SliverFixedExtentList(
+        delegate: const SliverSingleChildDelegate(
           count: 10,
           child: VideoCardHSkeleton(),
         ),
-        itemExtent: 112,
+        itemExtent: itemExtent,
       ),
       Success(:final response) =>
         response != null && response.isNotEmpty
@@ -274,7 +290,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                       );
                     },
                     itemCount: response.length,
-                    itemExtent: 112,
+                    itemExtent: itemExtent,
                   ),
                 ],
               )

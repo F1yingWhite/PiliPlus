@@ -520,15 +520,13 @@ void _showAutoSyncDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              // validate
-              int.parse(autosync);
-              Get.back();
-              await GStorage.setting.put(SettingBoxKey.autosync, autosync);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            if (int.tryParse(autosync) == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            Get.back();
+            await GStorage.setting.put(SettingBoxKey.autosync, autosync);
+            setState();
           },
           child: const Text('确定'),
         ),
@@ -569,20 +567,20 @@ void _showDecimalDialog(
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = double.parse(value);
-              if (!val.isFinite || (allowZero ? val < 0 : val <= 0)) {
-                SmartDialog.showToast(
-                  allowZero ? '请输入有效的非负数' : '请输入有效的正数',
-                );
-                return;
-              }
-              Get.back();
-              await GStorage.setting.put(key, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = double.tryParse(value);
+            if (val == null) {
+              SmartDialog.showToast('请输入有效的数字');
+              return;
             }
+            if (!val.isFinite || (allowZero ? val < 0 : val <= 0)) {
+              SmartDialog.showToast(
+                allowZero ? '请输入有效的非负数' : '请输入有效的正数',
+              );
+              return;
+            }
+            Get.back();
+            await GStorage.setting.put(key, val);
+            setState();
           },
           child: const Text('确定'),
         ),

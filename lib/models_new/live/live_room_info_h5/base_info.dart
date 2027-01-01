@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class BaseInfo {
   String? uname;
   String? face;
@@ -5,7 +7,7 @@ class BaseInfo {
   BaseInfo({this.uname, this.face});
 
   factory BaseInfo.fromJson(Map<String, dynamic> json) => BaseInfo(
-    uname: json['uname'] as String?,
-    face: json['face'] as String?,
+    uname: safeToString(json['uname']),
+    face: safeToString(json['face']),
   );
 }

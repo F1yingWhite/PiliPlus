@@ -1,13 +1,23 @@
+import 'package:PiliPlus/grpc/url.dart';
 import 'package:PiliPlus/http/api.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 
 abstract final class ApiType {
-  // TODO: grpc api type
   static const Map<AccountType, Set<String>> apiTypeSet = {
     AccountType.heartbeat: {
       Api.videoIntro,
       Api.replyList,
       Api.replyReplyList,
+
+      // grpc
+      '${HttpString.appBaseUrl}${GrpcUrl.mainList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.detailList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.foldList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dialogList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dmSegMobile}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dmView}',
+      '${HttpString.appBaseUrl}${GrpcUrl.view}',
 
       // history
       Api.heartBeat,
@@ -97,6 +107,7 @@ abstract final class ApiType {
       Api.searchAll,
       Api.dynSearch,
       Api.searchArchive,
+      '${HttpString.appBaseUrl}${GrpcUrl.searchArchive}',
       Api.liveSearch,
     },
     // progress

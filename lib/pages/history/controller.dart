@@ -48,6 +48,11 @@ class HistoryController
   @override
   Future<void> onRefresh() {
     if (isLoading) return Future.syncValue(null);
+    if (enableMultiSelect.value || checkedCount != 0) {
+      handleSelect();
+      rxCount.value = 0;
+      enableMultiSelect.value = false;
+    }
     max = null;
     viewAt = null;
     return super.onRefresh();
@@ -74,8 +79,8 @@ class HistoryController
     if (isRefresh && type == null) {
       final tab = data.tab;
       if (tabs.isEmpty && tab != null && tab.isNotEmpty) {
-        tabs.value = tab;
         tabController = TabController(length: tab.length + 1, vsync: this);
+        tabs.value = tab;
       }
     }
 
@@ -111,34 +116,90 @@ class HistoryController
     }
   }
 
+  bool _isDeleting = false;
+
   Future<void> _onDelete(Set<HistoryItemModel> removeList) async {
-    if (removeList.isEmpty) return;
-    SmartDialog.showLoading(msg: '请求中');
-    final LoadingState res;
+    if (_isDeleting || removeList.isEmpty) return;
+    _isDeleting = true;
     try {
-      res = await UserHttp.delHistory(
-        removeList
-            .map((item) => '${item.history.business}_${item.kid}')
-            .join(','),
-        account: account,
-      );
+      SmartDialog.showLoading(msg: '请求中');
+      final LoadingState res;
+      try {
+        res = await UserHttp.delHistory(
+          removeList
+              .map((item) => '${item.history.business}_${item.kid}')
+              .join(','),
+          account: account,
+        );
+      } finally {
+        SmartDialog.dismiss(status: SmartStatus.loading);
+      }
+      if (isClosed) return;
+      if (res.isSuccess) {
+        afterDelete(removeList);
+        _syncSiblingDeletion(removeList);
+        SmartDialog.showToast('已删除');
+      } else {
+        res.toast();
+      }
     } finally {
-      SmartDialog.dismiss();
+      _isDeleting = false;
     }
-    if (isClosed) return;
-    if (res.isSuccess) {
-      afterDelete(removeList);
-      SmartDialog.showToast('已删除');
-    } else {
-      res.toast();
+  }
+
+  void _syncSiblingDeletion(Set<HistoryItemModel> removeList) {
+    final removedKeys = removeList
+        .where((item) => item.history.business != null && item.kid != null)
+        .map((item) => '${item.history.business}_${item.kid}')
+        .toSet();
+    if (removedKeys.isEmpty) return;
+
+    final rootCtr = type == null
+        ? this
+        : (Get.isRegistered<HistoryController>(tag: 'all')
+              ? Get.find<HistoryController>(tag: 'all')
+              : null);
+    if (rootCtr == null || rootCtr.isClosed) return;
+
+    void removeFrom(HistoryController otherCtr) {
+      if (identical(otherCtr, this) || otherCtr.isClosed) return;
+      final otherList = otherCtr.loadingState.value.dataOrNull;
+      if (otherList == null || otherList.isEmpty) return;
+      final before = otherList.length;
+      otherList.removeWhere(
+        (item) =>
+            item.history.business != null &&
+            item.kid != null &&
+            removedKeys.contains('${item.history.business}_${item.kid}'),
+      );
+      if (otherList.length != before) {
+        if (otherList.isNotEmpty || otherCtr.isEnd) {
+          otherCtr.loadingState.refresh();
+        } else {
+          otherCtr.onReload();
+        }
+      }
+    }
+
+    if (type != null) {
+      removeFrom(rootCtr);
+    }
+    for (final tab in rootCtr.tabs) {
+      final tag = tab.type;
+      if (tag == null || tag == type) continue;
+      if (Get.isRegistered<HistoryController>(tag: tag)) {
+        removeFrom(Get.find<HistoryController>(tag: tag));
+      }
     }
   }
 
   // 删除选中的记录
   @override
   void onRemove() {
+    final context = Get.context;
+    if (context == null) return;
     showConfirmDialog(
-      context: Get.context!,
+      context: context,
       title: const Text('提示'),
       content: const Text('确认删除所选历史记录吗？'),
       onConfirm: () => _onDelete(allChecked.toSet()),

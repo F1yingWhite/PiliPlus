@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+
 class SpaceCheesePage {
   bool? next;
 
@@ -5,6 +7,6 @@ class SpaceCheesePage {
 
   factory SpaceCheesePage.fromJson(Map<String, dynamic> json) =>
       SpaceCheesePage(
-        next: json['next'] as bool?,
+        next: safeToBool(json['next']),
       );
 }

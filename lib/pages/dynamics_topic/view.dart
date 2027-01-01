@@ -183,74 +183,80 @@ class _DynTopicPageState extends State<DynTopicPage>
   Widget _buildAppBar(LoadingState<TopDetails?> topState) {
     return switch (topState) {
       Loading() => const SliverAppBar(),
-      Success(:final response) when response != null => DynamicSliverAppBar.medium(
-        maxExtent: _appBarHeight,
-        layoutCallback: _layoutCallback,
-        title: IgnorePointer(child: Text(response.topicItem!.name)),
-        flexibleSpace: Stack(
-          clipBehavior: .none,
-          children: [
-            Positioned.fill(
-              child: _capOhosDpr(
-                context,
-                ResizedImage.asset(
-                  fit: .cover,
-                  Assets.topicHeader,
-                  filterQuality: .low,
-                  gaplessPlayback: true,
+      Success(:final response) when response?.topicItem != null =>
+        DynamicSliverAppBar.medium(
+          maxExtent: _appBarHeight,
+          layoutCallback: _layoutCallback,
+          title: IgnorePointer(child: Text(response!.topicItem!.name)),
+          flexibleSpace: Stack(
+            clipBehavior: .none,
+            children: [
+              Positioned.fill(
+                child: _capOhosDpr(
+                  context,
+                  ResizedImage.asset(
+                    fit: .cover,
+                    Assets.topicHeader,
+                    filterQuality: .low,
+                    gaplessPlayback: true,
+                  ),
                 ),
               ),
-            ),
-            ViewSafeArea.horizontal(
-              minLeft: 12,
-              minRight: 12,
-              top: true,
-              child: Column(
-                crossAxisAlignment: .start,
-                children: [
-                  Container(
-                    height: kToolbarHeight,
-                    alignment: .centerLeft,
-                    margin: const .only(left: 45, right: 78),
-                    child: GestureDetector(
-                      behavior: .opaque,
-                      onTap: () => Get.toNamed(
-                        '/member?mid=${response.topicCreator!.uid}',
-                      ),
-                      child: Row(
-                        spacing: 10,
-                        mainAxisSize: .min,
-                        children: [
-                          NetworkImgLayer(
-                            width: 28,
-                            height: 28,
-                            src: response.topicCreator!.face!,
-                            type: .avatar,
+              ViewSafeArea.horizontal(
+                minLeft: 12,
+                minRight: 12,
+                top: true,
+                child: Column(
+                  crossAxisAlignment: .start,
+                  children: [
+                    if (response.topicCreator case final creator?)
+                      Container(
+                        height: kToolbarHeight,
+                        alignment: .centerLeft,
+                        margin: const .only(left: 45, right: 78),
+                        child: GestureDetector(
+                          behavior: .opaque,
+                          onTap: () {
+                            if (creator.uid case final uid?) {
+                              Get.toNamed('/member?mid=$uid');
+                            }
+                          },
+                          child: Row(
+                            spacing: 10,
+                            mainAxisSize: .min,
+                            children: [
+                              NetworkImgLayer(
+                                width: 28,
+                                height: 28,
+                                src: creator.face ?? '',
+                                type: .avatar,
+                              ),
+                              Flexible(
+                                child: Text(
+                                  creator.name ?? '',
+                                  maxLines: 1,
+                                  overflow: .ellipsis,
+                                ),
+                              ),
+                              Text(
+                                ' 发起',
+                                style: TextStyle(color: colorScheme.outline),
+                              ),
+                            ],
                           ),
-                          Flexible(
-                            child: Text(
-                              response.topicCreator!.name!,
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                            ),
-                          ),
-                          Text(
-                            ' 发起',
-                            style: TextStyle(color: colorScheme.outline),
-                          ),
-                        ],
-                      ),
+                        ),
+                      )
+                    else
+                      const SizedBox(height: kToolbarHeight),
+                    Text(
+                      response.topicItem!.name,
+                      style: TextStyle(fontSize: 16, fontWeight: theme.bold),
                     ),
-                  ),
-                  Text(
-                    response.topicItem!.name,
-                    style: TextStyle(fontSize: 16, fontWeight: theme.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  SelectionText(
-                    response.topicItem!.description!,
-                    style: TextStyle(color: colorScheme.onSurfaceVariant),
-                  ),
+                    const SizedBox(height: 6),
+                    SelectionText(
+                      response.topicItem!.description ?? '',
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
+                    ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -398,7 +404,7 @@ class _DynTopicPageState extends State<DynTopicPage>
                     return;
                   }
                   PageUtils.inAppWebview(
-                    '${HttpString.baseUrl}/h5/topic-active/topic-report?topic_id=${_controller.topicId}&topic_name=${_controller.topicName}&${ThemeUtils.themeUrl(colorScheme.isDark)}',
+                    '${HttpString.baseUrl}/h5/topic-active/topic-report?topic_id=${_controller.topicId}&topic_name=${Uri.encodeQueryComponent(_controller.topicName)}&${ThemeUtils.themeUrl(colorScheme.isDark)}',
                   );
                 },
               ),
@@ -474,7 +480,7 @@ class _DynTopicPageState extends State<DynTopicPage>
               mainAxisSize: .min,
               mainAxisAlignment: .center,
               children: [
-                Text(item.foldDesc!),
+                Text(item.foldDesc ?? ''),
                 const Icon(Icons.keyboard_arrow_right, size: 22),
               ],
             ),

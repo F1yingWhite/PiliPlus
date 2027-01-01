@@ -120,8 +120,8 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
                   video.put(VideoBoxKey.speedsList, speedList);
                   setState(() {});
                 }
-              } catch (e) {
-                SmartDialog.showToast(e.toString());
+              } catch (_) {
+                SmartDialog.showToast('请输入有效的数字');
               }
             },
             child: const Text('确认'),

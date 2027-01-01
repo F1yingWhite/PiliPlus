@@ -176,7 +176,14 @@ Widget _morePanelLayout({
             ),
           ),
         ),
-        ...items,
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: items,
+            ),
+          ),
+        ),
       ],
     ),
   );
@@ -259,37 +266,42 @@ class ReplyItemGrpc extends StatelessWidget {
 
     VoidCallback? onTap, onLongpress;
     final Widget header = _buildHeader(context, colorScheme);
-    Widget? vote;
-    final Widget message;
-    Widget? pictures;
-    Widget? actions;
-    Widget? replies;
     final divider = needsDivider
         ? Divider(
             height: 0.3,
-            color: colorScheme.outline.withValues(alpha: 0.08),
+            color: colorScheme.dividerBorderColor,
           )
         : null;
 
+    final isTree = depth >= 0;
+
+    Widget child;
     if (reason != null) {
       onTap = () {};
 
-      message = Text(
-        reason!.desc,
-        style: TextStyle(
-          height: 1.75,
-          fontSize: 14,
-          color: colorScheme.error,
+      child = ReplyLayout(
+        pad: !isTree && replyLevel != 0,
+        header: header,
+        vote: null,
+        message: Text(
+          reason!.desc,
+          style: TextStyle(
+            height: 1.75,
+            fontSize: 14,
+            color: colorScheme.error,
+          ),
         ),
-      );
-
-      actions = Align(
-        alignment: .topLeft,
-        child: _replyTextButton(
-          label: collapsed == 0 ? '折叠' : '展开 $collapsed 条评论',
-          textStyle: _getActionStyle(colorScheme),
-          onPressed: toggleCollapse,
+        pictures: null,
+        actions: Align(
+          alignment: .topLeft,
+          child: _replyTextButton(
+            label: collapsed == 0 ? '折叠' : '展开 $collapsed 条评论',
+            textStyle: _getActionStyle(colorScheme),
+            onPressed: toggleCollapse,
+          ),
         ),
+        replies: null,
+        divider: divider,
       );
     } else {
       onTap = () => replyReply?.call(replyItem, null);
@@ -297,93 +309,46 @@ class ReplyItemGrpc extends StatelessWidget {
 
       final replyControl = replyItem.replyControl;
 
-      vote = replyControl.hasVoteOption()
+      final vote = replyControl.hasVoteOption()
           ? _buildVoteOption(colorScheme, replyControl.voteOption)
           : null;
 
-      int? maxLines;
-      TextOverflow? overflow;
-      if (replyLevel == 1) {
-        maxLines = 6;
-        overflow = .visible;
-      }
-
-      message = ManagedRichText.more(
-        maxLines: maxLines,
-        overflow: overflow,
-        primary: colorScheme.primary,
-        style: const TextStyle(height: 1.75, fontSize: 14),
-        TextSpan(
-          children: [
-            if (replyControl.isUpTop) ...[
-              const WidgetSpan(
-                alignment: .middle,
-                child: PBadge(
-                  text: 'TOP',
-                  size: .small,
-                  isStack: false,
-                  type: .line_primary,
-                  fontSize: 9,
-                  textScaleFactor: 1,
-                ),
-              ),
-              const TextSpan(text: ' ', style: TextStyle(height: 1)),
-            ],
-            _buildMessage(
-              context,
-              colorScheme,
-              replyControl.showTranslation
-                  ? replyItem.translatedContent
-                  : replyItem.content,
-              replyControl,
-            ),
-          ],
-        ),
-      );
-
-      final pics = replyItem.content.pictures;
-      pictures = pics.isNotEmpty
-          ? ImageGridView(
-              picArr: pics
-                  .map(
-                    (item) => ImageModel(
-                      width: item.imgWidth,
-                      height: item.imgHeight,
-                      url: item.imgSrc,
-                    ),
-                  )
-                  .toList(),
-              onViewImage: onViewImage,
-            )
-          : null;
-
-      actions = replyLevel != 0
+      final actions = replyLevel != 0
           ? _buttonAction(context, colorScheme, replyControl)
           : null;
 
-      replies = replyLevel == 1 && replyItem.count != .ZERO
+      final replies = replyLevel == 1 && replyItem.count != .ZERO
           ? _replyItemRow(context, colorScheme, replyItem.replies)
           : null;
+
+      final showTranslation = replyControl.showTranslation;
+      child = _MemoizedReplyBodyLayout(
+        pad: !isTree && replyLevel != 0,
+        replyLevel: replyLevel,
+        colorScheme: colorScheme,
+        content: showTranslation
+            ? replyItem.translatedContent
+            : replyItem.content,
+        rawContent: replyItem.content,
+        replyControl: replyControl,
+        showTranslation: showTranslation,
+        isUpTop: replyControl.isUpTop,
+        isNote: replyControl.isNote && replyControl.isNoteV2,
+        getTag: getTag,
+        onViewImage: onViewImage,
+        header: header,
+        vote: vote,
+        actions: actions,
+        replies: replies,
+        divider: divider,
+      );
     }
-
-    final isTree = depth >= 0;
-
-    Widget child = ReplyLayout(
-      pad: !isTree && replyLevel != 0,
-      header: header,
-      vote: vote,
-      message: message,
-      pictures: pictures,
-      actions: actions,
-      replies: replies,
-      divider: divider,
-    );
 
     if (isTree) {
       child = ReplyThreadedIndentBox(
         depth: depth,
         colors: colorScheme.isLight ? _colorsLight : _colorsDark,
-        divColor: colorScheme.outline.withValues(alpha: 0.08),
+        divColor: colorScheme.dividerBorderColor,
         onTapLine: toggleCollapse,
         // onTapDot: (i) => debugPrint('onTapDot: $i'),
         onScrollLeft: onScrollLeft,
@@ -769,51 +734,19 @@ class ReplyItemGrpc extends StatelessWidget {
       onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
       child: Padding(
         padding: padding,
-        child: ManagedRichText.ellipsis(
-          style: TextStyle(
-            height: 1.6,
-            fontSize: 14,
-            color: colorScheme.onSurface.withValues(alpha: 0.85),
-          ),
-          overflow: TextOverflow.ellipsis,
-          maxLines: 2,
-          TextSpan(
-            children: [
-              TextSpan(
-                text: childBasic.name,
-                style: TextStyle(color: colorScheme.primary),
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () {
-                    feedBack();
-                    Get.toNamed('/member?mid=${childBasic.mid}');
-                  },
-              ),
-              if (childReply.mid == upMid) ...[
-                const TextSpan(text: ' '),
-                const WidgetSpan(
-                  alignment: .middle,
-                  child: PBadge(
-                    text: 'UP',
-                    size: .small,
-                    isStack: false,
-                    fontSize: 9,
-                    textScaleFactor: 1,
-                  ),
-                ),
-                const TextSpan(text: ' '),
-              ],
-              if (childReply.root == childReply.parent)
-                const TextSpan(text: ': ')
-              else if (childReply.mid != upMid)
-                const TextSpan(text: ' '),
-              _buildMessage(
-                context,
-                colorScheme,
-                childReply.content,
-                childReply.replyControl,
-              ),
-            ],
-          ),
+        child: _MemoizedSubReplyText(
+          key: ValueKey(childReply.id),
+          uname: childBasic.name,
+          mid: childBasic.mid,
+          isUp: childReply.mid == upMid,
+          isRootParent: childReply.root == childReply.parent,
+          content: childReply.content,
+          replyControl: childReply.replyControl,
+          isNote:
+              childReply.replyControl.isNote &&
+              childReply.replyControl.isNoteV2,
+          colorScheme: colorScheme,
+          getTag: getTag,
         ),
       ),
     );
@@ -879,23 +812,43 @@ class ReplyItemGrpc extends StatelessWidget {
     return compiled;
   }
 
-  InlineSpan _buildMessage(
+  static (String?, int?) _resolveVideoInfo(ValueGetter<String>? getTag) {
+    try {
+      final args = Get.arguments;
+      final candidateTag =
+          getTag?.call() ?? (args is Map ? args['heroTag']?.toString() : null);
+      if (candidateTag != null &&
+          Get.isRegistered<VideoDetailController>(tag: candidateTag)) {
+        return (
+          candidateTag,
+          Get.find<VideoDetailController>(tag: candidateTag).data.timeLength,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('failed to validate: $e');
+    }
+    return (null, null);
+  }
+
+  static ({InlineSpan span, bool hasTimeMatch, int? videoTimeLength})
+  _buildMessage(
     BuildContext context,
     ColorScheme colorScheme,
     Content content,
-    ReplyControl replyControl,
-  ) {
+    ReplyControl replyControl, {
+    ValueGetter<String>? getTag,
+  }) {
     final List<InlineSpan> spanChildren = <InlineSpan>[];
     bool hasNote = false;
 
     final urlKeys = content.urls.keys;
     // 构建正则表达式
     final List<String> specialTokens = [
-      ...content.emotes.keys,
-      ...content.topics.keys.map((e) => '#$e#'),
-      ...content.atNameToMid.keys.map((e) => '@$e'),
-      ...urlKeys,
-    ];
+      ...content.emotes.keys.where((e) => e.isNotEmpty),
+      ...content.topics.keys.where((e) => e.isNotEmpty).map((e) => '#$e#'),
+      ...content.atNameToMid.keys.where((e) => e.isNotEmpty).map((e) => '@$e'),
+      ...urlKeys.where((e) => e.isNotEmpty),
+    ]..sort((a, b) => b.length.compareTo(a.length));
     final RegExp pattern = _resolveMessagePattern(specialTokens);
 
     late List<String> matchedUrls = [];
@@ -966,21 +919,9 @@ class ReplyItemGrpc extends StatelessWidget {
       }
     }
 
+    bool hasTimeMatch = false;
     String? videoTag;
     int? videoTimeLength;
-    try {
-      final args = Get.arguments;
-      final candidateTag =
-          getTag?.call() ?? (args is Map ? args['heroTag']?.toString() : null);
-      if (candidateTag != null &&
-          Get.isRegistered<VideoDetailController>(tag: candidateTag)) {
-        videoTag = candidateTag;
-        videoTimeLength =
-            Get.find<VideoDetailController>(tag: candidateTag).data.timeLength;
-      }
-    } catch (e) {
-      if (kDebugMode) debugPrint('failed to validate: $e');
-    }
 
     // 分割文本并处理每个部分
     content.message.splitMapJoin(
@@ -1038,10 +979,17 @@ class ReplyItemGrpc extends StatelessWidget {
             ),
           );
         } else if (_timeRegExp.hasMatch(matchStr)) {
+          if (!hasTimeMatch) {
+            hasTimeMatch = true;
+            (videoTag, videoTimeLength) = _resolveVideoInfo(getTag);
+          }
           matchStr = matchStr.replaceAll('：', ':');
+          final resolvedTimeLength = videoTimeLength;
           final isValid =
-              videoTimeLength != null &&
-              DurationUtils.parseDuration(matchStr) * 1000 <= videoTimeLength;
+              resolvedTimeLength != null &&
+              DurationUtils.parseDuration(matchStr) * 1000 <=
+                  resolvedTimeLength;
+          final resolvedVideoTag = videoTag;
           spanChildren.add(
             TextSpan(
               text: isValid ? ' $matchStr ' : matchStr,
@@ -1050,13 +998,13 @@ class ReplyItemGrpc extends StatelessWidget {
                   ? (NoDeadlineTapGestureRecognizer()
                       ..onTap = () {
                         try {
-                          if (videoTag != null &&
+                          if (resolvedVideoTag != null &&
                               Get.isRegistered<VideoDetailController>(
-                                tag: videoTag,
+                                tag: resolvedVideoTag,
                               )) {
                             SmartDialog.showToast('跳转至：$matchStr');
                             Get.find<VideoDetailController>(
-                              tag: videoTag,
+                              tag: resolvedVideoTag,
                             ).plPlayerController.seekTo(
                               Duration(
                                 seconds: DurationUtils.parseDuration(matchStr),
@@ -1111,17 +1059,6 @@ class ReplyItemGrpc extends StatelessWidget {
       },
     );
 
-    // if (urlKeys.isNotEmpty) {
-    //   List<String> unmatchedItems = urlKeys
-    //       .where((url) => !matchedUrls.contains(url))
-    //       .toList();
-    //   if (unmatchedItems.isNotEmpty) {
-    //     for (final patternStr in unmatchedItems) {
-    //       addUrl(patternStr, content.urls[patternStr]!);
-    //     }
-    //   }
-    // }
-
     if (!hasNote && replyControl.isNote && replyControl.isNoteV2) {
       final Color color;
       NoDeadlineTapGestureRecognizer? recognizer;
@@ -1149,7 +1086,11 @@ class ReplyItemGrpc extends StatelessWidget {
       );
     }
 
-    return TextSpan(children: spanChildren);
+    return (
+      span: TextSpan(children: spanChildren),
+      hasTimeMatch: hasTimeMatch,
+      videoTimeLength: videoTimeLength,
+    );
   }
 
   Widget _morePanel({
@@ -1324,6 +1265,7 @@ class ReplyItemGrpc extends StatelessWidget {
                   final res = await ReplyHttp.report(
                     rpid: rpid,
                     oid: oid,
+                    type: item.type.toInt(),
                     reasonType: reasonType,
                     reasonDesc: reasonDesc,
                     banUid: banUid,
@@ -1407,6 +1349,302 @@ class ReplyItemGrpc extends StatelessWidget {
             title: Text('检查评论', style: style),
           ),
       ],
+    );
+  }
+}
+
+class _MemoizedReplyBodyLayout extends StatefulWidget {
+  const _MemoizedReplyBodyLayout({
+    required this.pad,
+    required this.replyLevel,
+    required this.colorScheme,
+    required this.content,
+    required this.rawContent,
+    required this.replyControl,
+    required this.showTranslation,
+    required this.isUpTop,
+    required this.isNote,
+    required this.getTag,
+    required this.onViewImage,
+    required this.header,
+    required this.vote,
+    required this.actions,
+    required this.replies,
+    required this.divider,
+  });
+
+  final bool pad;
+  final int replyLevel;
+  final ColorScheme colorScheme;
+  final Content content;
+  final Content rawContent;
+  final ReplyControl replyControl;
+  final bool showTranslation;
+  final bool isUpTop;
+  final bool isNote;
+  final ValueGetter<String>? getTag;
+  final VoidCallback? onViewImage;
+  final Widget header;
+  final Widget? vote;
+  final Widget? actions;
+  final Widget? replies;
+  final Widget? divider;
+
+  @override
+  State<_MemoizedReplyBodyLayout> createState() =>
+      _MemoizedReplyBodyLayoutState();
+}
+
+class _MemoizedReplyBodyLayoutState extends State<_MemoizedReplyBodyLayout> {
+  InlineSpan? _cachedMessageSpan;
+  bool _hasTimeMatch = false;
+  int? _videoTimeLength;
+  bool _cachedEnableWordRe = ReplyItemGrpc.enableWordRe;
+  List<ImageModel>? _cachedPicArr;
+
+  static List<ImageModel>? _buildPicArr(Content content) {
+    final pics = content.pictures;
+    if (pics.isEmpty) {
+      return null;
+    }
+    return pics
+        .map(
+          (item) => ImageModel(
+            width: item.imgWidth,
+            height: item.imgHeight,
+            url: item.imgSrc,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedPicArr = _buildPicArr(widget.rawContent);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MemoizedReplyBodyLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    bool needsSpanRebuild =
+        !identical(oldWidget.content, widget.content) ||
+        oldWidget.showTranslation != widget.showTranslation ||
+        oldWidget.isUpTop != widget.isUpTop ||
+        oldWidget.isNote != widget.isNote ||
+        oldWidget.colorScheme.primary != widget.colorScheme.primary ||
+        oldWidget.colorScheme.secondary != widget.colorScheme.secondary ||
+        oldWidget.colorScheme.brightness != widget.colorScheme.brightness ||
+        _cachedEnableWordRe != ReplyItemGrpc.enableWordRe;
+
+    if (!needsSpanRebuild && _hasTimeMatch) {
+      final (_, currentVideoTimeLength) = ReplyItemGrpc._resolveVideoInfo(
+        widget.getTag,
+      );
+      if (currentVideoTimeLength != _videoTimeLength) {
+        needsSpanRebuild = true;
+      }
+    }
+
+    if (needsSpanRebuild) {
+      _cachedMessageSpan = null;
+    }
+
+    if (!identical(oldWidget.rawContent, widget.rawContent)) {
+      _cachedPicArr = _buildPicArr(widget.rawContent);
+    }
+  }
+
+  InlineSpan _buildFullMessageSpan(BuildContext context) {
+    final result = ReplyItemGrpc._buildMessage(
+      context,
+      widget.colorScheme,
+      widget.content,
+      widget.replyControl,
+      getTag: widget.getTag,
+    );
+    _hasTimeMatch = result.hasTimeMatch;
+    _videoTimeLength = result.videoTimeLength;
+    _cachedEnableWordRe = ReplyItemGrpc.enableWordRe;
+    if (!widget.isUpTop) {
+      return result.span;
+    }
+    return TextSpan(
+      children: [
+        const WidgetSpan(
+          alignment: .middle,
+          child: PBadge(
+            text: 'TOP',
+            size: .small,
+            isStack: false,
+            type: .line_primary,
+            fontSize: 9,
+            textScaleFactor: 1,
+          ),
+        ),
+        const TextSpan(text: ' ', style: TextStyle(height: 1)),
+        result.span,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    int? maxLines;
+    TextOverflow? overflow;
+    if (widget.replyLevel == 1) {
+      maxLines = 6;
+      overflow = .visible;
+    }
+
+    final messageSpan = _cachedMessageSpan ??= _buildFullMessageSpan(context);
+    final picArr = _cachedPicArr;
+
+    return ReplyLayout(
+      pad: widget.pad,
+      header: widget.header,
+      vote: widget.vote,
+      message: ManagedRichText.more(
+        maxLines: maxLines,
+        overflow: overflow,
+        primary: widget.colorScheme.primary,
+        style: const TextStyle(height: 1.75, fontSize: 14),
+        messageSpan,
+      ),
+      pictures: picArr != null
+          ? ImageGridView(
+              picArr: picArr,
+              onViewImage: widget.onViewImage,
+            )
+          : null,
+      actions: widget.actions,
+      replies: widget.replies,
+      divider: widget.divider,
+    );
+  }
+}
+
+class _MemoizedSubReplyText extends StatefulWidget {
+  const _MemoizedSubReplyText({
+    super.key,
+    required this.uname,
+    required this.mid,
+    required this.isUp,
+    required this.isRootParent,
+    required this.content,
+    required this.replyControl,
+    required this.isNote,
+    required this.colorScheme,
+    required this.getTag,
+  });
+
+  final String uname;
+  final Int64 mid;
+  final bool isUp;
+  final bool isRootParent;
+  final Content content;
+  final ReplyControl replyControl;
+  final bool isNote;
+  final ColorScheme colorScheme;
+  final ValueGetter<String>? getTag;
+
+  @override
+  State<_MemoizedSubReplyText> createState() => _MemoizedSubReplyTextState();
+}
+
+class _MemoizedSubReplyTextState extends State<_MemoizedSubReplyText> {
+  InlineSpan? _cachedSpan;
+  bool _hasTimeMatch = false;
+  int? _videoTimeLength;
+  bool _cachedEnableWordRe = ReplyItemGrpc.enableWordRe;
+
+  @override
+  void didUpdateWidget(covariant _MemoizedSubReplyText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    bool needsRebuild =
+        !identical(oldWidget.content, widget.content) ||
+        oldWidget.uname != widget.uname ||
+        oldWidget.mid != widget.mid ||
+        oldWidget.isUp != widget.isUp ||
+        oldWidget.isRootParent != widget.isRootParent ||
+        oldWidget.isNote != widget.isNote ||
+        oldWidget.colorScheme.primary != widget.colorScheme.primary ||
+        oldWidget.colorScheme.secondary != widget.colorScheme.secondary ||
+        oldWidget.colorScheme.brightness != widget.colorScheme.brightness ||
+        _cachedEnableWordRe != ReplyItemGrpc.enableWordRe;
+
+    if (!needsRebuild && _hasTimeMatch) {
+      final (_, currentVideoTimeLength) = ReplyItemGrpc._resolveVideoInfo(
+        widget.getTag,
+      );
+      if (currentVideoTimeLength != _videoTimeLength) {
+        needsRebuild = true;
+      }
+    }
+
+    if (needsRebuild) {
+      _cachedSpan = null;
+    }
+  }
+
+  InlineSpan _buildSpan(BuildContext context) {
+    final result = ReplyItemGrpc._buildMessage(
+      context,
+      widget.colorScheme,
+      widget.content,
+      widget.replyControl,
+      getTag: widget.getTag,
+    );
+    _hasTimeMatch = result.hasTimeMatch;
+    _videoTimeLength = result.videoTimeLength;
+    _cachedEnableWordRe = ReplyItemGrpc.enableWordRe;
+    final mid = widget.mid;
+    return TextSpan(
+      children: [
+        TextSpan(
+          text: widget.uname,
+          style: TextStyle(color: widget.colorScheme.primary),
+          recognizer: NoDeadlineTapGestureRecognizer()
+            ..onTap = () {
+              feedBack();
+              Get.toNamed('/member?mid=$mid');
+            },
+        ),
+        if (widget.isUp) ...[
+          const TextSpan(text: ' '),
+          const WidgetSpan(
+            alignment: .middle,
+            child: PBadge(
+              text: 'UP',
+              size: .small,
+              isStack: false,
+              fontSize: 9,
+              textScaleFactor: 1,
+            ),
+          ),
+          const TextSpan(text: ' '),
+        ],
+        if (widget.isRootParent)
+          const TextSpan(text: ': ')
+        else if (!widget.isUp)
+          const TextSpan(text: ' '),
+        result.span,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final span = _cachedSpan ??= _buildSpan(context);
+    return ManagedRichText.ellipsis(
+      style: TextStyle(
+        height: 1.6,
+        fontSize: 14,
+        color: widget.colorScheme.onSurface.withValues(alpha: 0.85),
+      ),
+      overflow: TextOverflow.ellipsis,
+      maxLines: 2,
+      span,
     );
   }
 }

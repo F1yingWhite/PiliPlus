@@ -118,7 +118,15 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                               borderRadius: Style.mdRadius,
                             ),
                           ),
-                          onPressed: WebDav().restore,
+                          onPressed: () async {
+                            final ok = await WebDav().restore();
+                            if (ok && mounted) {
+                              _uriCtr.text = Pref.webdavUri;
+                              _usernameCtr.text = Pref.webdavUsername;
+                              _passwordCtr.text = Pref.webdavPassword;
+                              _directoryCtr.text = Pref.webdavDirectory;
+                            }
+                          },
                           child: const Text('恢复设置'),
                         ),
                       ),
@@ -149,7 +157,11 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                   SettingBoxKey.webdavPassword: _passwordCtr.text,
                   SettingBoxKey.webdavDirectory: _directoryCtr.text,
                 });
-                if (!mounted || uri.isEmpty) {
+                if (uri.trim().isEmpty) {
+                  WebDav().resetClient();
+                  return;
+                }
+                if (!mounted) {
                   return;
                 }
                 final res = await WebDav().init();

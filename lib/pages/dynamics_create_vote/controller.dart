@@ -6,6 +6,7 @@ import 'package:PiliPlus/models/dynamics/vote_model.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/widgets.dart' show Text;
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 class CreateVoteController extends GetxController {
@@ -25,6 +26,7 @@ class CreateVoteController extends GetxController {
   late final end = now.copyWith(day: now.day + 90);
   late Rx<DateTime> endtime;
   final RxBool canCreate = false.obs;
+  bool _isSubmitting = false;
 
   void updateCanCreate() {
     if (type.value == 0) {
@@ -61,16 +63,20 @@ class CreateVoteController extends GetxController {
     if (isClosed) return;
     if (res case Success(:final response)) {
       key = Utils.generateRandomString(6);
-      title.value = response.title!;
+      title.value = response.title ?? '';
       desc.value = response.desc ?? '';
       type.value =
           response.options.firstOrNull?.imgUrl?.isNotEmpty == true ? 1 : 0;
-      options.value = response.options;
-      choiceCnt.value = response.choiceCnt!;
-      endtime.value = DateTime.fromMillisecondsSinceEpoch(
-        response.endTime! * 1000,
-      );
-      canCreate.value = true;
+      if (response.options.isNotEmpty) {
+        options.value = response.options;
+      }
+      choiceCnt.value = (response.choiceCnt ?? 1).clamp(1, options.length);
+      if (response.endTime case final endTime?) {
+        endtime.value = DateTime.fromMillisecondsSinceEpoch(
+          endTime * 1000,
+        );
+      }
+      updateCanCreate();
     } else {
       final ctx = Get.context;
       if (!isClosed && ctx != null && ctx.mounted) {
@@ -92,30 +98,41 @@ class CreateVoteController extends GetxController {
   }
 
   Future<void> onCreate() async {
-    final voteInfo = VoteInfo(
-      title: title.value,
-      desc: desc.value,
-      type: type.value,
-      duration: endtime.value.difference(now).inSeconds,
-      options: options,
-      onlyFansLevel: 0,
-      choiceCnt: choiceCnt.value,
-      votePublisher: Accounts.main.mid,
-      voteId: voteId,
-    );
-    final res = await (voteId == null
-        ? DynamicsHttp.createVote(voteInfo)
-        : DynamicsHttp.updateVote(voteInfo));
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      voteInfo.voteId = response;
-      Get.back(result: voteInfo);
-    } else {
-      res.toast();
+    if (_isSubmitting) return;
+    final duration = endtime.value.difference(DateTime.now()).inSeconds;
+    if (duration < 300) {
+      SmartDialog.showToast('投票截止时间至少选择5分钟之后');
+      return;
+    }
+    _isSubmitting = true;
+    try {
+      final voteInfo = VoteInfo(
+        title: title.value,
+        desc: desc.value,
+        type: type.value,
+        duration: duration,
+        options: options,
+        onlyFansLevel: 0,
+        choiceCnt: choiceCnt.value,
+        votePublisher: Accounts.main.mid,
+        voteId: voteId,
+      );
+      final res = await (voteId == null
+          ? DynamicsHttp.createVote(voteInfo)
+          : DynamicsHttp.updateVote(voteInfo));
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        voteInfo.voteId = response;
+        Get.back(result: voteInfo);
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isSubmitting = false;
     }
   }
 
-  Future<void> onUpload(int index, String path) async {
+  Future<void> onUpload(Option option, String path) async {
     final res = await MsgHttp.uploadBfs(
       path: path,
       category: 'daily',
@@ -123,12 +140,12 @@ class CreateVoteController extends GetxController {
     );
     if (isClosed) return;
     if (res case Success(:final response)) {
-      if (index >= 0 && index < options.length) {
-        options
-          ..[index].imgUrl = response.imageUrl
-          ..refresh();
-        updateCanCreate();
-      }
+      final idx = options.indexOf(option);
+      if (idx < 0) return;
+      options
+        ..[idx].imgUrl = response.imageUrl
+        ..refresh();
+      updateCanCreate();
     } else {
       res.toast();
     }

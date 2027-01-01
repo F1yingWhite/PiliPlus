@@ -87,7 +87,6 @@ class HorizontalMemberPageController
     lastAid = data.item?.lastOrNull?.param;
     loadingState.value = Success(data.item);
     isLoadPrevious = false;
-    page++;
     return true;
   }
 
@@ -119,20 +118,32 @@ class HorizontalMemberPageController
         includeCursor: page == 1 ? true : null,
       );
 
+  bool _isReloading = false;
+
   @override
-  Future<void> onRefresh() async {
-    assert(hasPrev);
-    if (isLoading) return;
+  Future<void> onRefresh() {
+    if (_isReloading) {
+      return queryData();
+    }
+    return _loadPrevious();
+  }
+
+  Future<void> _loadPrevious() async {
+    if (!hasPrev || isLoading) return;
     isLoadPrevious = true;
+    final gen = requestGen;
     try {
       await queryData();
     } finally {
-      isLoadPrevious = false;
+      if (gen == requestGen) {
+        isLoadPrevious = false;
+      }
     }
   }
 
   @override
   Future<void> onReload() {
+    isLoadPrevious = false;
     firstAid = null;
     lastAid = null;
     hasNext = true;
@@ -140,7 +151,12 @@ class HorizontalMemberPageController
     isEnd = false;
     page = 1;
     scrollController.jumpToTop();
-    return super.onReload();
+    _isReloading = true;
+    try {
+      return super.onReload();
+    } finally {
+      _isReloading = false;
+    }
   }
 
   void queryBySort() {

@@ -33,6 +33,7 @@ class _SuperChatPanelState extends DebounceStreamState<SuperChatPanel, bool>
     return Obx(
       () => ListView.separated(
         key: const PageStorageKey(_SuperChatPanelState),
+        addAutomaticKeepAlives: false,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         physics: platformClampingPhysics,
         itemCount: widget.controller.superChatMsg.length,

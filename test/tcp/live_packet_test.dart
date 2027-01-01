@@ -261,9 +261,19 @@ void main() {
       expect(received, isEmpty);
     });
 
-    test('auth ack (op=8) dispatches payload and close() cancels heartbeat timer', () {
+    test('auth ack (op=8) with code=0 starts heartbeat without dispatching and close() cancels timer', () {
+      var disconnects = 0;
+      final authStream = LiveMessageStream(
+        streamToken: 'test-token',
+        roomId: 1001,
+        uid: 42,
+        servers: const <String>[],
+        onDisconnect: () => disconnects++,
+      );
+      addTearDown(authStream.close);
+
       final received = <dynamic>[];
-      stream
+      authStream
         ..addEventListener(received.add)
         ..onData(
           _encodeJsonFrame(
@@ -273,11 +283,44 @@ void main() {
           ),
         );
 
-      expect(received, hasLength(1));
-      expect((received.single as Map)['code'], 0);
+      expect(received, isEmpty);
+      expect(disconnects, 0);
 
       // Closing must cancel the periodic heartbeat timer cleanly.
-      stream.close();
+      authStream.close();
+    });
+
+    test('auth ack (op=8) with non-zero code (-101) triggers disconnect without starting heartbeat', () {
+      var disconnects = 0;
+      final authStream = LiveMessageStream(
+        streamToken: 'test-token',
+        roomId: 1001,
+        uid: 42,
+        servers: const <String>[],
+        onDisconnect: () => disconnects++,
+      );
+      addTearDown(authStream.close);
+
+      final received = <dynamic>[];
+      authStream
+        ..addEventListener(received.add)
+        ..onData(
+          _encodeJsonFrame(
+            const <String, Object?>{'code': -101},
+            protocolVer: 1,
+            operationCode: 8,
+          ),
+        );
+
+      expect(received, isEmpty);
+      expect(disconnects, 1);
+
+      // Stream is now closed; subsequent packets must be ignored.
+      authStream.onData(
+        _encodeJsonFrame(const <String, Object?>{'cmd': 'AFTER_AUTH_FAIL'}),
+      );
+      expect(received, isEmpty);
+      expect(disconnects, 1);
     });
 
     test('survives malformed buffers and keeps dispatching subsequent valid packets', () {

@@ -30,6 +30,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 List<SettingsModel> get playSettings {
   unawaited(GStorage.ensureVideoBox());
@@ -122,11 +123,17 @@ List<SettingsModel> get playSettings {
     defaultVal: true,
   ),
   if (Platform.isAndroid)
-    const SwitchModel(
+    SwitchModel(
       title: '调节系统亮度',
-      leading: Icon(Icons.brightness_6_outlined),
+      subtitle: '需要授予“修改系统设置”权限',
+      leading: const Icon(Icons.brightness_6_outlined),
       setKey: SettingBoxKey.setSystemBrightness,
       defaultVal: false,
+      onChanged: (value) {
+        if (value) {
+          unawaited(_ensureSystemBrightnessPermission());
+        }
+      },
     ),
   const SwitchModel(
     title: '中间滑动进入/退出全屏',
@@ -259,7 +266,7 @@ List<SettingsModel> get playSettings {
   getVideoFilterSelectModel(
     title: '滑动快进/快退时长',
     subtitle: '从播放器一端滑到另一端的快进/快退时长',
-    suffix: Pref.useRelativeSlide ? '%' : 's',
+    getSuffix: () => Pref.useRelativeSlide ? '%' : 's',
     key: SettingBoxKey.sliderDuration,
     values: [25, 50, 90, 100],
     defaultValue: 90,
@@ -304,7 +311,7 @@ List<SettingsModel> get playSettings {
     title: '全屏 SuperChat 设置',
     subtitle: '全屏 SuperChat (醒目留言) 大小、不透明度、缩放设置',
     leading: const Icon(Icons.open_in_full),
-    onTap: (_, _) => Get.to(const FullScreenSc()),
+    onTap: (_, _) => Get.to(() => const FullScreenSc()),
   ),
   const SwitchModel(
     title: '竖屏扩大展示',
@@ -432,6 +439,24 @@ List<SettingsModel> get playSettings {
     defaultVal: false,
   ),
 ];
+}
+
+Future<void> _ensureSystemBrightnessPermission() async {
+  if (!Platform.isAndroid) return;
+  try {
+    final canChange =
+        await ScreenBrightnessPlatform.instance.canChangeSystemBrightness;
+    if (!canChange) {
+      SmartDialog.showToast('请授予修改系统设置权限');
+      double current = 0.5;
+      try {
+        current = await ScreenBrightnessPlatform.instance.system;
+      } catch (_) {}
+      await ScreenBrightnessPlatform.instance.setSystemScreenBrightness(
+        current,
+      );
+    }
+  } catch (_) {}
 }
 
 Future<void> _showSubtitleDialog(

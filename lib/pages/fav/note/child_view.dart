@@ -132,7 +132,8 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
           offset: _favNoteController.enableMultiSelect.value
               ? const Offset(0, -1)
               : Offset.zero,
-          duration: const Duration(milliseconds: 150),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           child: toolbarChild,
         ),
       ),

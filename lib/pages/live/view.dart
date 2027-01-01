@@ -39,6 +39,8 @@ class _LivePageState extends State<LivePage>
   final LiveController controller = Get.put(LiveController());
   late TextScaler textScaler;
   late ColorScheme colorScheme;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
+  double? _lastMainAxisExtent;
 
   @override
   bool get wantKeepAlive => true;
@@ -48,6 +50,17 @@ class _LivePageState extends State<LivePage>
     super.didChangeDependencies();
     textScaler = MediaQuery.textScalerOf(context);
     colorScheme = ColorScheme.of(context);
+    final mainAxisExtent = textScaler.scale(90);
+    if (_lastMainAxisExtent != mainAxisExtent) {
+      _lastMainAxisExtent = mainAxisExtent;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: mainAxisExtent,
+      );
+    }
   }
 
   @override
@@ -229,14 +242,6 @@ class _LivePageState extends State<LivePage>
       ),
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: textScaler.scale(90),
-  );
 
   Widget _buildBody(LoadingState<List?> loadingState) {
     return switch (loadingState) {

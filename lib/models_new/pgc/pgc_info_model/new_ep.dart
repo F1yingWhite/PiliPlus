@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class NewEp {
   String? desc;
   String? title;
@@ -5,7 +7,7 @@ class NewEp {
   NewEp({this.desc, this.title});
 
   factory NewEp.fromJson(Map<String, dynamic> json) => NewEp(
-    desc: json['desc'] as String?,
-    title: json['title'] as String?,
+    desc: safeToString(json['desc']),
+    title: safeToString(json['title']),
   );
 }

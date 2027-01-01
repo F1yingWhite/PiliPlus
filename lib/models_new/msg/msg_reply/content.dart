@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MsgReplyContent {
   int? subjectId;
   int? businessId;
@@ -19,13 +22,13 @@ class MsgReplyContent {
 
   factory MsgReplyContent.fromJson(Map<String, dynamic> json) {
     return MsgReplyContent(
-      subjectId: json['subject_id'] as int?,
-      businessId: json['business_id'] as int?,
-      business: json['business'] as String?,
-      nativeUri: json['native_uri'] as String?,
-      rootReplyContent: json['root_reply_content'] as String?,
-      sourceContent: json['source_content'] as String?,
-      targetReplyContent: json['target_reply_content'] as String?,
+      subjectId: safeToInt(json['subject_id']),
+      businessId: safeToInt(json['business_id']),
+      business: safeToString(json['business']),
+      nativeUri: safeToString(json['native_uri']),
+      rootReplyContent: safeToString(json['root_reply_content']),
+      sourceContent: safeToString(json['source_content']),
+      targetReplyContent: safeToString(json['target_reply_content']),
     );
   }
 }

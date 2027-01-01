@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class TribeInfo {
   String? id;
   String? title;
@@ -16,11 +18,11 @@ class TribeInfo {
   });
 
   factory TribeInfo.fromJson(Map<String, dynamic> json) => TribeInfo(
-    id: json['id'] as String?,
-    title: json['title'] as String?,
-    subTitle: json['sub_title'] as String?,
-    faceUrl: json['face_url'] as String?,
-    jumpUri: json['jump_uri'] as String?,
-    summary: json['summary'] as String?,
+    id: safeToString(json['id']),
+    title: safeToString(json['title']),
+    subTitle: safeToString(json['sub_title']),
+    faceUrl: safeToString(json['face_url']),
+    jumpUri: safeToString(json['jump_uri']),
+    summary: safeToString(json['summary']),
   );
 }

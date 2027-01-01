@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class BasicInfo {
   String? icon;
   String? title;
@@ -6,8 +8,8 @@ class BasicInfo {
   BasicInfo({this.icon, this.title, this.jumpUri});
 
   factory BasicInfo.fromJson(Map<String, dynamic> json) => BasicInfo(
-    icon: json['icon'] as String?,
-    title: json['title'] as String?,
-    jumpUri: json['jump_uri'] as String?,
+    icon: safeToString(json['icon']),
+    title: safeToString(json['title']),
+    jumpUri: safeToString(json['jump_uri']),
   );
 }

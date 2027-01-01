@@ -17,7 +17,8 @@ mixin PlayAllBtnMixin {
   Widget playAllBtn(VoidCallback onPlayAll) {
     return AnimatedSlide(
       offset: isPlayAll.value ? Offset.zero : const Offset(0.75, 0),
-      duration: const Duration(milliseconds: 120),
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
       child: GestureDetector(
         onHorizontalDragDown: (details) => dx = details.localPosition.dx,
         onHorizontalDragStart: (details) => setIsPlayAll(

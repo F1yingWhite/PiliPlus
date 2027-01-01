@@ -132,10 +132,10 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
 
   late double effectiveScrollOffset;
 
-  bool get floatingHeaderNeedsToBeUpdated {
+  bool floatingHeaderNeedsToBeUpdated(double childExtent) {
     return lastScrollOffset != null &&
         (constraints.scrollOffset < lastScrollOffset! ||
-            effectiveScrollOffset < child!.size.height);
+            effectiveScrollOffset < childExtent);
   }
 
   ScrollDirection? _lastStartedScrollDirection;
@@ -146,7 +146,16 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
 
   @override
   void performLayout() {
-    if (!floatingHeaderNeedsToBeUpdated) {
+    final RenderBox? child = this.child;
+    if (child == null) {
+      geometry = SliverGeometry.zero;
+      return;
+    }
+
+    child.layout(constraints.asBoxConstraints(), parentUsesSize: true);
+    final double childExtent = child.size.height;
+
+    if (!floatingHeaderNeedsToBeUpdated(childExtent)) {
       effectiveScrollOffset = constraints.scrollOffset;
     } else {
       double delta =
@@ -154,7 +163,6 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
           constraints.scrollOffset; // > 0 when the header is growing
       if (constraints.userScrollDirection == .forward ||
           _lastStartedScrollDirection == .forward) {
-        final childExtent = child!.size.height;
         if (effectiveScrollOffset > childExtent) {
           effectiveScrollOffset = childExtent; // The header is now just above the start edge of viewport.
         }
@@ -169,8 +177,6 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
       );
     }
 
-    child?.layout(constraints.asBoxConstraints(), parentUsesSize: true);
-    final childExtent = child!.size.height;
     final double paintExtent = childExtent - effectiveScrollOffset;
     final double layoutExtent = childExtent - constraints.scrollOffset;
     geometry = SliverGeometry(

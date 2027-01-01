@@ -1,15 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'dart:isolate' show Isolate, TransferableTypedData;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
 import 'package:PiliPlus/pages/my_reply/view.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
+import 'package:PiliPlus/pages/setting/pages/display_mode.dart'
+    show DisplayModeHelper;
+import 'package:PiliPlus/services/service_locator.dart'
+    show videoPlayerServiceHandler;
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/android/bindings.g.dart' show AndroidHelper;
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/global_data.dart';
@@ -19,6 +27,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:get/get.dart';
 
 typedef _ExportArchivePayload = ({
@@ -35,7 +44,7 @@ typedef _DecodedConfigArchive = ({
   bool hasFontFile,
 });
 
-Uint8List _encodeConfigArchive(_ExportArchivePayload payload) {
+TransferableTypedData _encodeConfigArchive(_ExportArchivePayload payload) {
   final archive = Archive();
   for (final entry in payload.entries.entries) {
     archive.addFile(ArchiveFile.string(entry.key, entry.value));
@@ -47,8 +56,8 @@ Uint8List _encodeConfigArchive(_ExportArchivePayload payload) {
       fontStream = InputFileStream(fontPath);
       archive.addFile(ArchiveFile.stream(payload.fontFileName, fontStream));
     }
-    final encoded = ZipEncoder().encode(archive);
-    return encoded is Uint8List ? encoded : Uint8List.fromList(encoded);
+    final bytes = ZipEncoder().encodeBytes(archive);
+    return TransferableTypedData.fromList([bytes]);
   } finally {
     fontStream?.closeSync();
   }
@@ -169,8 +178,28 @@ abstract final class ConfigArchive {
   /// 解压后总大小上限
   static const int _maxTotalBytes = 64 * 1024 * 1024;
 
-  static Future<void> export(OutputStream stream) async {
-    await GStorage.ensureDeferredBoxes();
+  static void syncAfterImport() {
+    if (Platform.isAndroid) {
+      AndroidHelper.updateDocProvider(Pref.enableDocProvider);
+      unawaited(DisplayModeHelper.applySavedMode());
+    }
+    videoPlayerServiceHandler?.enableBackgroundPlay = Pref.enableBackgroundPlay;
+    final binding = WidgetsBinding.instance;
+    if (binding is ScaledWidgetsFlutterBinding) {
+      binding.scaleFactor = Pref.uiScale;
+    }
+    GlobalData()
+      ..imgQuality = Pref.picQuality
+      ..dynamicsWaterfallFlow = Pref.dynamicsWaterfallFlow
+      ..showMedal = Pref.showMedal
+      ..refreshHorizontalScreen();
+  }
+
+  static Future<_ExportArchivePayload> _buildExportPayload() async {
+    await Future.wait<Object?>([
+      GStorage.ensureDeferredBoxes(),
+      GStorage.ensureReplyBox(force: true),
+    ]);
     final entries = <String, String>{
       settingFileName: GStorage.exportAllSettings(),
       accountFileName: _exportAccount(),
@@ -185,16 +214,26 @@ abstract final class ConfigArchive {
     // ignore: avoid_slow_async_io
     final hasFont = await FontUtils.fontFile.exists();
     entries[searchFileName] = _exportSearch();
-    entries[metaFileName] = _buildMeta(hasFont: hasFont);
-
-    final bytes = await compute(
-      _encodeConfigArchive,
-      (
-        entries: entries,
-        fontPath: hasFont ? FontUtils.fontFile.path : null,
-        fontFileName: fontFileName,
-      ),
+    entries[metaFileName] = _buildMeta(
+      hasFont: hasFont,
+      hasReply: reply != null,
     );
+
+    return (
+      entries: entries,
+      fontPath: hasFont ? FontUtils.fontFile.path : null,
+      fontFileName: fontFileName,
+    );
+  }
+
+  static Future<Uint8List> exportBytes() async {
+    final payload = await _buildExportPayload();
+    final transferable = await Isolate.run(() => _encodeConfigArchive(payload));
+    return transferable.materialize().asUint8List();
+  }
+
+  static Future<void> export(OutputStream stream) async {
+    final bytes = await exportBytes();
     stream.writeBytes(bytes);
   }
 
@@ -314,28 +353,29 @@ abstract final class ConfigArchive {
     return jsonEncode(list ?? const <String>[]);
   }
 
-  static String _buildMeta({required bool hasFont}) => jsonEncode({
-    'type': _type,
-    'formatVersion': const VersionCode.fromMajorMinor(
-      _majorVersion,
-      _minorVersion,
-    ),
-    'appName': Constants.appName,
-    'versionCode': BuildConfig.versionCode,
-    'versionName': BuildConfig.versionName,
-    'commitHash': BuildConfig.commitHash,
-    'buildTime': BuildConfig.buildTime,
-    'platform': DeviceUtils.platformName,
-    'exportTime': DateTime.now().toIso8601String(),
-    'files': [
-      settingFileName,
-      accountFileName,
-      blacklistFileName,
-      if (GStorage.reply != null) replyFileName,
-      searchFileName,
-      if (hasFont) fontFileName,
-    ],
-  });
+  static String _buildMeta({required bool hasFont, required bool hasReply}) =>
+      jsonEncode({
+        'type': _type,
+        'formatVersion': const VersionCode.fromMajorMinor(
+          _majorVersion,
+          _minorVersion,
+        ),
+        'appName': Constants.appName,
+        'versionCode': BuildConfig.versionCode,
+        'versionName': BuildConfig.versionName,
+        'commitHash': BuildConfig.commitHash,
+        'buildTime': BuildConfig.buildTime,
+        'platform': DeviceUtils.platformName,
+        'exportTime': DateTime.now().toIso8601String(),
+        'files': [
+          settingFileName,
+          accountFileName,
+          blacklistFileName,
+          if (hasReply) replyFileName,
+          searchFileName,
+          if (hasFont) fontFileName,
+        ],
+      });
 
   static Future<void> _importSettings(Map<String, dynamic> data) async {
     // 先校验结构，避免 clear 后 putAll 失败导致旧设置丢失
@@ -344,20 +384,39 @@ abstract final class ConfigArchive {
       throw ArgumentError('设置数据格式不正确');
     }
     await GStorage.importAllJsonSettings(data);
+    syncAfterImport();
   }
 
   static void _importBlacklist(List<dynamic> list) {
+    final newSet = Set<int>.from(list);
     // 就地覆盖，保持已有引用
     final set = GlobalData().blackMids
       ..clear()
-      ..addAll(Set<int>.from(list));
+      ..addAll(newSet);
     Pref.blackMids = set;
   }
 
   static Future<void> _importReply(List<dynamic> list) async {
-    final box = await GStorage.ensureReplyBox();
-    if (box == null) return;
-    await box.putAll(MyReply.json2ReplyProto(list));
+    final entries = MyReply.json2ReplyProto(list);
+    final box = await GStorage.ensureReplyBox(force: true);
+    if (box == null) {
+      throw StateError('无法打开历史评论存储');
+    }
+    final snapshot = Map<dynamic, Uint8List>.of(box.toMap());
+    await box.clear();
+    try {
+      if (entries.isNotEmpty) {
+        await box.putAll(entries);
+      }
+    } catch (_) {
+      try {
+        await box.clear();
+        if (snapshot.isNotEmpty) {
+          await box.putAll(snapshot);
+        }
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   static Future<void> _importSearch(List<dynamic> list) async {

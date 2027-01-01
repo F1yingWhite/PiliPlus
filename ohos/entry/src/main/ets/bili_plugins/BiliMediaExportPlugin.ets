@@ -19,6 +19,8 @@ import lazy { systemShare } from '@kit.ShareKit';
 const WRITE_RETRY_BYTES: number = 64 * 1024;
 const SHARE_CLEANUP_GRACE_MS: number = 10000;
 const SHARE_MAX_TTL_MS: number = 5 * 60 * 1000;
+const MAX_PICK_TOTAL_BYTES: number = 64 * 1024 * 1024;
+const MAX_PICKED_TEMP_FILES: number = 32;
 
 class ShareTempFileLease {
   readonly path: string;
@@ -113,6 +115,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
   onDetachedFromAbility(): void {
     this.abilityContext = null;
     this.clearLeases();
+    this.clearPickedTempFiles();
   }
 
   private clearLeases(): void {
@@ -128,6 +131,37 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     this.pickedTempFiles = [];
     for (let i: number = 0; i < files.length; i++) {
       fs.unlink(files[i]).catch((): void => {});
+    }
+  }
+
+  private prunePickedTempFiles(): void {
+    while (this.pickedTempFiles.length > MAX_PICKED_TEMP_FILES) {
+      const oldest: string | undefined = this.pickedTempFiles.shift();
+      if (oldest !== undefined) {
+        fs.unlink(oldest).catch((): void => {});
+      }
+    }
+  }
+
+  private async validateSourceFile(sourcePath: string): Promise<void> {
+    if (sourcePath.startsWith('file://')) {
+      let srcFile: fs.File | null = null;
+      try {
+        srcFile = await fs.open(sourcePath, fs.OpenMode.READ_ONLY);
+        const st: fs.Stat = await fs.stat(srcFile.fd);
+        if (!st.isFile()) {
+          throw new Error('Source path is not a regular file');
+        }
+      } finally {
+        if (srcFile !== null) {
+          try { await fs.close(srcFile); } catch (_) {}
+        }
+      }
+      return;
+    }
+    const st: fs.Stat = await fs.stat(sourcePath);
+    if (!st.isFile()) {
+      throw new Error('Source path is not a regular file');
     }
   }
 
@@ -172,6 +206,12 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
+    if (call.method === 'clearPickedTempFiles') {
+      this.clearPickedTempFiles();
+      this.replySuccess(result, true);
+      return;
+    }
+
     const ctx: common.UIAbilityContext | null = this.abilityContext;
     if (ctx === null) {
       if (call.method === 'pickFiles') {
@@ -344,6 +384,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     if (call.method === 'pickFiles') {
       const allowMultiple: boolean = call.argument('allowMultiple') === true;
       const withData: boolean = call.argument('withData') === true;
+      const rawType: Object | null | undefined = call.argument('type');
+      const fileType: string = typeof rawType === 'string' ? rawType.trim().toLowerCase() : 'any';
       const rawExts: Object | null = call.argument('allowedExtensions');
       const allowedExtensions: Array<string> = [];
       if (Array.isArray(rawExts)) {
@@ -355,7 +397,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
           }
         }
       }
-      this.pickFiles(ctx, allowMultiple, withData, allowedExtensions)
+      this.pickFiles(ctx, allowMultiple, withData, allowedExtensions, fileType)
         .then((files: Array<Record<string, Object>>): void => this.replySuccess(result, files))
         .catch((err: Object): void => this.replyError(result, 'PICK_FAILED', String(err)));
       return;
@@ -384,24 +426,47 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     return 'png';
   }
 
+  private sanitizeGalleryTitle(raw: string): string {
+    let cleaned: string = raw
+      .replace(/[\\\/:*?"'`<>|{}\[\].\r\n\t\x00-\x1f]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length > 64) {
+      let end: number = 64;
+      const lastCode: number = cleaned.charCodeAt(end - 1);
+      if (lastCode >= 0xD800 && lastCode <= 0xDBFF) {
+        end = 63;
+      }
+      cleaned = cleaned.substring(0, end).trim();
+    }
+    return cleaned.length > 0 ? cleaned : 'PiliPlus';
+  }
+
   private isUserCancelError(err: Object | null | undefined): boolean {
     if (err === null || err === undefined) return false;
     if (typeof err === 'object') {
       const rec: Record<string, Object> = err as Record<string, Object>;
-      const code: Object | undefined = rec['code'];
-      if (code === 14000011 || code === '14000011') {
-        return true;
-      }
       const message: Object | undefined = rec['message'];
       if (typeof message === 'string') {
         const lower: string = message.toLowerCase();
-        if (lower.includes('cancel') || lower.includes('user reject') || lower.includes('user denied')) {
+        if (
+          lower.includes('cancel') ||
+          lower.includes('user reject') ||
+          lower.includes('user denied') ||
+          message.includes('取消')
+        ) {
           return true;
         }
       }
     }
-    const text: string = String(err).toLowerCase();
-    return text.includes('14000011') || text.includes('cancel');
+    const rawText: string = String(err);
+    const text: string = rawText.toLowerCase();
+    return (
+      text.includes('cancel') ||
+      text.includes('user reject') ||
+      text.includes('user denied') ||
+      rawText.includes('取消')
+    );
   }
 
   private async requestGalleryCreationUri(
@@ -411,16 +476,17 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     ext: string,
     photoType: photoAccessHelper.PhotoType,
   ): Promise<string> {
+    const safeTitle: string = this.sanitizeGalleryTitle(title);
     if (typeof helper.showSingleAssetCreationDialogEx === 'function') {
       const setting: photoAccessHelper.CreationSetting = {
-        title: title,
+        title: safeTitle,
         fileNameExtension: ext,
         photoType: photoType,
       };
       return await helper.showSingleAssetCreationDialogEx(srcUri, setting, true);
     }
     const config: photoAccessHelper.PhotoCreationConfig = {
-      title: title,
+      title: safeTitle,
       fileNameExtension: ext,
       photoType: photoType,
     };
@@ -435,6 +501,8 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     title: string,
     isVideo: boolean,
   ): Promise<string | null> {
+    await this.validateSourceFile(sourcePath);
+    const isFileUri: boolean = sourcePath.startsWith('file://');
     let resolvedExt: string = ext;
     if (!isVideo) {
       let probeFile: fs.File | null = null;
@@ -454,12 +522,13 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
 
     let helper: photoAccessHelper.PhotoAccessHelper | null = null;
+    let srcFile: fs.File | null = null;
     let destFile: fs.File | null = null;
     try {
       helper = photoAccessHelper.getPhotoAccessHelper(ctx);
       let destUri: string = '';
       try {
-        const srcUri: string = fileUri.getUriFromPath(sourcePath);
+        const srcUri: string = isFileUri ? sourcePath : fileUri.getUriFromPath(sourcePath);
         const photoType: photoAccessHelper.PhotoType = isVideo
           ? photoAccessHelper.PhotoType.VIDEO
           : photoAccessHelper.PhotoType.IMAGE;
@@ -472,13 +541,23 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         throw new Error(String(err));
       }
       if (typeof destUri !== 'string' || destUri.length === 0) return null;
+      if (isFileUri) {
+        srcFile = await fs.open(sourcePath, fs.OpenMode.READ_ONLY);
+      }
       destFile = await fs.open(
         destUri,
         fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
       );
-      await fs.copyFile(sourcePath, destFile.fd);
+      if (srcFile !== null) {
+        await fs.copyFile(srcFile.fd, destFile.fd);
+      } else {
+        await fs.copyFile(sourcePath, destFile.fd);
+      }
       return destUri;
     } finally {
+      if (srcFile !== null) {
+        try { await fs.close(srcFile); } catch (_) {}
+      }
       if (destFile !== null) {
         try { await fs.close(destFile); } catch (_) {}
       }
@@ -488,8 +567,15 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
   }
 
+  private toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+      return bytes.buffer as ArrayBuffer;
+    }
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  }
+
   private async writeBytesToPath(path: string, bytes: Uint8Array): Promise<void> {
-    const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const data: ArrayBuffer = this.toArrayBuffer(bytes);
     await this.writeFileChunked(path, data);
   }
 
@@ -610,10 +696,20 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       description: description,
     });
     const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
-    await controller.show(ctx, {
-      selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: isUrl ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
-    });
+    try {
+      await controller.show(ctx, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: isUrl ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
+      });
+    } catch (err) {
+      if (this.isUserCancelError(err)) {
+        return false;
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     return true;
   }
 
@@ -633,7 +729,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     this.activeLeases.add(lease);
     let handedToSystem: boolean = false;
     try {
-      const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const data: ArrayBuffer = this.toArrayBuffer(bytes);
       await this.writeFileChunked(tempPath, data);
       if (lease.isRemoved() || this.abilityContext !== ctx) {
         return false;
@@ -650,10 +746,20 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       });
       const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
       lease.attach(controller);
-      await controller.show(ctx, {
-        selectionMode: systemShare.SelectionMode.SINGLE,
-        previewMode: systemShare.SharePreviewMode.DETAIL,
-      });
+      try {
+        await controller.show(ctx, {
+          selectionMode: systemShare.SelectionMode.SINGLE,
+          previewMode: systemShare.SharePreviewMode.DETAIL,
+        });
+      } catch (err) {
+        if (this.isUserCancelError(err)) {
+          return false;
+        }
+        if (err instanceof Error) {
+          throw err;
+        }
+        throw new Error(String(err));
+      }
       handedToSystem = true;
       return true;
     } finally {
@@ -670,6 +776,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     filePath: string,
     title: string,
   ): Promise<boolean> {
+    await this.validateSourceFile(filePath);
     const uri: string = filePath.startsWith('file://') ? filePath : fileUri.getUriFromPath(filePath);
     const slashIndex: number = filePath.lastIndexOf('/');
     const baseName: string = slashIndex >= 0 ? filePath.substring(slashIndex + 1) : filePath;
@@ -685,10 +792,20 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       thumbnailUri: isImage ? uri : undefined,
     });
     const controller: systemShare.ShareController = new systemShare.ShareController(sharedData);
-    await controller.show(ctx, {
-      selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: isImage ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
-    });
+    try {
+      await controller.show(ctx, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: isImage ? systemShare.SharePreviewMode.DETAIL : systemShare.SharePreviewMode.DEFAULT,
+      });
+    } catch (err) {
+      if (this.isUserCancelError(err)) {
+        return false;
+      }
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(String(err));
+    }
     return true;
   }
 
@@ -751,18 +868,41 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     return truncated.length > 0 ? truncated : 'file';
   }
 
+  private resolveFileTypeSuffixFilters(fileType: string): Array<string> {
+    if (fileType === 'image') {
+      return ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic', '.heif', '.avif'];
+    }
+    if (fileType === 'video') {
+      return ['.mp4', '.mkv', '.mov', '.webm', '.m4v', '.avi', '.flv', '.ts', '.3gp'];
+    }
+    if (fileType === 'audio') {
+      return ['.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus', '.wma', '.amr'];
+    }
+    if (fileType === 'media') {
+      return [
+        '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic', '.heif', '.avif',
+        '.mp4', '.mkv', '.mov', '.webm', '.m4v', '.avi', '.flv', '.ts', '.3gp',
+      ];
+    }
+    return [];
+  }
+
   private async pickFiles(
     ctx: common.UIAbilityContext,
     allowMultiple: boolean,
     withData: boolean,
     allowedExtensions: Array<string>,
+    fileType: string,
   ): Promise<Array<Record<string, Object>>> {
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
     this.sweepOrphanTempFiles(ctx).catch((): void => {});
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.maxSelectNumber = allowMultiple ? 20 : 1;
-    if (allowedExtensions.length > 0) {
-      options.fileSuffixFilters = allowedExtensions;
+    const effectiveFilters: Array<string> = allowedExtensions.length > 0
+      ? allowedExtensions
+      : this.resolveFileTypeSuffixFilters(fileType);
+    if (effectiveFilters.length > 0) {
+      options.fileSuffixFilters = effectiveFilters;
     }
     let uris: Array<string> = [];
     try {
@@ -776,6 +916,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     }
     const out: Array<Record<string, Object>> = [];
     const createdPaths: Array<string> = [];
+    let totalDataBytes: number = 0;
     try {
       for (let i: number = 0; i < uris.length; i++) {
         const rawUri: string = uris[i];
@@ -823,7 +964,11 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
         };
         if (withData && fileSize === 0) {
           entry['bytes'] = new Uint8Array(0);
-        } else if (withData && fileSize > 0 && fileSize <= 64 * 1024 * 1024) {
+        } else if (
+          withData &&
+          fileSize > 0 &&
+          totalDataBytes + fileSize <= MAX_PICK_TOTAL_BYTES
+        ) {
           let rf: fs.File | null = null;
           try {
             rf = await fs.open(destPath, fs.OpenMode.READ_ONLY);
@@ -838,14 +983,18 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
               outBytes.set(new Uint8Array(chunkBuf, 0, n), totalRead);
               totalRead += n;
             }
-            entry['bytes'] = totalRead === fileSize ? outBytes : outBytes.subarray(0, totalRead);
+            const actualBytes: Uint8Array = totalRead === fileSize
+              ? outBytes
+              : outBytes.subarray(0, totalRead);
+            entry['bytes'] = actualBytes;
+            totalDataBytes += actualBytes.byteLength;
           } finally {
             if (rf !== null) { try { await fs.close(rf); } catch (_) {} }
           }
         }
         out.push(entry);
       }
-      if (this.detached) {
+      if (this.detached || this.abilityContext !== ctx) {
         for (let i: number = 0; i < createdPaths.length; i++) {
           try { await fs.unlink(createdPaths[i]); } catch (_) {}
         }
@@ -854,6 +1003,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       for (let i: number = 0; i < createdPaths.length; i++) {
         this.pickedTempFiles.push(createdPaths[i]);
       }
+      this.prunePickedTempFiles();
       return out;
     } catch (err) {
       for (let i: number = 0; i < createdPaths.length; i++) {
@@ -872,6 +1022,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
     fileName: string,
     suffix: string,
   ): Promise<boolean> {
+    await this.validateSourceFile(sourcePath);
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
     const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
     options.newFileNames = [fileName];
@@ -887,15 +1038,29 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       throw new Error(String(err));
     }
     if (targets.length === 0) return false;
-    const targetFile: fs.File = await fs.open(
-      targets[0],
-      fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
-    );
+    let srcFile: fs.File | null = null;
+    let targetFile: fs.File | null = null;
     try {
-      await fs.copyFile(sourcePath, targetFile.fd);
+      if (sourcePath.startsWith('file://')) {
+        srcFile = await fs.open(sourcePath, fs.OpenMode.READ_ONLY);
+      }
+      targetFile = await fs.open(
+        targets[0],
+        fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC,
+      );
+      if (srcFile !== null) {
+        await fs.copyFile(srcFile.fd, targetFile.fd);
+      } else {
+        await fs.copyFile(sourcePath, targetFile.fd);
+      }
       return true;
     } finally {
-      try { await fs.close(targetFile); } catch (_) {}
+      if (srcFile !== null) {
+        try { await fs.close(srcFile); } catch (_) {}
+      }
+      if (targetFile !== null) {
+        try { await fs.close(targetFile); } catch (_) {}
+      }
     }
   }
 
@@ -920,7 +1085,7 @@ export class BiliMediaExportPlugin implements FlutterPlugin, AbilityAware, Metho
       throw new Error(String(err));
     }
     if (targets.length === 0 || targets[0].length === 0) return null;
-    const data: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const data: ArrayBuffer = this.toArrayBuffer(bytes);
     await this.writeFileChunked(targets[0], data);
     return targets[0];
   }

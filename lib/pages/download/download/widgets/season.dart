@@ -47,74 +47,77 @@ class SeasonInfoItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
 
-    void onLongPress() => enableMultiSelect
-        ? null
-        : showDialog(
-            context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: Clip.hardEdge,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    showConfirmDialog(
-                      context: context,
-                      title: const Text('确定删除？'),
-                      onConfirm: () async {
-                        for (final pageInfo in season.pages) {
-                          await GStorage.watchProgress.deleteAll(
-                            pageInfo.entries.map((e) => e.cid.toString()),
-                          );
-                          await downloadService.deletePage(
-                            pageDirPath: pageInfo.dirPath,
-                            refresh: false,
-                          );
-                        }
-                        downloadService.flagNotifier.refresh();
-                      },
-                    );
+    void onLongPress() {
+      if (enableMultiSelect) return;
+      final hostContext = context;
+      showDialog(
+        context: hostContext,
+        builder: (_) => SimpleDialog(
+          clipBehavior: Clip.hardEdge,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                if (!hostContext.mounted) return;
+                showConfirmDialog(
+                  context: hostContext,
+                  title: const Text('确定删除？'),
+                  onConfirm: () async {
+                    for (final pageInfo in season.pages) {
+                      await GStorage.watchProgress.deleteAll(
+                        pageInfo.entries.map((e) => e.cid.toString()),
+                      );
+                      await downloadService.deletePage(
+                        pageDirPath: pageInfo.dirPath,
+                        refresh: false,
+                      );
+                    }
+                    downloadService.flagNotifier.refresh();
                   },
-                  child: const Text('删除'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonDm(season);
-                  },
-                  child: const Text('更新弹幕'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonSeg(season);
-                  },
-                  child: const Text('更新片段'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonSeasonInfo(season);
-                  },
-                  child: const Text('更新合集信息'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonVolume(season);
-                  },
-                  child: const Text('更新音量均衡'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonPlayInfo(season);
-                  },
-                  child: const Text('更新字幕、分段信息'),
-                ),
-              ],
+                );
+              },
+              child: const Text('删除'),
             ),
-          );
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updateSeasonDm(season);
+              },
+              child: const Text('更新弹幕'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updateSeasonSeg(season);
+              },
+              child: const Text('更新片段'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updateSeasonSeasonInfo(season);
+              },
+              child: const Text('更新合集信息'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updateSeasonVolume(season);
+              },
+              child: const Text('更新音量均衡'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updateSeasonPlayInfo(season);
+              },
+              child: const Text('更新字幕、分段信息'),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Material(
       type: MaterialType.transparency,

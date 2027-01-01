@@ -10,15 +10,20 @@ typedef MusicRecommendArgs = ({String id, MusicDetail item});
 class MusicRecommendController
     extends CommonListController<List<BgmRecommend>?, BgmRecommend> {
   late final String musicId;
-  late final MusicDetail musicDetail;
+  MusicDetail? musicDetail;
 
   @override
   void onInit() {
     super.onInit();
-    final MusicRecommendArgs args = Get.arguments;
-    musicId = args.id;
-    musicDetail = args.item;
-    queryData();
+    final args = Get.arguments;
+    if (args is MusicRecommendArgs) {
+      musicId = args.id;
+      musicDetail = args.item;
+      queryData();
+    } else {
+      musicId = '';
+      loadingState.value = const Error('参数错误');
+    }
   }
 
   @override
@@ -27,6 +32,10 @@ class MusicRecommendController
   }
 
   @override
-  Future<LoadingState<List<BgmRecommend>?>> customGetData() =>
-      MusicHttp.bgmRecommend(musicId);
+  Future<LoadingState<List<BgmRecommend>?>> customGetData() {
+    if (musicId.isEmpty) {
+      return Future.syncValue(const Error('参数错误'));
+    }
+    return MusicHttp.bgmRecommend(musicId);
+  }
 }

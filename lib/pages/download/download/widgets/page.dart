@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:collection/collection.dart';
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,71 +48,75 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    final firstEntry = pageInfo.entries.firstOrNull;
 
-    void onLongPress() => enableMultiSelect
-        ? null
-        : showDialog(
-            context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: Clip.hardEdge,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    showConfirmDialog(
-                      context: context,
-                      title: const Text('确定删除？'),
-                      onConfirm: () async {
-                        await GStorage.watchProgress.deleteAll(
-                          pageInfo.entries.map((e) => e.cid.toString()),
-                        );
-                        downloadService.deletePage(
-                          pageDirPath: pageInfo.dirPath,
-                        );
-                      },
+    void onLongPress() {
+      if (enableMultiSelect) return;
+      final hostContext = context;
+      showDialog(
+        context: hostContext,
+        builder: (_) => SimpleDialog(
+          clipBehavior: Clip.hardEdge,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                if (!hostContext.mounted) return;
+                showConfirmDialog(
+                  context: hostContext,
+                  title: const Text('确定删除？'),
+                  onConfirm: () async {
+                    await GStorage.watchProgress.deleteAll(
+                      pageInfo.entries.map((e) => e.cid.toString()),
+                    );
+                    downloadService.deletePage(
+                      pageDirPath: pageInfo.dirPath,
                     );
                   },
-                  child: const Text('删除'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageDm(pageInfo);
-                  },
-                  child: const Text('更新弹幕'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageSeg(pageInfo);
-                  },
-                  child: const Text('更新片段'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageSeasonInfo(pageInfo);
-                  },
-                  child: const Text('更新合集信息'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageVolume(pageInfo);
-                  },
-                  child: const Text('更新音量均衡'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePagePlayInfo(pageInfo);
-                  },
-                  child: const Text('更新字幕、分段信息'),
-                ),
-              ],
+                );
+              },
+              child: const Text('删除'),
             ),
-          );
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updatePageDm(pageInfo);
+              },
+              child: const Text('更新弹幕'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updatePageSeg(pageInfo);
+              },
+              child: const Text('更新片段'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updatePageSeasonInfo(pageInfo);
+              },
+              child: const Text('更新合集信息'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updatePageVolume(pageInfo);
+              },
+              child: const Text('更新音量均衡'),
+            ),
+            DialogOption(
+              onPressed: () {
+                Get.back();
+                updatePagePlayInfo(pageInfo);
+              },
+              child: const Text('更新字幕、分段信息'),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Material(
       type: MaterialType.transparency,
@@ -190,7 +195,7 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            '${pageInfo.entries.fold(0, (p, n) => p + n.totalBytes).formatSize}  ${pageInfo.entries.first.ownerName ?? ""}',
+                            '${pageInfo.entries.fold(0, (p, n) => p + n.totalBytes).formatSize}  ${firstEntry?.ownerName ?? ""}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -200,7 +205,7 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                             ),
                           ),
                         ),
-                        pageInfo.entries.first.moreBtn(colorScheme),
+                        ?firstEntry?.moreBtn(colorScheme),
                       ],
                     ),
                   ],

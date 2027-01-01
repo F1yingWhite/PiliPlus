@@ -50,12 +50,26 @@ Widget videoSeasonWidget(
           Stack(
             clipBehavior: Clip.none,
             children: [
-              AspectRatio(
-                aspectRatio: Style.aspectRatio,
-                child: NetworkImgLayer.adaptive(
-                  src: cover,
-                  quality: 40,
-                ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (!constraints.hasBoundedWidth ||
+                      constraints.maxWidth <= 0) {
+                    return AspectRatio(
+                      aspectRatio: Style.aspectRatio,
+                      child: NetworkImgLayer.adaptive(
+                        src: cover,
+                        quality: 40,
+                      ),
+                    );
+                  }
+                  final width = constraints.maxWidth;
+                  return NetworkImgLayer(
+                    src: cover,
+                    width: width,
+                    height: width / Style.aspectRatio,
+                    quality: 40,
+                  );
+                },
               ),
               if (video.badge?.text case final badge?)
                 PBadge(

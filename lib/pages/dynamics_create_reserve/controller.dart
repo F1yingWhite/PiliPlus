@@ -14,6 +14,7 @@ class CreateReserveController extends GetxController {
   late final Rx<DateTime> date;
   late final end = now.copyWith(day: now.day + 90);
   final RxBool canCreate = false.obs;
+  bool _isSubmitting = false;
 
   @override
   void onInit() {
@@ -33,41 +34,50 @@ class CreateReserveController extends GetxController {
     if (isClosed) return;
     if (res case Success(:final response)) {
       key = Utils.generateRandomString(6);
-      title.value = response.title!;
-      date.value = DateTime.fromMillisecondsSinceEpoch(
-        response.livePlanStartTime! * 1000,
-      );
-      canCreate.value = true;
+      title.value = response.title ?? '';
+      if (response.livePlanStartTime case final startTime?) {
+        date.value = DateTime.fromMillisecondsSinceEpoch(
+          startTime * 1000,
+        );
+      }
+      updateCanCreate();
     } else {
       res.toast();
     }
   }
 
   Future<void> onCreate() async {
-    final livePlanStartTime = date.value.millisecondsSinceEpoch ~/ 1000;
-    final res = sid == null
-        ? await DynamicsHttp.createReserve(
+    if (_isSubmitting) return;
+    _isSubmitting = true;
+    try {
+      final livePlanStartTime = date.value.millisecondsSinceEpoch ~/ 1000;
+      final sid = this.sid;
+      final res = sid == null
+          ? await DynamicsHttp.createReserve(
+              title: title.value,
+              subType: subType.value,
+              livePlanStartTime: livePlanStartTime,
+            )
+          : await DynamicsHttp.updateReserve(
+              sid: sid,
+              subType: subType.value,
+              title: title.value,
+              livePlanStartTime: livePlanStartTime,
+            );
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        Get.back(
+          result: ReserveInfoData(
+            id: response,
             title: title.value,
-            subType: subType.value,
             livePlanStartTime: livePlanStartTime,
-          )
-        : await DynamicsHttp.updateReserve(
-            sid: sid!,
-            subType: subType.value,
-            title: title.value,
-            livePlanStartTime: livePlanStartTime,
-          );
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      Get.back(
-        result: ReserveInfoData(
-          id: response,
-          title: title.value,
-          livePlanStartTime: livePlanStartTime,
-        ),
-      );
-    } else {
-      res.toast();
+          ),
+        );
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isSubmitting = false;
     }
   }
 }

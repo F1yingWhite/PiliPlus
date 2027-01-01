@@ -299,9 +299,10 @@ class MainController extends GetxController
     final currentNav = navigationBars[value];
     if (value != selectedIndex.value) {
       selectedIndex.value = value;
+      resetBars();
       if (mainTabBarView) {
         controller.animateTo(value);
-      } else {
+      } else if (controller.hasClients) {
         controller.jumpToPage(value);
       }
       if (currentNav == NavigationBarType.home) {
@@ -331,6 +332,12 @@ class MainController extends GetxController
       }
       _lastSelectTime = now;
     }
+  }
+
+  void resetBars() {
+    barOffset?.value = 0.0;
+    showBottomBar?.value = true;
+    setSearchBar();
   }
 
   void setSearchBar() {

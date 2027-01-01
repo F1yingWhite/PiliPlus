@@ -20,10 +20,17 @@ class MusicRecommendPage extends StatefulWidget {
 
 class _MusicRecommendPageState extends State<MusicRecommendPage>
     with GridMixin {
-  final MusicRecommendController _controller = Get.putOrFind(
-    MusicRecommendController.new,
-    tag: (Get.arguments as MusicRecommendArgs).id,
-  );
+  late final MusicRecommendController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final args = Get.arguments;
+    _controller = Get.putOrFind(
+      MusicRecommendController.new,
+      tag: args is MusicRecommendArgs ? args.id : null,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,32 +78,34 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
     final info = _controller.musicDetail;
     return SliverAppBar(
       pinned: true,
-      title: Row(
-        spacing: 12,
-        children: [
-          NetworkImgLayer(
-            width: 40,
-            height: 40,
-            src: info.mvCover,
-            type: .avatar,
-          ),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: .center,
-              crossAxisAlignment: .start,
+      title: info == null
+          ? null
+          : Row(
+              spacing: 12,
               children: [
-                Text(
-                  info.musicTitle ?? '',
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: const TextStyle(fontSize: 16),
+                NetworkImgLayer(
+                  width: 40,
+                  height: 40,
+                  src: info.mvCover,
+                  type: .avatar,
                 ),
-                Obx(_countBuilder),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: .center,
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        info.musicTitle ?? '',
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      Obx(_countBuilder),
+                    ],
+                  ),
+                ),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 

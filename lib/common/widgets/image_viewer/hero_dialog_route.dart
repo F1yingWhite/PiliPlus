@@ -34,7 +34,14 @@ class HeroDialogRoute<T> extends PageRoute<T> {
   @override
   Color? get barrierColor => null;
 
-  static final _fadeTween = CurveTween(curve: Curves.easeOutCubic);
+  CurvedAnimation? _curvedAnimation;
+
+  @override
+  void dispose() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
+    super.dispose();
+  }
 
   @override
   Widget buildTransitions(
@@ -43,8 +50,16 @@ class HeroDialogRoute<T> extends PageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
+    if (_curvedAnimation == null || _curvedAnimation!.parent != animation) {
+      _curvedAnimation?.dispose();
+      _curvedAnimation = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+    }
     return FadeTransition(
-      opacity: animation.drive(_fadeTween),
+      opacity: _curvedAnimation!,
       child: child,
     );
   }

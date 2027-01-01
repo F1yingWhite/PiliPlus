@@ -123,7 +123,7 @@ void main() {
       },
     );
 
-    test('negative and non-finite timestamps clamp to 00:00:00.000 / ,000', () {
+    test('negative finite timestamps clamp to 00:00:00.000 / ,000 while non-finite entries are skipped', () {
       final entries = <Map<String, Object>>[
         {'from': -10.5, 'to': -0.001, 'content': 'neg'},
         {'from': double.nan, 'to': double.infinity, 'content': 'non-finite'},
@@ -135,11 +135,7 @@ void main() {
         vtt,
         'WEBVTT\n\n'
         '00:00:00.000 --> 00:00:00.000\n'
-        'neg\n\n'
-        '00:00:00.000 --> 00:00:00.000\n'
-        'non-finite\n\n'
-        '00:00:00.000 --> 00:00:01.250\n'
-        'neg-inf',
+        'neg',
       );
 
       final srt = SubtitleUtils.json2Srt(entries);
@@ -147,17 +143,11 @@ void main() {
         srt,
         '1\n'
         '00:00:00,000 --> 00:00:00,000\n'
-        'neg\n\n'
-        '2\n'
-        '00:00:00,000 --> 00:00:00,000\n'
-        'non-finite\n\n'
-        '3\n'
-        '00:00:00,000 --> 00:00:01,250\n'
-        'neg-inf',
+        'neg',
       );
     });
 
-    test('malformed entries are skipped or handled cleanly without crashing', () {
+    test('malformed and empty-content entries are skipped cleanly without crashing', () {
       final list = <Object?>[
         null,
         123,
@@ -173,8 +163,6 @@ void main() {
       expect(
         vtt,
         'WEBVTT\n\n'
-        '00:00:01.000 --> 00:00:02.000\n'
-        '\n\n'
         '00:00:02.500 --> 00:00:04.000\n'
         'valid line',
       );
@@ -183,9 +171,6 @@ void main() {
       expect(
         srt,
         '1\n'
-        '00:00:01,000 --> 00:00:02,000\n'
-        '\n\n'
-        '2\n'
         '00:00:02,500 --> 00:00:04,000\n'
         'valid line',
       );

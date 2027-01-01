@@ -103,24 +103,30 @@ class SubVideoCardH extends StatelessWidget {
           ),
           Text(
             DateFormatUtils.dateFormat(videoItem.pubtime),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12,
               color: Theme.of(context).colorScheme.outline,
             ),
           ),
           const SizedBox(height: 3),
-          Row(
-            spacing: 8,
-            children: [
-              StatWidget(
-                type: StatType.play,
-                value: videoItem.cntInfo?.play,
-              ),
-              StatWidget(
-                type: StatType.danmaku,
-                value: videoItem.cntInfo?.danmaku,
-              ),
-            ],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              spacing: 8,
+              children: [
+                StatWidget(
+                  type: StatType.play,
+                  value: videoItem.cntInfo?.play,
+                ),
+                StatWidget(
+                  type: StatType.danmaku,
+                  value: videoItem.cntInfo?.danmaku,
+                ),
+              ],
+            ),
           ),
         ],
       ),

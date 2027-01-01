@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class NewEp {
   String? indexShow;
 
@@ -6,6 +8,6 @@ class NewEp {
   });
 
   factory NewEp.fromJson(Map<String, dynamic> json) => NewEp(
-    indexShow: json['index_show'] as String?,
+    indexShow: safeToString(json['index_show']),
   );
 }

@@ -57,9 +57,36 @@ abstract final class BiliStreamEngine {
     _sessionFailoverAttempts.clear();
   }
 
+  static const int _minValidDeadlineSec = 1000000000;
+
   static bool _isExpiredSignatureError(String errorEvent) {
     final withoutUrls = errorEvent.replaceAll(_httpUrlRe, '');
     return _expiredSignatureRe.hasMatch(withoutUrls);
+  }
+
+  static bool _isUrlDeadlineExpired(
+    String url,
+    int nowSec, {
+    int depth = 0,
+  }) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    final deadlineStr = uri.queryParameters['deadline'];
+    if (deadlineStr != null && deadlineStr.isNotEmpty) {
+      final deadline = int.tryParse(deadlineStr);
+      if (deadline != null &&
+          deadline >= _minValidDeadlineSec &&
+          nowSec >= deadline - 5) {
+        return true;
+      }
+    }
+    if (depth < 4) {
+      final innerUrl = uri.queryParameters['url'];
+      if (innerUrl != null && innerUrl.isNotEmpty && innerUrl != url) {
+        return _isUrlDeadlineExpired(innerUrl, nowSec, depth: depth + 1);
+      }
+    }
+    return false;
   }
 
   static String _pathKey(String url, {int depth = 0}) {
@@ -293,6 +320,27 @@ abstract final class BiliStreamEngine {
     final currentList = player.current;
     if (currentList.isEmpty) return fallbackRefresh();
     final currentMedia = currentList.last;
+    final currentUri = currentMedia.uri;
+
+    // Extract failing URL from mpv error message if present.
+    final failedUrlMatch = _httpUrlRe.firstMatch(errorEvent);
+    final failedUrlFromError = failedUrlMatch?.group(0);
+
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final hasExpiredDeadline =
+        (failedUrlFromError != null &&
+            _isUrlDeadlineExpired(failedUrlFromError, nowSec)) ||
+        _extractUrlsFromUri(
+          currentUri,
+        ).any((u) => _isUrlDeadlineExpired(u, nowSec));
+    if (hasExpiredDeadline) {
+      if (kDebugMode) {
+        debugPrint(
+          '[BiliStream] Expired CDN URL deadline, delegating to fallbackRefresh',
+        );
+      }
+      return fallbackRefresh();
+    }
 
     final sessionKey = _pathKey(dataSource.videoSource);
     final tried = _sessionTriedHosts.remove(sessionKey) ?? <String>{};
@@ -314,9 +362,6 @@ abstract final class BiliStreamEngine {
       return null;
     }
 
-    // Extract failing URL from mpv error message if present.
-    final failedUrlMatch = _httpUrlRe.firstMatch(errorEvent);
-    final failedUrlFromError = failedUrlMatch?.group(0);
     String? failedHostFromError;
     if (failedUrlFromError != null) {
       final host = Uri.tryParse(failedUrlFromError)?.host.toLowerCase();
@@ -327,7 +372,6 @@ abstract final class BiliStreamEngine {
       }
     }
 
-    final currentUri = currentMedia.uri;
     final rewrittenUri = _rewriteMediaUri(
       currentUri,
       tried,
@@ -390,6 +434,42 @@ abstract final class BiliStreamEngine {
     return player.open(nextMedia, play: true);
   }
 
+  /// Advances from UTF-16 index [start] in [text] by exactly [byteLen] UTF-8
+  /// bytes (matching mpv EDL `%<len>%` byte-length framing). Returns the
+  /// resulting UTF-16 end index, or `null` if [byteLen] is negative, exceeds
+  /// remaining bytes, or splits a multi-byte character.
+  static int? _advanceUtf8Bytes(String text, int start, int byteLen) {
+    if (byteLen < 0) return null;
+    var idx = start;
+    var remaining = byteLen;
+    while (remaining > 0) {
+      if (idx >= text.length) return null;
+      final unit = text.codeUnitAt(idx);
+      final int charBytes;
+      final int charUnits;
+      if (unit <= 0x7F) {
+        charBytes = 1;
+        charUnits = 1;
+      } else if (unit <= 0x7FF) {
+        charBytes = 2;
+        charUnits = 1;
+      } else if (unit >= 0xD800 &&
+          unit <= 0xDBFF &&
+          idx + 1 < text.length &&
+          (text.codeUnitAt(idx + 1) & 0xFC00) == 0xDC00) {
+        charBytes = 4;
+        charUnits = 2;
+      } else {
+        charBytes = 3;
+        charUnits = 1;
+      }
+      if (charBytes > remaining) return null;
+      remaining -= charBytes;
+      idx += charUnits;
+    }
+    return idx;
+  }
+
   static List<String> _extractUrlsFromUri(String mediaUri) {
     if (!mediaUri.startsWith('edl://')) return <String>[mediaUri];
     final out = <String>[];
@@ -399,12 +479,13 @@ abstract final class BiliStreamEngine {
       if (m != null) {
         final len = int.tryParse(m.group(1)!) ?? -1;
         final payloadStart = m.end;
-        if (len >= 0 && payloadStart + len <= mediaUri.length) {
-          final payload = mediaUri.substring(payloadStart, payloadStart + len);
+        final payloadEnd = _advanceUtf8Bytes(mediaUri, payloadStart, len);
+        if (payloadEnd != null) {
+          final payload = mediaUri.substring(payloadStart, payloadEnd);
           if (payload.startsWith('http://') || payload.startsWith('https://')) {
             out.add(payload);
           }
-          idx = payloadStart + len;
+          idx = payloadEnd;
           continue;
         }
       }
@@ -463,8 +544,9 @@ abstract final class BiliStreamEngine {
       if (m != null) {
         final len = int.tryParse(m.group(1)!) ?? -1;
         final payloadStart = m.end;
-        if (len >= 0 && payloadStart + len <= mediaUri.length) {
-          final payload = mediaUri.substring(payloadStart, payloadStart + len);
+        final payloadEnd = _advanceUtf8Bytes(mediaUri, payloadStart, len);
+        if (payloadEnd != null) {
+          final payload = mediaUri.substring(payloadStart, payloadEnd);
           final isHttp =
               payload.startsWith('http://') || payload.startsWith('https://');
           final host = isHttp
@@ -485,12 +567,12 @@ abstract final class BiliStreamEngine {
               changed = true;
               final byteLen = utf8.encode(next).length;
               sb.write('%$byteLen%$next');
-              idx = payloadStart + len;
+              idx = payloadEnd;
               continue;
             }
           }
-          sb.write(mediaUri.substring(idx, payloadStart + len));
-          idx = payloadStart + len;
+          sb.write(mediaUri.substring(idx, payloadEnd));
+          idx = payloadEnd;
           continue;
         }
       }

@@ -26,9 +26,12 @@ class LiveCardVApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cover = showFirstFrame && item.systemCover?.isNotEmpty == true
+        ? item.systemCover
+        : item.cover;
     void onLongPress() => imageSaveDialog(
       title: item.title,
-      cover: showFirstFrame ? item.systemCover : item.cover,
+      cover: cover,
     );
     return Stack(
       clipBehavior: Clip.none,
@@ -48,7 +51,7 @@ class LiveCardVApp extends StatelessWidget {
                     AspectRatio(
                       aspectRatio: Style.aspectRatio,
                       child: NetworkImgLayer.adaptive(
-                        src: showFirstFrame ? item.systemCover : item.cover,
+                        src: cover,
                         borderRadius: const .vertical(top: .circular(12)),
                       ),
                     ),
@@ -201,8 +204,9 @@ class LiveCardVApp extends StatelessWidget {
 
   Widget videoStat() {
     return Container(
-      height: 50,
-      padding: const EdgeInsets.only(top: 26, left: 10, right: 10),
+      constraints: const BoxConstraints(minHeight: 50),
+      alignment: Alignment.bottomCenter,
+      padding: const EdgeInsets.fromLTRB(10, 18, 10, 4),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -212,11 +216,16 @@ class LiveCardVApp extends StatelessWidget {
         ),
       ),
       child: Row(
+        spacing: 4,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            item.areaName ?? '',
-            style: const TextStyle(fontSize: 11, color: Colors.white),
+          Flexible(
+            child: Text(
+              item.areaName ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
           ),
           if (item.watchedShow?.textLarge case final textLarge?)
             Text(

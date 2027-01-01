@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
@@ -30,6 +31,8 @@ class _MemberBangumiState extends State<MemberBangumi>
   bool get wantKeepAlive => true;
 
   late final MemberBangumiCtr _controller;
+  TextScaler? _textScaler;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
 
   @override
   void initState() {
@@ -41,6 +44,22 @@ class _MemberBangumiState extends State<MemberBangumi>
       ),
       tag: widget.heroTag,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != textScaler) {
+      _textScaler = textScaler;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
+        childAspectRatio: 0.75,
+        mainAxisExtent: textScaler.scale(52),
+      );
+    }
   }
 
   @override
@@ -64,17 +83,9 @@ class _MemberBangumiState extends State<MemberBangumi>
     );
   }
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
-    childAspectRatio: 0.75,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(52),
-  );
-
   Widget _buildBody(LoadingState<List<SpaceArchiveItem>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SliverToBoxAdapter(),
+      Loading() => linearLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(

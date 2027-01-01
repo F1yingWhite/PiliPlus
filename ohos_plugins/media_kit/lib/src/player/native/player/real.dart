@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:ffi';
 import 'dart:io' show File;
 import 'dart:ui' as ui;
@@ -306,10 +307,19 @@ class NativePlayer {
         }
       }
 
+      if (_disposed) {
+        await OhosPlayerChannel.release(sid);
+        return;
+      }
       _sessionId = sid;
       _textureId = handle.textureId;
-      textureIdNotifier.value = handle.textureId;
       _eventSub = OhosPlayerChannel.events.listen(_onNativeEvent);
+      if (_disposed) {
+        await _eventSub?.cancel();
+        _eventSub = null;
+        return;
+      }
+      textureIdNotifier.value = handle.textureId;
     } catch (_) {
       if (_sessionId == null) {
         await OhosPlayerChannel.release(sid);
@@ -424,6 +434,8 @@ class NativePlayer {
     final newTrack = _buildActiveTrack(
       newTracks,
       subtitle: SubtitleTrack.no(),
+      forceAudioOnly: explicitAudioOnly,
+      resetAudio: true,
     );
 
     _pendingSeekRequestId = 0;
@@ -696,8 +708,14 @@ class NativePlayer {
     _loaded = false;
     _firstFrameReceived = false;
     _replayingLoopVersion = -1;
+    _activeVideoUrl = '';
+    _activeAudioUrl = '';
+    _activeVideoBackups = const <String>[];
+    _activeAudioBackups = const <String>[];
     _activeMediaHeaders = null;
     _activeCacheProfile = null;
+    _pendingSeekRequestId = 0;
+    _pendingSeekAt = null;
     if (!_firstFrameCompleter.isCompleted) {
       _firstFrameCompleter.complete();
     }
@@ -741,10 +759,14 @@ class NativePlayer {
     if (sid == null) return;
 
     final clamped = duration < Duration.zero ? Duration.zero : duration;
+    final wasCompleted = _state.completed;
     _seekRequestId++;
     _pendingSeekRequestId = _seekRequestId;
     _pendingSeekAt = DateTime.now();
     _state = _state.copyWith(position: clamped, completed: false);
+    if (wasCompleted) {
+      _addSafe(_completedController, false);
+    }
     _addSafe(_positionController, clamped);
     _updateSubtitleForPosition(clamped);
 
@@ -834,14 +856,20 @@ class NativePlayer {
     _addSafe(_trackController, nextTrack);
 
     if (track.uri && track.id.isNotEmpty) {
+      if (track.id != _activeAudioUrl) {
+        _activeAudioBackups = const <String>[];
+      }
       _properties['audio-files'] = track.id;
       _activeAudioUrl = track.id;
       final sid = _sessionId;
-      if (sid != null && _activeVideoUrl.isNotEmpty) {
+      if (_opened && sid != null && _activeVideoUrl.isNotEmpty) {
         final version = ++_sourceVersion;
         _loaded = false;
         _firstFrameReceived = false;
+        _bufferEmittedForSource = false;
         _replayingLoopVersion = -1;
+        _pendingSeekRequestId = 0;
+        _pendingSeekAt = null;
         if (_firstFrameCompleter.isCompleted) {
           _firstFrameCompleter = Completer<void>();
         }
@@ -910,7 +938,26 @@ class NativePlayer {
       }
       if (!path.startsWith('http://') && !path.startsWith('https://')) {
         try {
-          rawContent = await File(path).readAsString();
+          final bytes = await File(path).readAsBytes();
+          if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+            final unitCount = (bytes.length - 2) ~/ 2;
+            final codeUnits = List<int>.generate(
+              unitCount,
+              (i) => bytes[2 + i * 2] | (bytes[3 + i * 2] << 8),
+              growable: false,
+            );
+            rawContent = String.fromCharCodes(codeUnits);
+          } else if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+            final unitCount = (bytes.length - 2) ~/ 2;
+            final codeUnits = List<int>.generate(
+              unitCount,
+              (i) => (bytes[2 + i * 2] << 8) | bytes[3 + i * 2],
+              growable: false,
+            );
+            rawContent = String.fromCharCodes(codeUnits);
+          } else {
+            rawContent = utf8.decode(bytes, allowMalformed: true);
+          }
         } catch (_) {
           rawContent = null;
         }
@@ -1119,6 +1166,9 @@ class NativePlayer {
     try {
       await _initFuture;
     } catch (_) {}
+
+    await _eventSub?.cancel();
+    _eventSub = null;
 
     final sid = _sessionId;
     _sessionId = null;
@@ -1461,6 +1511,7 @@ class NativePlayer {
         final code = _safeToInt(payload['errorCode']) ?? -1;
         final rawMsg = payload['errorMessage']?.toString() ?? 'Playback error';
         final isAudioError = rawMsg.contains('音轨');
+        final isFatalError = !isAudioError || payload['loaded'] != true;
         final isHttpVideo =
             _activeVideoUrl.startsWith('https://') ||
             _activeVideoUrl.startsWith('http://');
@@ -1479,7 +1530,7 @@ class NativePlayer {
         } else {
           msg = rawMsg;
         }
-        final clearPlaying = !isAudioError && _state.playing;
+        final clearPlaying = isFatalError && _state.playing;
         final clearBuffering = _state.buffering;
         if (clearPlaying || clearBuffering) {
           _state = _state.copyWith(
@@ -1494,7 +1545,7 @@ class NativePlayer {
             _addSafe(_bufferingController, false);
           }
         }
-        if (!isAudioError && !_firstFrameCompleter.isCompleted) {
+        if (isFatalError && !_firstFrameCompleter.isCompleted) {
           _firstFrameCompleter.complete();
         }
         _addSafe(
@@ -1550,13 +1601,19 @@ class NativePlayer {
     );
   }
 
-  Track _buildActiveTrack(Tracks tracks, {SubtitleTrack? subtitle}) {
+  Track _buildActiveTrack(
+    Tracks tracks, {
+    SubtitleTrack? subtitle,
+    bool? forceAudioOnly,
+    bool resetAudio = false,
+  }) {
     final currentVideo = _state.track.video;
     final currentAudio = _state.track.audio;
-    final video = currentVideo.id == 'no'
-        ? currentVideo
+    final isAudioOnly = forceAudioOnly ?? (currentVideo.id == 'no');
+    final video = isAudioOnly
+        ? VideoTrack.no()
         : (tracks.video.length > 2 ? tracks.video[2] : VideoTrack.no());
-    final audio = currentAudio.uri
+    final audio = (!resetAudio && currentAudio.uri)
         ? currentAudio
         : (tracks.audio.length > 2 ? tracks.audio[2] : AudioTrack.no());
     return Track(

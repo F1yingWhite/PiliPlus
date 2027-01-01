@@ -1,4 +1,5 @@
 import 'dart:async' show Timer, StreamSubscription, unawaited;
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/main.dart' show ensureMediaKitInitialized;
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
@@ -25,6 +26,14 @@ mixin BaseAudioController<T>
   bool hasInit = false;
   Future<void>? _initPlayerFuture;
   int _openSeq = 0;
+  static const int _maxErrorRecoveryAttempts = 3;
+  int _errorRecoveryAttempts = 0;
+  int _lastProgressSecForErrorReset = -1;
+  bool _isRecoveringError = false;
+  int _errorRecoveryGen = 0;
+  Timer? _errorRecoveryTimer;
+  Duration? _lastOpenStart;
+  String? currentUrl;
   @override
   Player? player;
   List<StreamSubscription>? subscriptions;
@@ -42,10 +51,14 @@ mixin BaseAudioController<T>
 
   Timer? _statusTimer;
   double? _lastVolume;
+  bool _isDucked = false;
   late double speed = 1.0;
   PlayerStatus playerStatus = .paused;
   late final RxDouble desktopVolume = RxDouble(Pref.desktopVolume);
-  late final Rx<PlayRepeat> playMode = Pref.audioPlayMode.obs;
+  late final Rx<PlayRepeat> playMode = switch (Pref.audioPlayMode) {
+    .autoPlayRelated => PlayRepeat.listOrder,
+    final mode => mode,
+  }.obs;
   late final AnimationController animController;
 
   void didChangeDependencies(BuildContext context) {}
@@ -55,7 +68,9 @@ mixin BaseAudioController<T>
     videoPlayerServiceHandler
       ?..onPlay = onPlay
       ..onPause = onPause
+      ..onDuck = onDuck
       ..onSeek = onSeek
+      ..onSetSpeed = setSpeed
       ..onSkipToNext = playNext
       ..onSkipToPrevious = playPrev
       ..isPlaying = (() => player?.state.playing ?? false)
@@ -65,8 +80,10 @@ mixin BaseAudioController<T>
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    start = args['start'];
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    if (args['start'] case Duration start) {
+      this.start = start;
+    }
     if (args['heroTag'] case String heroTag) {
       try {
         videoDetailController = Get.find<VideoDetailController>(tag: heroTag);
@@ -88,11 +105,14 @@ mixin BaseAudioController<T>
     }
   }
 
-  void setSpeed(double value) {
+  Future<void> setSpeed(double value) async {
+    if (isClosed || !value.isFinite || value <= 0) return;
     if (player case final player?) {
-      speed = value;
-      player.setRate(value);
-      updatePlaybackState();
+      speed = value.clamp(0.5, 2.0).toDouble();
+      await player.setRate(speed);
+      if (!isClosed) {
+        updatePlaybackState();
+      }
     }
   }
 
@@ -105,12 +125,22 @@ mixin BaseAudioController<T>
     }
   }
 
+  void onDuck(bool ducked) {
+    _isDucked = ducked;
+    final currentPlayer = player;
+    if (isClosed || currentPlayer == null) return;
+    final baseVolume = PlatformUtils.isDesktop
+        ? desktopVolume.value * 100
+        : Pref.playerVolume.toDouble();
+    currentPlayer.setVolume(ducked ? baseVolume * 0.5 : baseVolume);
+  }
+
   void setVolume(double volume, {bool clearLastVolme = true}) {
     if (clearLastVolme) {
       _lastVolume = null;
     }
     desktopVolume.value = volume;
-    player?.setVolume(volume * 100);
+    player?.setVolume(_isDucked ? volume * 50 : volume * 100);
   }
 
   void syncVolume([_]) {
@@ -140,16 +170,22 @@ mixin BaseAudioController<T>
 
   Future<void> onPlay() async {
     if (isClosed || player == null) return;
+    final granted = await audioSessionHandler?.setActive(true);
+    if (PlatformUtils.isMobile && granted == false) return;
+    if (isClosed || player == null) return;
     await player!.play();
-    if (isClosed) return;
-    await audioSessionHandler?.setActive(true);
   }
 
-  Future<void> onPause() async {
+  Future<void> onPause({bool isInterrupt = false}) async {
     if (isClosed || player == null) return;
     await player!.pause();
     if (isClosed) return;
-    await audioSessionHandler?.setActive(false);
+    final pl = PlPlayerController.instance;
+    if (!isInterrupt &&
+        pl?.playerStatus.isPlaying != true &&
+        !(pl?.isStartingPlayback ?? false)) {
+      await audioSessionHandler?.setActive(false);
+    }
   }
 
   Future<void>? playOrPause() {
@@ -184,21 +220,89 @@ mixin BaseAudioController<T>
     );
   }
 
-  Future<void> onOpenMedia(String url, {bool grpc = true}) async {
+  void cancelPendingErrorRecovery({bool clearStart = true}) {
+    _errorRecoveryGen++;
+    _errorRecoveryTimer?.cancel();
+    _errorRecoveryTimer = null;
+    _errorRecoveryAttempts = 0;
+    _lastProgressSecForErrorReset = -1;
+    _isRecoveringError = false;
+    _lastOpenStart = null;
+    if (clearStart) {
+      start = null;
+    }
+  }
+
+  Future<bool> onPlaybackError(String error) async => false;
+
+  bool _isRecoverableNetworkError(String error) {
+    if (error.isEmpty ||
+        error.startsWith('Could not open codec') ||
+        error.startsWith('Failed to open file')) {
+      return false;
+    }
+    return error.startsWith('Failed to open https://') ||
+        error.startsWith('Failed to open http://') ||
+        error.startsWith('Can not open external file https://') ||
+        error.startsWith('Can not open external file http://') ||
+        error.startsWith('tcp: ffurl_read returned ') ||
+        error.startsWith('http:') ||
+        error.startsWith('tls:') ||
+        error.contains('HTTP error') ||
+        error.contains('Server returned 403') ||
+        error.contains('Server returned 404') ||
+        error.contains('Server returned 410') ||
+        PlatformUtils.isOhos;
+  }
+
+  Future<void> _replayCurrent() async {
+    if (isClosed || player == null) return;
+    final seq = _openSeq;
+    if (!PlatformUtils.isOhos) {
+      await player?.seek(Duration.zero);
+      if (isClosed || player == null || seq != _openSeq) return;
+    }
+    await onPlay();
+  }
+
+  Future<void> onOpenMedia(
+    String url, {
+    bool grpc = true,
+    Map<String, String>? extras,
+    bool resetErrorCount = true,
+  }) async {
     final seq = ++_openSeq;
+    currentUrl = url;
+    if (resetErrorCount) {
+      cancelPendingErrorRecovery(clearStart: false);
+    } else {
+      _errorRecoveryTimer?.cancel();
+      _errorRecoveryTimer = null;
+    }
+    _lastOpenStart = start;
     await _initPlayerIfNeeded();
     if (isClosed || player == null || seq != _openSeq) return;
     _setMediaHeaderIfNeeded(grpc);
-    await player!.open(Media(url, start: start), play: false);
+    final mediaExtras = extras == null || extras.isEmpty
+        ? const {'vid': 'no'}
+        : <String, String>{...extras, 'vid': 'no'};
+    await player!.open(
+      Media(url, start: start, extras: mediaExtras),
+      play: false,
+    );
     if (isClosed || player == null || seq != _openSeq) return;
     start = null;
     await onPlay();
+    if (isClosed || player == null || seq != _openSeq) return;
+    if (enableBlock) {
+      unawaited(initSkip());
+    }
   }
 
   void updatePlaybackState({Duration? position, String? debugLabel}) {
     videoPlayerServiceHandler?.onUpdateState(
       playerStatus,
-      false,
+      player?.state.buffering ?? false,
       false,
       position: position ?? player?.state.position ?? .zero,
       speed: speed,
@@ -226,7 +330,14 @@ mixin BaseAudioController<T>
           'volume': PlatformUtils.isDesktop
               ? (desktopVolume.value * 100).toString()
               : Pref.playerVolume.toString(),
+          if (Platform.isAndroid) 'ao': Pref.audioOutput,
+          if (!PlatformUtils.isOhos && !isFileSource) ...const {
+            'stream-lavf-o':
+                'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3',
+            'network-timeout': '10',
+          },
           ...Pref.initBuffer(),
+          'vid': 'no',
         },
       ),
     );
@@ -246,6 +357,14 @@ mixin BaseAudioController<T>
           if (seconds == 0 && playerStatus.isPlaying) {
             updatePlaybackState(position: position);
           }
+          if (playerStatus.isPlaying && seconds > 0) {
+            if (_lastProgressSecForErrorReset >= 0 &&
+                seconds != _lastProgressSecForErrorReset) {
+              _errorRecoveryAttempts = 0;
+              _lastOpenStart = null;
+            }
+            _lastProgressSecForErrorReset = seconds;
+          }
           this.position.value = seconds;
           videoDetailController?.playedTime = position;
         }
@@ -253,6 +372,11 @@ mixin BaseAudioController<T>
       stream.duration.listen((duration) {
         if (isClosed) return;
         this.duration.value = duration.inSeconds;
+        if (duration > Duration.zero &&
+            enableBlock &&
+            blockListener == null) {
+          unawaited(initSkip());
+        }
       }),
       stream.playing.listen((playing) {
         if (isClosed) return;
@@ -274,10 +398,67 @@ mixin BaseAudioController<T>
           updatePlaybackState();
         }
       }),
+      stream.error.listen((String error) {
+        if (isClosed || player == null) return;
+        if (!isFileSource && !_isRecoverableNetworkError(error)) return;
+        if (_isRecoveringError || _errorRecoveryTimer?.isActive == true) return;
+        if (_errorRecoveryAttempts >= _maxErrorRecoveryAttempts) return;
+        _errorRecoveryAttempts++;
+        final gen = _errorRecoveryGen;
+        if (isFileSource) {
+          _isRecoveringError = true;
+          onPlaybackError(error)
+              .catchError((Object _) => false)
+              .then((handled) {
+                if (!handled && gen == _errorRecoveryGen) {
+                  start = null;
+                }
+              })
+              .whenComplete(() {
+                if (gen == _errorRecoveryGen) {
+                  _isRecoveringError = false;
+                }
+              });
+          return;
+        }
+        final seq = _openSeq;
+        _errorRecoveryTimer = Timer(
+          Duration(milliseconds: 500 * _errorRecoveryAttempts),
+          () {
+            _errorRecoveryTimer = null;
+            if (isClosed ||
+                player == null ||
+                seq != _openSeq ||
+                gen != _errorRecoveryGen) {
+              return;
+            }
+            _isRecoveringError = true;
+            final currentPos = player!.state.position;
+            if (currentPos > Duration.zero) {
+              start ??= currentPos;
+            } else if (_lastOpenStart != null &&
+                _lastOpenStart! > Duration.zero) {
+              start ??= _lastOpenStart;
+            }
+            onPlaybackError(error)
+                .catchError((Object _) => false)
+                .then((handled) {
+                  if (!handled && seq == _openSeq && gen == _errorRecoveryGen) {
+                    start = null;
+                  }
+                })
+                .whenComplete(() {
+                  if (gen == _errorRecoveryGen) {
+                    _isRecoveringError = false;
+                  }
+                });
+          },
+        );
+      }),
       stream.completed.listen((completed) {
         if (isClosed || player == null) return;
-        videoDetailController?.playedTime = player!.state.duration;
         if (completed) {
+          videoDetailController?.playedTime = player!.state.duration;
           playerStatus = .completed;
           startStatusTimer();
           if (shutdownTimerService.isWaiting) {
@@ -290,18 +471,20 @@ mixin BaseAudioController<T>
                 playNext();
                 break;
               case .singleCycle:
-                onPlay();
+                unawaited(_replayCurrent());
                 break;
               case .listCycle:
                 if (!playNext()) {
                   if (index != null && index != 0 && playlist != null) {
                     playIndex(0);
                   } else {
-                    onPlay();
+                    unawaited(_replayCurrent());
                   }
                 }
                 break;
               case .autoPlayRelated:
+                playNext();
+                break;
             }
           }
         }
@@ -333,21 +516,34 @@ mixin BaseAudioController<T>
   @override
   void onClose() {
     stopStatusTimer();
-    shutdownTimerService
-      ..onPause = null
-      ..isPlaying = null
-      ..reset();
+    cancelPendingErrorRecovery();
+    final ownsShutdownTimer = shutdownTimerService.onPause == onPause;
+    if (ownsShutdownTimer) {
+      shutdownTimerService.onPause = null;
+    }
+    if (shutdownTimerService.isPlaying == isPlaying) {
+      shutdownTimerService.isPlaying = null;
+    }
+    if (ownsShutdownTimer && PlPlayerController.instance == null) {
+      shutdownTimerService.reset();
+    }
     videoPlayerServiceHandler
       ?..onPlay = null
       ..onPause = null
+      ..onDuck = null
       ..onSeek = null
+      ..onSetSpeed = null
       ..onSkipToNext = null
       ..onSkipToPrevious = null
       ..isPlaying = null
-      ..hasEpisodes = null
-      ..onVideoDetailDispose(hashCode.toString())
-      ..clearIfNeeded();
-    audioSessionHandler?.setActive(false);
+      ..hasEpisodes = null;
+    notifyVideoDetailDispose(hashCode.toString());
+    videoPlayerServiceHandler?.clearIfNeeded();
+    final pl = PlPlayerController.instance;
+    if (pl?.playerStatus.isPlaying != true &&
+        !(pl?.isStartingPlayback ?? false)) {
+      audioSessionHandler?.setActive(false);
+    }
     subscriptions?.forEach((e) => e.cancel());
     subscriptions?.clear();
     subscriptions = null;

@@ -96,6 +96,7 @@ class PgcCardVPgcIndex extends StatelessWidget {
               Text(
                 item.indexShow!,
                 maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: theme.textTheme.labelMedium!.fontSize,
                   color: theme.colorScheme.outline,

@@ -10,6 +10,7 @@ import 'package:PiliPlus/models_new/member_guard/guard_top_list.dart';
 import 'package:PiliPlus/pages/member_guard/controller.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
@@ -38,26 +39,29 @@ class MemberGuard extends StatefulWidget {
 
 class _MemberGuardState extends State<MemberGuard> {
   late final String _userName;
-  late final Object? _count;
+  late final int? _count;
   late final MemberGuardController _controller;
 
   @override
   void initState() {
     super.initState();
-    final args = Get.arguments;
-    _userName = args['name'];
-    _count = args['count'];
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    _userName = args['name']?.toString() ?? '';
+    _count = safeToInt(args['count']);
+    final ruid =
+        safeToInt(args['ruid']) ?? safeToInt(Get.parameters['ruid']) ?? 0;
     _controller = Get.put(
       MemberGuardController(),
-      tag: args['ruid'].toString(),
+      tag: ruid.toString(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final titlePrefix = _userName.isEmpty ? '大航海' : '$_userName的舰队';
     return SimpleScaffold(
       appBar: AppBar(
-        title: Text('$_userName的舰队${_count == null ? '' : '($_count)'}'),
+        title: Text('$titlePrefix${_count == null ? '' : '($_count)'}'),
       ),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
@@ -80,7 +84,7 @@ class _MemberGuardState extends State<MemberGuard> {
         return SliverMainAxisGroup(
           slivers: [
             _buildTopItems(),
-            if (response!.isNotEmpty)
+            if (response != null && response.isNotEmpty)
               SliverPadding(
                 padding: const .only(top: 10),
                 sliver: SliverList.separated(

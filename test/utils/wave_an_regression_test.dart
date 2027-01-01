@@ -845,7 +845,7 @@ void main() {
         );
         expect(
           archiveSrc,
-          contains('final box = await GStorage.ensureReplyBox();'),
+          contains('final box = await GStorage.ensureReplyBox(force: true);'),
         );
         expect(
           archiveSrc,

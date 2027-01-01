@@ -603,7 +603,7 @@ class _MediaPageState extends CommonPageState<MinePage>
     }
     return Column(
       children: [
-        Divider(height: 20, color: colorScheme.outline.withValues(alpha: 0.1)),
+        Divider(height: 20, color: colorScheme.dividerBorderColor),
         ListTile(
           dense: true,
           onTap: onPushDetail,

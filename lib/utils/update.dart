@@ -118,42 +118,86 @@ abstract final class Update {
     }
   }
 
+  static final _abiTagRegex = RegExp(
+    r'arm64|armeabi|x86_64|x86|riscv|mips',
+    caseSensitive: false,
+  );
+
   // 下载适用于当前系统的安装包
   static Future<void> onDownload(Map data, {String? ext}) async {
     SmartDialog.dismiss();
+    const releasesUrl = '${Constants.sourceCodeUrl}/releases/latest';
     try {
-      void download(String plat) {
-        final assets = data['assets'];
-        if (assets is! List || assets.isEmpty) {
-          PageUtils.launchURL('${Constants.sourceCodeUrl}/releases/latest');
-          return;
-        }
+      final assets = data['assets'];
+      if (assets is! List || assets.isEmpty) {
+        PageUtils.launchURL(releasesUrl);
+        return;
+      }
+
+      if (Platform.isAndroid) {
+        final apkAssets = <(String name, String url)>[];
         for (final i in assets) {
           if (i is! Map) continue;
           final name = i['name'];
           final url = i['browser_download_url'];
           if (name is String &&
               url is String &&
-              name.contains(plat) &&
-              (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
+              url.isNotEmpty &&
+              name.toLowerCase().endsWith('.apk')) {
+            apkAssets.add((name, url));
+          }
+        }
+
+        // 获取设备信息
+        final androidInfo = await DeviceInfoPlugin().androidInfo;
+        for (final abi in androidInfo.supportedAbis) {
+          final abiLower = abi.toLowerCase();
+          if (abiLower.isEmpty) continue;
+          for (final (name, url) in apkAssets) {
+            final nameLower = name.toLowerCase();
+            final matched = abiLower == 'x86'
+                ? nameLower.replaceAll('x86_64', '').contains('x86')
+                : nameLower.contains(abiLower);
+            if (matched) {
+              PageUtils.launchURL(url);
+              return;
+            }
+          }
+        }
+
+        String? fallbackUrl;
+        for (final (name, url) in apkAssets) {
+          final nameLower = name.toLowerCase();
+          if (nameLower.contains('universal')) {
             PageUtils.launchURL(url);
             return;
           }
+          if (fallbackUrl == null && !_abiTagRegex.hasMatch(nameLower)) {
+            fallbackUrl = url;
+          }
         }
-        throw UnsupportedError('platform not found: $plat');
+        PageUtils.launchURL(fallbackUrl ?? releasesUrl);
+        return;
       }
 
-      if (Platform.isAndroid) {
-        // 获取设备信息
-        AndroidDeviceInfo androidInfo = await DeviceInfoPlugin().androidInfo;
-        // [arm64-v8a]
-        download(androidInfo.supportedAbis.first);
-      } else {
-        download(Platform.operatingSystem);
+      final plat = Platform.operatingSystem;
+      for (final i in assets) {
+        if (i is! Map) continue;
+        final name = i['name'];
+        final url = i['browser_download_url'];
+        if (name is String &&
+            url is String &&
+            url.isNotEmpty &&
+            name.contains(plat) &&
+            (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
+          PageUtils.launchURL(url);
+          return;
+        }
       }
+      PageUtils.launchURL(releasesUrl);
     } catch (e) {
       if (kDebugMode) debugPrint('download error: $e');
-      PageUtils.launchURL('${Constants.sourceCodeUrl}/releases/latest');
+      PageUtils.launchURL(releasesUrl);
     }
   }
 }

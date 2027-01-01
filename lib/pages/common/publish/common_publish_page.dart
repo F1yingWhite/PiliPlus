@@ -36,7 +36,7 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
   TextEditingController get editController;
 
   late final Rx<PanelType> panelType;
-  late final RxBool enablePublish = false.obs;
+  final RxBool enablePublish = false.obs;
 
   bool isPublishing = false;
 
@@ -90,6 +90,8 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
     }
     focusNode.dispose();
     editController.dispose();
+    panelType.close();
+    enablePublish.close();
     if (handleKeyboard) {
       WidgetsBinding.instance.removeObserver(this);
     }

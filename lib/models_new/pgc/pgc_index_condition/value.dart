@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PgcConditionValue {
   String? keyword;
   String? name;
@@ -8,7 +10,7 @@ class PgcConditionValue {
   });
 
   PgcConditionValue.fromJson(Map json) {
-    keyword = json['keyword'];
-    name = json['name'];
+    keyword = safeToString(json['keyword']);
+    name = safeToString(json['name']);
   }
 }

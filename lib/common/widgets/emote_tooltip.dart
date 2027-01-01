@@ -21,6 +21,7 @@ class CustomTooltip extends StatefulWidget {
     super.key,
     this.jumpUrl,
     required this.color,
+    this.borderColor,
     required this.shadow,
     required this.child,
     required this.triggerMode,
@@ -29,6 +30,7 @@ class CustomTooltip extends StatefulWidget {
 
   final Widget child;
   final Color color;
+  final Color? borderColor;
   final Color shadow;
   final String? jumpUrl;
   final ValueGetter<Widget> overlayWidget;
@@ -81,6 +83,7 @@ class _CustomTooltipState extends State<CustomTooltip> {
     );
     final _CustomTooltipOverlay overlayChild = _CustomTooltipOverlay(
       color: widget.color,
+      borderColor: widget.borderColor,
       shadow: widget.shadow,
       jumpUrl: widget.jumpUrl,
       target: target,
@@ -138,6 +141,7 @@ class _CustomTooltipOverlay extends StatelessWidget {
   const _CustomTooltipOverlay({
     this.jumpUrl,
     required this.color,
+    this.borderColor,
     required this.shadow,
     required this.target,
     required this.childSize,
@@ -146,6 +150,7 @@ class _CustomTooltipOverlay extends StatelessWidget {
   });
 
   final Color color;
+  final Color? borderColor;
   final Color shadow;
   final String? jumpUrl;
   final Offset target;
@@ -157,6 +162,7 @@ class _CustomTooltipOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ToolTip(
       color: color,
+      borderColor: borderColor,
       shadow: shadow,
       jumpUrl: jumpUrl,
       target: target,
@@ -174,6 +180,7 @@ class _ToolTip extends SingleChildRenderObjectWidget {
     this.jumpUrl,
     this.onDismiss,
     required this.color,
+    this.borderColor,
     required this.shadow,
     required this.target,
     required this.childSize,
@@ -183,6 +190,7 @@ class _ToolTip extends SingleChildRenderObjectWidget {
   final String? jumpUrl;
   final VoidCallback? onDismiss;
   final Color color;
+  final Color? borderColor;
   final Color shadow;
   final Offset target;
   final Size childSize;
@@ -192,6 +200,7 @@ class _ToolTip extends SingleChildRenderObjectWidget {
   RenderObject createRenderObject(BuildContext context) {
     return _RenderToolTip(
       color: color,
+      borderColor: borderColor,
       shadow: shadow,
       jumpUrl: jumpUrl,
       onDismiss: onDismiss,
@@ -204,6 +213,7 @@ class _ToolTip extends SingleChildRenderObjectWidget {
   void updateRenderObject(BuildContext context, _RenderToolTip renderObject) {
     renderObject
       ..color = color
+      ..borderColor = borderColor
       ..shadow = shadow
       ..target = target
       ..childSize = childSize
@@ -218,11 +228,19 @@ class _RenderToolTip extends RenderBox
     this._jumpUrl,
     this.onDismiss,
     required Color color,
+    Color? borderColor,
     required this._shadow,
     required this._target,
     required this._childSize,
   }) : _color = color,
+       _borderColor = borderColor,
        _paint = Paint()..color = color {
+    if (borderColor != null) {
+      _rrectBorderPaint = Paint()
+        ..style = .stroke
+        ..strokeWidth = 0.6
+        ..color = borderColor;
+    }
     _updateTapRecognizer();
   }
 
@@ -231,6 +249,7 @@ class _RenderToolTip extends RenderBox
     ..color = const Color(0x1F9E9E9E);
 
   final Paint _paint;
+  Paint? _rrectBorderPaint;
 
   Offset? _cachedPaintOffset;
   RRect? _cachedRRect;
@@ -315,6 +334,22 @@ class _RenderToolTip extends RenderBox
     if (_color == value) return;
     _color = value;
     _paint.color = value;
+    markNeedsPaint();
+  }
+
+  Color? _borderColor;
+  Color? get borderColor => _borderColor;
+  set borderColor(Color? value) {
+    if (_borderColor == value) return;
+    _borderColor = value;
+    if (value == null) {
+      _rrectBorderPaint = null;
+    } else {
+      (_rrectBorderPaint ??= Paint()
+            ..style = .stroke
+            ..strokeWidth = 0.6)
+          .color = value;
+    }
     markNeedsPaint();
   }
 
@@ -426,10 +461,14 @@ class _RenderToolTip extends RenderBox
       ..drawShadow(rrectPath, shadow, 2, true)
       ..drawRRect(rrect, _paint);
 
+    if (_rrectBorderPaint case final rrectBorderPaint?) {
+      canvas.drawRRect(rrect, rrectBorderPaint);
+    }
+
     if (_invert) {
       canvas
         ..drawPath(arrowPath, _paint)
-        ..drawPath(arrowPath, _borderPaint);
+        ..drawPath(arrowPath, _rrectBorderPaint ?? _borderPaint);
     } else {
       canvas
         ..drawShadow(arrowPath, shadow, 2, true)

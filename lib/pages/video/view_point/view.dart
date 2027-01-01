@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
@@ -19,10 +19,12 @@ class ViewPointsPage extends CommonSlidePage {
   const ViewPointsPage({
     super.key,
     super.enableSlide,
+    this.isModal = false,
     required this.videoDetailController,
     required this.plPlayerController,
   });
 
+  final bool isModal;
   final VideoDetailController videoDetailController;
   final PlPlayerController? plPlayerController;
 
@@ -51,7 +53,7 @@ class _ViewPointsPageState extends State<ViewPointsPage>
     super.initState();
     final posInSeconds =
         videoDetailController.plPlayerController.position.value;
-    itemIndex = max(
+    itemIndex = math.max(
       0,
       videoDetailController.viewPointList.indexWhere((e) {
         if (e.from != null && e.to != null) {
@@ -73,9 +75,9 @@ class _ViewPointsPageState extends State<ViewPointsPage>
 
   @override
   Widget buildPage() {
-    return SimpleScaffold(
-      appBar: Container(
-        height: 45,
+    final appBar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 45),
+      child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
@@ -86,8 +88,20 @@ class _ViewPointsPageState extends State<ViewPointsPage>
         child: Row(
           children: [
             const SizedBox(width: 16),
-            const Expanded(child: Text('分段信息', style: TextStyle(fontSize: 16))),
-            const Text('分段进度条 ', style: TextStyle(fontSize: 16)),
+            const Expanded(
+              child: Text(
+                '分段信息',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16),
+              ),
+            ),
+            const Text(
+              '分段进度条 ',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16),
+            ),
             Obx(
               () => Transform.scale(
                 alignment: .centerLeft,
@@ -109,7 +123,35 @@ class _ViewPointsPageState extends State<ViewPointsPage>
           ],
         ),
       ),
-      body: enableSlide ? slideList() : buildList(),
+    );
+    final body = enableSlide ? slideList() : buildList();
+    if ((widget.isModal || !widget.enableSlide) &&
+        colorScheme.surface == Colors.black) {
+      final isPortrait =
+          MediaQuery.orientationOf(context) == Orientation.portrait;
+      return Material(
+        clipBehavior: Clip.hardEdge,
+        color:
+            theme.bottomSheetTheme.backgroundColor ??
+            colorScheme.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: isPortrait
+              ? Style.bottomSheetRadius
+              : const BorderRadius.horizontal(left: Radius.circular(12)),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+            width: 0.5,
+          ),
+        ),
+        child: ScaffoldLayout(
+          appBar: appBar,
+          body: body,
+        ),
+      );
+    }
+    return SimpleScaffold(
+      appBar: appBar,
+      body: body,
     );
   }
 
@@ -122,7 +164,10 @@ class _ViewPointsPageState extends State<ViewPointsPage>
         ViewSliverSafeArea.bottom(
           minTop: 7,
           sliver: SliverFixedExtentList.builder(
-            itemExtent: 112,
+            itemExtent: math.max(
+              112.0,
+              MediaQuery.textScalerOf(context).scale(100.0) + 14,
+            ),
             itemCount: videoDetailController.viewPointList.length,
             addAutomaticKeepAlives: false,
             itemBuilder: (context, index) {

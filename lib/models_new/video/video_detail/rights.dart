@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Rights {
   int? isSteinGate;
 
@@ -6,6 +8,6 @@ class Rights {
   });
 
   factory Rights.fromJson(Map<String, dynamic> json) => Rights(
-    isSteinGate: json['is_stein_gate'] as int?,
+    isSteinGate: safeToInt(json['is_stein_gate']),
   );
 }

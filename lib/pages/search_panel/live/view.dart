@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -53,20 +55,52 @@ class _SearchLivePanelState
     mainAxisExtent: MediaQuery.textScalerOf(context).scale(80),
   );
 
+  double? _computeItemWidth(double crossAxisExtent) {
+    if (crossAxisExtent <= 0 || !crossAxisExtent.isFinite) {
+      return null;
+    }
+    final crossAxisCount = math.max(
+      1,
+      (crossAxisExtent /
+              (gridDelegate.maxCrossAxisExtent + gridDelegate.crossAxisSpacing))
+          .ceil(),
+    );
+    return math.max(
+      0.0,
+      (crossAxisExtent -
+              gridDelegate.crossAxisSpacing * (crossAxisCount - 1)) /
+          crossAxisCount,
+    );
+  }
+
   @override
   Widget buildList(List<SearchLiveItemModel> list) {
+    Widget? cachedGrid;
+    double? cachedWidth;
     return SliverPadding(
       padding: const .only(left: Style.safeSpace, right: Style.safeSpace),
-      sliver: SliverGrid.builder(
-        gridDelegate: gridDelegate,
-        addAutomaticKeepAlives: false,
-        itemBuilder: (context, index) {
-          if (index >= list.length - 4) {
-            controller.onLoadMore();
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final itemWidth = _computeItemWidth(constraints.crossAxisExtent);
+          if (cachedGrid != null && cachedWidth == itemWidth) {
+            return cachedGrid!;
           }
-          return LiveItem(liveItem: list[index]);
+          cachedWidth = itemWidth;
+          return cachedGrid = SliverGrid.builder(
+            gridDelegate: gridDelegate,
+            addAutomaticKeepAlives: false,
+            itemBuilder: (context, index) {
+              if (index >= list.length - 4) {
+                controller.onLoadMore();
+              }
+              return LiveItem(
+                liveItem: list[index],
+                width: itemWidth,
+              );
+            },
+            itemCount: list.length,
+          );
         },
-        itemCount: list.length,
       ),
     );
   }

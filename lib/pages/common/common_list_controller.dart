@@ -8,6 +8,8 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
   bool get endIfNullOrEmpty => true;
   bool get hasFooter => false;
   int _requestGen = 0;
+  int get requestGen => _requestGen;
+  final RxBool loadMoreError = false.obs;
 
   @override
   Rx<LoadingState<List<T>?>> loadingState =
@@ -25,6 +27,9 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
   Future<void> queryData([bool isRefresh = true]) async {
     if (isLoading || (!isRefresh && isEnd)) return;
     isLoading = true;
+    if (loadMoreError.rawValue) {
+      loadMoreError.value = false;
+    }
     final gen = _requestGen;
     try {
       final LoadingState<R> res = await customGetData();
@@ -58,8 +63,12 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
         }
         page++;
       } else {
-        if (isRefresh && !handleError(res is Error ? res.errMsg : null)) {
-          loadingState.value = res as Error;
+        if (isRefresh) {
+          if (!handleError(res is Error ? res.errMsg : null)) {
+            loadingState.value = res as Error;
+          }
+        } else if (res is Error) {
+          loadMoreError.value = true;
         }
       }
     } finally {
@@ -74,6 +83,9 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
     if (isLoading) return Future.syncValue(null);
     page = 1;
     isEnd = false;
+    if (loadMoreError.rawValue) {
+      loadMoreError.value = false;
+    }
     return super.onRefresh();
   }
 
@@ -81,6 +93,9 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
   Future<void> onReload() {
     _requestGen++;
     isLoading = false;
+    if (loadMoreError.rawValue) {
+      loadMoreError.value = false;
+    }
     loadingState.value = LoadingState<List<T>?>.loading();
     return super.onReload();
   }

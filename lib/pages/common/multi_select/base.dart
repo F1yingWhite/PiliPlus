@@ -18,7 +18,7 @@ abstract interface class MultiSelectBase<T extends MultiSelectData> {
 
 mixin BaseMultiSelectMixin<T extends MultiSelectData>
     implements MultiSelectBase<T> {
-  late final RxInt rxCount = 0.obs;
+  final RxInt rxCount = 0.obs;
   @override
   int get checkedCount => rxCount.value;
 
@@ -54,6 +54,11 @@ mixin BaseMultiSelectMixin<T extends MultiSelectData>
     if (checkedCount == 0) {
       enableMultiSelect.value = false;
     }
+  }
+
+  void disposeMultiSelect() {
+    rxCount.close();
+    enableMultiSelect.close();
   }
 }
 

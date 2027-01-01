@@ -13,7 +13,7 @@ import 'package:get/get.dart';
 
 class DynTopicController
     extends CommonListController<TopicCardList?, TopicCardItem> {
-  final topicId = Get.parameters['id']!;
+  final topicId = Get.parameters['id'] ?? '';
   String topicName = Get.parameters['name'] ?? '';
 
   int sortBy = 0;
@@ -25,6 +25,9 @@ class DynTopicController
   // top
   final isFav = false.obs;
   final isLike = false.obs;
+  bool _isFavLoading = false;
+  bool _isLikeLoading = false;
+  bool _isFolding = false;
   Rx<LoadingState<TopDetails?>> topState =
       LoadingState<TopDetails?>.loading().obs;
 
@@ -33,11 +36,20 @@ class DynTopicController
   @override
   void onInit() {
     super.onInit();
+    if (topicId.isEmpty) {
+      topState.value = const Error('参数错误');
+      loadingState.value = const Error('参数错误');
+      return;
+    }
     queryTop();
     queryData();
   }
 
   Future<void> queryTop() async {
+    if (topicId.isEmpty) {
+      topState.value = const Error('参数错误');
+      return;
+    }
     final res = await DynamicsHttp.topicTop(topicId: topicId);
     if (isClosed) return;
     topState.value = res;
@@ -66,6 +78,7 @@ class DynTopicController
 
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.syncValue(null);
     offset = '';
     queryTop();
     return super.onRefresh();
@@ -85,12 +98,16 @@ class DynTopicController
   }
 
   @override
-  Future<LoadingState<TopicCardList?>> customGetData() =>
-      DynamicsHttp.topicFeed(
-        topicId: topicId,
-        offset: offset,
-        sortBy: sortBy,
-      );
+  Future<LoadingState<TopicCardList?>> customGetData() {
+    if (topicId.isEmpty) {
+      return Future.value(const Error('参数错误'));
+    }
+    return DynamicsHttp.topicFeed(
+      topicId: topicId,
+      offset: offset,
+      sortBy: sortBy,
+    );
+  }
 
   void onSort(int sortBy) {
     this.sortBy = sortBy;
@@ -98,64 +115,88 @@ class DynTopicController
   }
 
   Future<void> onFav() async {
+    if (topicId.isEmpty) return;
     if (!isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
     }
-    final isFav = this.isFav.value;
-    final res = isFav
-        ? await FavHttp.delFavTopic(topicId)
-        : await FavHttp.addFavTopic(topicId);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (topState.value.dataOrNull?.topicItem case final topicItem?) {
-        if (isFav) {
-          topicItem.fav -= 1;
-        } else {
-          topicItem.fav += 1;
+    if (_isFavLoading) return;
+    _isFavLoading = true;
+    try {
+      final isFav = this.isFav.value;
+      final res = isFav
+          ? await FavHttp.delFavTopic(topicId)
+          : await FavHttp.addFavTopic(topicId);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        if (topState.value.dataOrNull?.topicItem case final topicItem?) {
+          if (isFav) {
+            topicItem.fav -= 1;
+          } else {
+            topicItem.fav += 1;
+          }
         }
+        this.isFav.toggle();
+      } else {
+        res.toast();
       }
-      this.isFav.toggle();
-    } else {
-      res.toast();
+    } finally {
+      _isFavLoading = false;
     }
   }
 
   Future<void> onLike() async {
+    if (topicId.isEmpty) return;
     if (!isLogin) {
       SmartDialog.showToast('账号未登录');
       return;
     }
-    final isLike = this.isLike.value;
-    final res = await FavHttp.likeTopic(topicId, isLike);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      if (topState.value.dataOrNull?.topicItem case final topicItem?) {
-        if (isLike) {
-          topicItem.like -= 1;
-        } else {
-          topicItem.like += 1;
+    if (_isLikeLoading) return;
+    _isLikeLoading = true;
+    try {
+      final isLike = this.isLike.value;
+      final res = await FavHttp.likeTopic(topicId, isLike);
+      if (isClosed) return;
+      if (res.isSuccess) {
+        if (topState.value.dataOrNull?.topicItem case final topicItem?) {
+          if (isLike) {
+            topicItem.like -= 1;
+          } else {
+            topicItem.like += 1;
+          }
         }
+        this.isLike.toggle();
+      } else {
+        res.toast();
       }
-      this.isLike.toggle();
-    } else {
-      res.toast();
+    } finally {
+      _isLikeLoading = false;
     }
   }
 
   Future<void> topicFold() async {
-    final res = await DynamicsHttp.topicFold(topicId: topicId, sortBy: sortBy);
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      if (response?.items case final items? when items.isNotEmpty) {
-        if (loadingState.value.dataOrNull case final data?) {
-          if (data.isNotEmpty) {
-            data.removeLast();
+    if (topicId.isEmpty) return;
+    if (_isFolding) return;
+    _isFolding = true;
+    try {
+      final res = await DynamicsHttp.topicFold(
+        topicId: topicId,
+        sortBy: sortBy,
+      );
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        if (response?.items case final items? when items.isNotEmpty) {
+          if (loadingState.value.dataOrNull case final data?) {
+            if (data.isNotEmpty && data.last.foldCardItem != null) {
+              data.removeLast();
+            }
+            data.addAll(items);
+            loadingState.refresh();
           }
-          data.addAll(items);
-          loadingState.refresh();
         }
       }
+    } finally {
+      _isFolding = false;
     }
   }
 }

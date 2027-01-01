@@ -1,3 +1,5 @@
+import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
+import 'package:PiliPlus/bili_stream/cdn_accelerator.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
@@ -15,6 +17,35 @@ import 'package:collection/collection.dart';
 abstract final class DownloadHttp {
   static const String referer = "https://www.bilibili.com/";
   static const String userAgent = "Bilibili Freedoooooom/MarkII";
+
+  static List<String> _collectBackupUrls(
+    String selectedUrl,
+    Iterable<String> rawPlayUrls,
+  ) {
+    if (selectedUrl.isEmpty) return const <String>[];
+    final seen = <String>{selectedUrl};
+    final result = <String>[];
+    void addCandidate(String url) {
+      if (url.isEmpty || !seen.add(url)) return;
+      result.add(url);
+    }
+
+    for (final url in BiliStreamEngine.backupUrlsFor(selectedUrl)) {
+      addCandidate(url);
+    }
+    for (final url in rawPlayUrls) {
+      if (url.isEmpty) continue;
+      final uri = Uri.tryParse(url);
+      if (uri != null && CdnAccelerator.isBadHostOrUrl(uri)) continue;
+      addCandidate(url);
+    }
+    if (result.isEmpty) {
+      for (final url in rawPlayUrls) {
+        addCandidate(url);
+      }
+    }
+    return result;
+  }
 
   static Future<BiliDownloadMediaInfo> getVideoUrl({
     required BiliDownloadEntryInfo entry,
@@ -70,6 +101,7 @@ abstract final class DownloadHttp {
         final videoUrl = VideoUtils.getCdnUrl(videoDash.playUrls);
 
         entry
+          ..mediaType = 2
           ..typeTag = targetQuality.toString()
           ..videoQuality = targetQuality
           ..preferedVideoQuality = targetQuality
@@ -92,6 +124,10 @@ abstract final class DownloadHttp {
             isAudio: true,
           );
           if (audioUrl.isNotEmpty) {
+            final audioBackupUrls = _collectBackupUrls(
+              audioUrl,
+              audioDash.playUrls,
+            );
             entry
               ..preferedAudioQuality = audioDash.id
               ..audioQuality = audioDash.id
@@ -100,6 +136,7 @@ abstract final class DownloadHttp {
             audioFile = Type2File(
               id: audioDash.id,
               baseUrl: audioUrl,
+              backupUrl: audioBackupUrls.isNotEmpty ? audioBackupUrls : null,
               bandwidth: audioDash.bandWidth ?? 0,
               codecid: audioDash.codecid ?? 0,
               size: 0,
@@ -126,9 +163,14 @@ abstract final class DownloadHttp {
           if (videoUrl.isEmpty) {
             throw DownloadStatus.failPlayUrl;
           }
+          final videoBackupUrls = _collectBackupUrls(
+            videoUrl,
+            videoDash.playUrls,
+          );
           videoFile = Type2File(
             id: videoDash.id,
             baseUrl: videoUrl,
+            backupUrl: videoBackupUrls.isNotEmpty ? videoBackupUrls : null,
             bandwidth: videoDash.bandWidth ?? 0,
             codecid: videoDash.codecid ?? 0,
             size: 0,
@@ -163,9 +205,10 @@ abstract final class DownloadHttp {
         if (durlUrl.isEmpty) {
           throw DownloadStatus.failPlayUrl;
         }
+        final durlBackupUrls = _collectBackupUrls(durlUrl, first.playUrls);
         final List<Type1Segment> segmentList = [
           Type1Segment(
-            backupUrls: [],
+            backupUrls: durlBackupUrls,
             bytes: first.size ?? 0,
             duration: first.length ?? 0,
             md5: '',

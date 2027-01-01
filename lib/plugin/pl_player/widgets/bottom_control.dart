@@ -40,6 +40,12 @@ class BottomControl extends StatelessWidget {
     controller.seekPosition.value = duration.seconds;
   }
 
+  void onDragCancel() {
+    controller
+      ..hoverDx = null
+      ..onSeekEnd();
+  }
+
   void onSeek(int milliseconds) {
     controller
       ..hoverDx = null
@@ -94,24 +100,27 @@ class BottomControl extends StatelessWidget {
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
                   children: [
-                    Obx(
-                      () => ProgressBar(
-                        progress: controller.progress,
-                        buffered: controller.buffered.value,
-                        total: controller.duration.value,
-                        progressBarColor: primary,
-                        baseBarColor: const Color(0x33FFFFFF),
-                        bufferedBarColor: bufferedBarColor,
-                        thumbColor: primary,
-                        thumbGlowColor: thumbGlowColor,
-                        barHeight: 3.5,
-                        thumbRadius: 7,
-                        thumbGlowRadius: 25,
-                        onDragStart: onDragStart,
-                        onDragUpdate: onDragUpdate,
-                        onSeek: onSeek,
-                        onHover: enableHover ? _onHover : null,
-                        onExit: enableHover ? _onExit : null,
+                    RepaintBoundary(
+                      child: Obx(
+                        () => ProgressBar(
+                          progress: controller.progress,
+                          buffered: controller.buffered.value,
+                          total: controller.duration.value,
+                          progressBarColor: primary,
+                          baseBarColor: const Color(0x33FFFFFF),
+                          bufferedBarColor: bufferedBarColor,
+                          thumbColor: primary,
+                          thumbGlowColor: thumbGlowColor,
+                          barHeight: 3.5,
+                          thumbRadius: 7,
+                          thumbGlowRadius: 25,
+                          onDragStart: onDragStart,
+                          onDragUpdate: onDragUpdate,
+                          onDragCancel: onDragCancel,
+                          onSeek: onSeek,
+                          onHover: enableHover ? _onHover : null,
+                          onExit: enableHover ? _onExit : null,
+                        ),
                       ),
                     ),
                     if (controller.enableBlock)

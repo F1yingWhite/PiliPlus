@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/services/audio_handler.dart';
@@ -10,8 +11,60 @@ AudioSessionHandler? audioSessionHandler;
 
 Future<void>? _initFuture;
 
+typedef _PendingVideoDetail = ({
+  dynamic data,
+  int cid,
+  String herotag,
+  String? artist,
+  String? cover,
+});
+
+_PendingVideoDetail? _pendingVideoDetail;
+
+bool get _supportsServiceLocator =>
+    PlatformUtils.isMobile || Platform.isMacOS || Platform.isLinux;
+
+Future<void> ensureServiceLocator() => setupServiceLocator();
+
+void notifyVideoDetailChange(
+  dynamic data,
+  int cid,
+  String herotag, {
+  String? artist,
+  String? cover,
+}) {
+  if (!_supportsServiceLocator || data == null) return;
+  final handler = videoPlayerServiceHandler;
+  if (handler != null) {
+    _pendingVideoDetail = null;
+    handler.onVideoDetailChange(
+      data,
+      cid,
+      herotag,
+      artist: artist,
+      cover: cover,
+    );
+    return;
+  }
+  _pendingVideoDetail = (
+    data: data,
+    cid: cid,
+    herotag: herotag,
+    artist: artist,
+    cover: cover,
+  );
+  unawaited(setupServiceLocator());
+}
+
+void notifyVideoDetailDispose(String herotag) {
+  if (_pendingVideoDetail?.herotag == herotag) {
+    _pendingVideoDetail = null;
+  }
+  videoPlayerServiceHandler?.onVideoDetailDispose(herotag);
+}
+
 Future<void> setupServiceLocator() {
-  if (!(PlatformUtils.isMobile || Platform.isMacOS || Platform.isLinux)) {
+  if (!_supportsServiceLocator) {
     return Future.value();
   }
   if (audioSessionHandler != null && videoPlayerServiceHandler != null) {
@@ -27,6 +80,7 @@ Future<void> setupServiceLocator() {
         if (identical(_initFuture, future)) {
           _initFuture = null;
         }
+        _pendingVideoDetail = null;
         if (kDebugMode) {
           debugPrint('initAudioService failed: $e\n$s');
         }
@@ -41,5 +95,16 @@ Future<void> setupServiceLocator() {
 
 Future<void> _doSetupServiceLocator() async {
   audioSessionHandler ??= AudioSessionHandler();
-  videoPlayerServiceHandler ??= await initAudioService();
+  final handler = videoPlayerServiceHandler ??= await initAudioService();
+  final pending = _pendingVideoDetail;
+  if (pending != null) {
+    _pendingVideoDetail = null;
+    handler.onVideoDetailChange(
+      pending.data,
+      pending.cid,
+      pending.herotag,
+      artist: pending.artist,
+      cover: pending.cover,
+    );
+  }
 }

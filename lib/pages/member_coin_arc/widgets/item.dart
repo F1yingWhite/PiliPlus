@@ -14,7 +14,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MemberCoinLikeItem extends StatelessWidget {
+class MemberCoinLikeItem extends StatefulWidget {
   final CoinLikeArcItem item;
 
   const MemberCoinLikeItem({
@@ -23,7 +23,45 @@ class MemberCoinLikeItem extends StatelessWidget {
   });
 
   @override
+  State<MemberCoinLikeItem> createState() => _MemberCoinLikeItemState();
+}
+
+class _MemberCoinLikeItemState extends State<MemberCoinLikeItem> {
+  bool _isOpening = false;
+
+  Future<void> _onTap() async {
+    final item = widget.item;
+    if (item.isPgc == true) {
+      if (item.uri?.isNotEmpty == true) {
+        PageUtils.viewPgcFromUri(item.uri!);
+      }
+      return;
+    }
+
+    final aid = int.tryParse(item.param ?? '');
+    if (aid == null || _isOpening) return;
+    _isOpening = true;
+    try {
+      final res = await SearchHttp.ab2cWithDimension(aid: item.param);
+      if (!mounted) return;
+      final cid = res?.cid;
+      if (cid != null) {
+        PageUtils.toVideoPage(
+          aid: aid,
+          cid: cid,
+          cover: item.cover,
+          title: item.title,
+          dimension: res!.dimension,
+        );
+      }
+    } finally {
+      _isOpening = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     void onLongPress() => imageSaveDialog(
       title: item.title,
       cover: item.cover,
@@ -31,29 +69,7 @@ class MemberCoinLikeItem extends StatelessWidget {
     );
     return Card(
       child: InkWell(
-        onTap: () async {
-          if (item.isPgc == true) {
-            if (item.uri?.isNotEmpty == true) {
-              PageUtils.viewPgcFromUri(item.uri!);
-            }
-            return;
-          }
-
-          final aid = int.tryParse(item.param ?? '');
-          if (aid != null) {
-            final res = await SearchHttp.ab2cWithDimension(aid: item.param);
-            final cid = res?.cid;
-            if (cid != null) {
-              PageUtils.toVideoPage(
-                aid: aid,
-                cid: cid,
-                cover: item.cover,
-                title: item.title,
-                dimension: res!.dimension,
-              );
-            }
-          }
-        },
+        onTap: _onTap,
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         borderRadius: const .all(.circular(12)),
@@ -98,7 +114,7 @@ class MemberCoinLikeItem extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '${item.title}\n',
+                    '${item.title ?? ''}\n',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),

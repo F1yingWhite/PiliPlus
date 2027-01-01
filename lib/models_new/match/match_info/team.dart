@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class MatchTeam {
   String? title;
   String? logo;
@@ -10,8 +12,8 @@ class MatchTeam {
   });
 
   factory MatchTeam.fromJson(Map<String, dynamic> json) => MatchTeam(
-    title: json['title'] as String?,
-    logo: json['logo'] as String?,
-    logoFull: json['logoFull'] as String?,
+    title: safeToString(json['title']),
+    logo: safeToString(json['logo']),
+    logoFull: safeToString(json['logoFull']),
   );
 }

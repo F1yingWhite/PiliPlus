@@ -34,7 +34,6 @@ import 'package:PiliPlus/pages/video/widgets/header_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/header_mixin.dart';
 import 'package:PiliPlus/pages/video/widgets/time_battery_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
-import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService, ShutdownPanel;
@@ -222,7 +221,7 @@ class HeaderControlState extends State<HeaderControl>
   AnimationController get toolbarAnimCtr => videoDetailCtr.toolbarAnimCtr;
   late final CommonIntroController introController;
 
-  late final videoInfo = videoDetailCtr.data;
+  PlayUrlModel get videoInfo => videoDetailCtr.data;
   static const subTitleStyle = TextStyle(fontSize: 12);
   static const titleStyle = TextStyle(fontSize: 14);
 
@@ -253,8 +252,17 @@ class HeaderControlState extends State<HeaderControl>
     }
   }
 
+  @override
+  void dispose() {
+    if (videoDetailCtr.onShowSettingSheet == showSettingSheet) {
+      videoDetailCtr.onShowSettingSheet = null;
+    }
+    super.dispose();
+  }
+
   /// 设置面板
   void showSettingSheet() {
+    if (!mounted) return;
     showBottomSheet_(
       (context, setState) {
         final theme = Theme.of(context);
@@ -404,7 +412,10 @@ class HeaderControlState extends State<HeaderControl>
                               (context as Element).markNeedsBuild();
                             }
                           },
-                          onChanged: player.setVolume,
+                          onChanged: (v) => plPlayerController.setVolumeCapped(
+                            player,
+                            v / 100,
+                          ),
                         ),
                       ),
                     ),
@@ -423,7 +434,9 @@ class HeaderControlState extends State<HeaderControl>
                       final result = await showDialog<CDNService>(
                         context: this.context,
                         builder: (context) => CdnSelectDialog(
-                          sample: videoInfo.dash?.video?.firstOrNull,
+                          sample: videoDetailCtr.hasData
+                              ? videoInfo.dash?.video?.firstOrNull
+                              : null,
                         ),
                       );
                       if (!mounted || result == null) return;
@@ -469,9 +482,11 @@ class HeaderControlState extends State<HeaderControl>
                           selectStatus: plPlayerController.flipY.value,
                         ),
                       ),
-                      if ((isFileSource &&
-                              !(plPlayerController.dataSource as FileSource)
-                                  .isMp4) ||
+                      if (plPlayerController.onlyPlayAudio.value ||
+                          (isFileSource &&
+                              !videoDetailCtr.entry.audioOnly &&
+                              videoDetailCtr.entry.mediaType != 1 &&
+                              videoDetailCtr.entry.hasDashAudio) ||
                           (!isFileSource &&
                               videoDetailCtr.audioUrl?.isNotEmpty == true))
                         Obx(
@@ -483,15 +498,21 @@ class HeaderControlState extends State<HeaderControl>
                               onTap: () {
                                 plPlayerController.onlyPlayAudio.value =
                                     !onlyPlayAudio;
+                                final wasPlaying =
+                                    plPlayerController.playerStatus.isPlaying;
                                 final player =
                                     plPlayerController.videoPlayerController;
                                 if (player == null) {
-                                  videoDetailCtr.playerInit();
+                                  videoDetailCtr.playerInit(
+                                    autoplay: wasPlaying,
+                                  );
                                   return;
                                 }
                                 if (onlyPlayAudio &&
                                     player.state.tracks.video.length <= 2) {
-                                  videoDetailCtr.playerInit();
+                                  videoDetailCtr.playerInit(
+                                    autoplay: wasPlaying,
+                                  );
                                 } else {
                                   player.setProperty(
                                     'file-local-options/vid',
@@ -789,7 +810,11 @@ class HeaderControlState extends State<HeaderControl>
 
   /// 选择画质
   void showSetVideoQa() {
-    if (videoInfo.dash == null) {
+    if (!videoDetailCtr.hasData ||
+        videoInfo.dash == null ||
+        videoInfo.dash!.video == null ||
+        videoInfo.dash!.video!.isEmpty ||
+        videoInfo.supportFormats == null) {
       SmartDialog.showToast('当前视频不支持选择画质');
       return;
     }
@@ -857,8 +882,11 @@ class HeaderControlState extends State<HeaderControl>
                         if (isCurr) {
                           return;
                         }
+                        final int? quality = item.quality;
+                        if (quality == null) {
+                          return;
+                        }
                         Get.back();
-                        final int quality = item.quality!;
                         final newQa = VideoQuality.fromCode(quality);
                         videoDetailCtr
                           ..plPlayerController.cacheVideoQa = newQa.code
@@ -882,14 +910,14 @@ class HeaderControlState extends State<HeaderControl>
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                       ),
-                      title: Text(item.newDesc!),
+                      title: Text(item.newDesc ?? item.displayDesc ?? ''),
                       trailing: isCurr
                           ? Icon(
                               Icons.done,
                               color: theme.colorScheme.primary,
                             )
                           : Text(
-                              item.format!,
+                              item.format ?? '',
                               style: subTitleStyle,
                             ),
                     );
@@ -905,8 +933,13 @@ class HeaderControlState extends State<HeaderControl>
 
   /// 选择音质
   void showSetAudioQa() {
-    final AudioQuality currentAudioQa = videoDetailCtr.currentAudioQa!;
-    final List<AudioItem> audio = videoInfo.dash!.audio!;
+    final AudioQuality? currentAudioQa = videoDetailCtr.currentAudioQa;
+    final List<AudioItem>? audio =
+        videoDetailCtr.hasData ? videoInfo.dash?.audio : null;
+    if (currentAudioQa == null || audio == null || audio.isEmpty) {
+      SmartDialog.showToast('当前视频不支持选择音质');
+      return;
+    }
     showBottomSheet_(
       (context, setState) {
         final theme = Theme.of(context);
@@ -995,6 +1028,10 @@ class HeaderControlState extends State<HeaderControl>
 
   // 选择解码格式
   void showSetDecodeFormats() {
+    if (!videoDetailCtr.hasData) {
+      SmartDialog.showToast('当前视频不支持选择解码格式');
+      return;
+    }
     final firstCode = videoDetailCtr.firstVideo.quality.code;
     // 当前视频可用的解码格式
     final videoFormat = videoInfo.supportFormats;

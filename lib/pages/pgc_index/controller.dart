@@ -24,25 +24,33 @@ class PgcIndexController
     getPgcIndexCondition();
   }
 
+  bool _isLoadingCondition = false;
+
   Future<void> getPgcIndexCondition() async {
-    final res = await PgcHttp.pgcIndexCondition(
-      seasonType: indexType == null ? 1 : null,
-      type: 0,
-      indexType: indexType,
-    );
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      if (response.order?.isNotEmpty == true) {
-        indexParams['order'] = response.order!.first.field;
-      }
-      if (response.filter?.isNotEmpty == true) {
-        for (PgcConditionFilter item in response.filter!) {
-          indexParams['${item.field}'] = item.values?.firstOrNull?.keyword;
+    if (_isLoadingCondition) return;
+    _isLoadingCondition = true;
+    try {
+      final res = await PgcHttp.pgcIndexCondition(
+        seasonType: indexType == null ? 1 : null,
+        type: 0,
+        indexType: indexType,
+      );
+      if (isClosed) return;
+      if (res case Success(:final response)) {
+        if (response.order?.isNotEmpty == true) {
+          indexParams['order'] = response.order!.first.field;
         }
+        if (response.filter?.isNotEmpty == true) {
+          for (PgcConditionFilter item in response.filter!) {
+            indexParams['${item.field}'] = item.values?.firstOrNull?.keyword;
+          }
+        }
+        queryData();
       }
-      queryData();
+      conditionState.value = res;
+    } finally {
+      _isLoadingCondition = false;
     }
-    conditionState.value = res;
   }
 
   @override

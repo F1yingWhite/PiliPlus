@@ -224,6 +224,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
       slivers: [
         SliverToBoxAdapter(
           child: ReplyItemGrpc(
+            key: ValueKey(firstFloor.id),
             replyItem: firstFloor,
             replyLevel: 2,
             needsDivider: false,
@@ -340,8 +341,23 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     );
   }
 
+  Widget _highlightItem(
+    Int64 id,
+    int index,
+    ColorScheme colorScheme,
+    Widget child,
+  ) {
+    return KeyedSubtree(
+      key: ValueKey(id),
+      child: Obx(
+        () => controller.index.value == index
+            ? controller.colorAnimWrapper(colorScheme, child)
+            : child,
+      ),
+    );
+  }
+
   Widget _buildBody(LoadingState<List<ReplyInfo>?> loadingState) {
-    final jumpIndex = controller.index.value;
     switch (loadingState) {
       case Loading():
         return const SliverPrototypeExtentList(
@@ -365,6 +381,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
 
               final node = tree[index];
               final child = ReplyItemGrpc(
+                key: ValueKey(node.reply.id),
                 replyItem: node.reply,
                 replyLevel: 2,
                 upMid: controller.upMid,
@@ -383,10 +400,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                     ? () => controller.setIndexByTreeNode(index, node.parent)
                     : null,
               );
-              if (jumpIndex == index) {
-                return controller.colorAnimWrapper(colorScheme, child);
-              }
-              return child;
+              return _highlightItem(node.reply.id, index, colorScheme, child);
             },
           );
         } else {
@@ -399,11 +413,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                 return buildFooter();
               }
 
-              final child = _replyItem(context, list[index], index);
-              if (jumpIndex == index) {
-                return controller.colorAnimWrapper(theme.colorScheme, child);
-              }
-              return child;
+              final item = list[index];
+              final child = _replyItem(context, item, index);
+              return _highlightItem(item.id, index, theme.colorScheme, child);
             },
             itemCount: list.length + 1,
           );
@@ -418,6 +430,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
 
   Widget _replyItem(BuildContext context, ReplyInfo replyItem, int index) {
     return ReplyItemGrpc(
+      key: ValueKey(replyItem.id),
       replyItem: replyItem,
       replyLevel: isDialogue ? 3 : 2,
       onReply: (replyItem) => controller.onReply(replyItem, index: index),

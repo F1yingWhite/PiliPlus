@@ -79,8 +79,8 @@ class _RenderSettingLayout extends RenderBox
   set dividerColor(Color value) {
     if (_dividerColor == value) return;
     _dividerColor = value;
+    _paint.color = value;
     if (right != null) {
-      _paint.color = value;
       markNeedsPaint();
     }
   }

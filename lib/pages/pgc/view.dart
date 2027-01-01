@@ -210,12 +210,14 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
           : const SizedBox.shrink(),
     Error(:final errMsg) => GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: controller.queryPgcTimeline,
+      onTap: () => controller
+        ..timelineState.value = LoadingState.loading()
+        ..queryPgcTimeline(),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         alignment: Alignment.center,
         child: Text(
-          errMsg ?? '',
+          errMsg?.isNotEmpty == true ? errMsg! : '加载失败，点击重试',
           textAlign: TextAlign.center,
         ),
       ),
@@ -255,7 +257,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
             padding: const EdgeInsets.symmetric(vertical: 2),
             onTap: () {
               if (widget.tabType == HomeTabType.bangumi) {
-                Get.to(const PgcIndexPage());
+                Get.to(() => const PgcIndexPage());
               } else {
                 List<String> titles = const [
                   '全部',
@@ -266,7 +268,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                 ];
                 List<int> types = const [102, 2, 5, 3, 7];
                 Get.to(
-                  SimpleScaffold(
+                  () => SimpleScaffold(
                     appBar: AppBar(title: const Text('索引')),
                     body: DefaultTabController(
                       length: types.length,
@@ -338,7 +340,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
 
   Widget _buildRcmdBody(LoadingState<List<PgcIndexItem>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SliverToBoxAdapter(),
+      Loading() => linearLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
@@ -451,12 +453,18 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                   '还没有${widget.tabType == HomeTabType.bangumi ? '追番' : '追剧'}',
                 ),
               ),
-      Error(:final errMsg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        alignment: Alignment.center,
-        child: Text(
-          errMsg ?? '',
-          textAlign: TextAlign.center,
+      Error(:final errMsg) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => controller
+          ..followState.value = LoadingState.loading()
+          ..queryPgcFollow(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          child: Text(
+            errMsg?.isNotEmpty == true ? errMsg! : '加载失败，点击重试',
+            textAlign: TextAlign.center,
+          ),
         ),
       ),
     };

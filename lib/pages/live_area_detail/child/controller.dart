@@ -63,6 +63,10 @@ class LiveAreaChildController
     tagIndex.value = index;
     this.sortType = sortType;
 
-    onRefresh().whenComplete(scrollController.jumpToTop);
+    onRefresh().whenComplete(() {
+      if (!isClosed) {
+        scrollController.jumpToTop();
+      }
+    });
   }
 }

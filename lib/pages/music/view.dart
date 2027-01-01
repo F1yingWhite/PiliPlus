@@ -122,6 +122,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
             onRefresh: controller.onRefresh,
             child: DynLayout(
               left: CustomScrollView(
+                controller: controller.scrollController,
                 scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 physics: ReloadScrollPhysics(controller: controller),
                 slivers: [
@@ -152,6 +153,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
               body: refreshIndicator(
                 onRefresh: controller.onRefresh,
                 child: CustomScrollView(
+                  controller: controller.scrollController,
                   scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                   physics: ReloadScrollPhysics(controller: controller),
                   slivers: [
@@ -181,8 +183,10 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
     }
   });
 
-  Widget _buildBottom(MusicDetail item) {
+  Widget? _buildBottom(MusicDetail item) {
+    final hasComment = controller.oid != 0;
     if (!controller.showDynActionBar) {
+      if (!hasComment) return null;
       return Padding(
         padding: const .only(right: kFloatingActionButtonMargin),
         child: SlideTransition(
@@ -230,21 +234,26 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(
-              right: kFloatingActionButtonMargin,
-              bottom: kFloatingActionButtonMargin,
+          if (hasComment)
+            Padding(
+              padding: const EdgeInsets.only(
+                right: kFloatingActionButtonMargin,
+                bottom: kFloatingActionButtonMargin,
+              ),
+              child: replyButton,
             ),
-            child: replyButton,
-          ),
           DecoratedBox(
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
               border: Border(
                 top: BorderSide(
-                  color: theme.colorScheme.outline.withValues(
-                    alpha: 0.08,
-                  ),
+                  color: theme.colorScheme.surface == Colors.black
+                      ? theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.22,
+                        )
+                      : theme.colorScheme.outline.withValues(
+                          alpha: 0.08,
+                        ),
                 ),
               ),
             ),

@@ -11,10 +11,12 @@ import 'package:material_ui/material_ui.dart';
 
 class AiConclusionPanel extends CommonSlidePage {
   final AiConclusionResult item;
+  final String? heroTag;
 
   const AiConclusionPanel({
     super.key,
     required this.item,
+    this.heroTag,
   });
 
   @override
@@ -26,6 +28,7 @@ class AiConclusionPanel extends CommonSlidePage {
     AiConclusionResult res, {
     Key? key,
     bool tap = true,
+    String? heroTag,
   }) {
     final outline = res.outline;
     final hasOutline = outline != null && outline.isNotEmpty;
@@ -62,6 +65,7 @@ class AiConclusionPanel extends CommonSlidePage {
               bottom: tap,
               minBottom: tap ? 100 : 0,
               sliver: SliverList.builder(
+                addAutomaticKeepAlives: false,
                 itemCount: outline.length,
                 itemBuilder: (context, index) {
                   final item = outline[index];
@@ -104,11 +108,18 @@ class AiConclusionPanel extends CommonSlidePage {
                                           ? (NoDeadlineTapGestureRecognizer()
                                               ..onTap = () {
                                                 try {
+                                                  final rawTag =
+                                                      heroTag ??
+                                                      (Get.arguments is Map
+                                                          ? Get.arguments['heroTag']
+                                                          : null);
+                                                  final tag = rawTag is String
+                                                      ? rawTag
+                                                      : null;
                                                   Get.find<
                                                     VideoDetailController
                                                   >(
-                                                    tag: Get
-                                                        .arguments['heroTag'],
+                                                    tag: tag,
                                                   ).plPlayerController.seekTo(
                                                     Duration(
                                                       seconds: timestamp,
@@ -131,7 +142,9 @@ class AiConclusionPanel extends CommonSlidePage {
                   );
                 },
               ),
-            ),
+            )
+          else if (tap)
+            const ViewSliverSafeArea.bottom(),
         ],
       ),
     );
@@ -186,6 +199,7 @@ class _AiDetailState extends State<AiConclusionPanel>
       theme,
       widget.item,
       key: _key,
+      heroTag: widget.heroTag,
     );
   }
 }

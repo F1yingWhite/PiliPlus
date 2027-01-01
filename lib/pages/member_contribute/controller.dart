@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/pages/member/controller.dart';
+import 'package:collection/collection.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,9 +21,10 @@ class MemberContributeCtr extends GetxController
   @override
   void onInit() {
     super.onInit();
-    SpaceTab2 contribute = _ctr.tab2!.firstWhere(
+    final contribute = _ctr.tab2?.firstWhereOrNull(
       (item) => item.param == 'contribute',
     );
+    if (contribute == null) return;
     final rawItems = contribute.items;
     if (rawItems != null && rawItems.isNotEmpty) {
       final items = List<SpaceTab2Item>.of(rawItems);

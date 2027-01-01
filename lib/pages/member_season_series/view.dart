@@ -1,6 +1,6 @@
+import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
-import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -47,16 +47,20 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return CustomScrollView(
-      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-      physics: platformAlwaysClampingPhysics,
-      slivers: [
-        ViewSliverSafeArea.bottom(
-          sliver: Obx(
-            () => _buildBody(_controller.loadingState.value),
+    return refreshIndicator(
+      isClampingScrollPhysics: true,
+      onRefresh: _controller.onRefresh,
+      child: CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          ViewSliverSafeArea.bottom(
+            sliver: Obx(
+              () => _buildBody(_controller.loadingState.value),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -80,8 +84,9 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
                       if (meta == null) return;
                       bool isSeason = meta.seasonId != null;
                       dynamic id = isSeason ? meta.seasonId : meta.seriesId;
+                      if (id == null) return;
                       Get.to(
-                        SimpleScaffold(
+                        () => SimpleScaffold(
                           appBar: AppBar(title: Text(meta.name ?? '')),
                           body: ViewSafeArea.horizontal(
                             child: MemberVideo(

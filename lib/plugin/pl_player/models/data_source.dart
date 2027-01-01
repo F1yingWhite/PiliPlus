@@ -25,7 +25,9 @@ class FileSource extends DataSource {
 
   static FileSource fromEntry(BiliDownloadEntryInfo entry) {
     final dir = entry.entryDirPath;
-    final typeTag = entry.typeTag!;
+    final typeTag = (entry.typeTag?.isNotEmpty == true)
+        ? entry.typeTag!
+        : entry.preferedVideoQuality.toString();
     final isMp4 = entry.mediaType == 1;
     final videoSource = path.join(
       dir,

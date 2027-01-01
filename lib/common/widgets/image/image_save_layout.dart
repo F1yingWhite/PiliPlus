@@ -22,10 +22,12 @@ class _ImageCover extends SingleChildRenderObjectWidget {
     required this.type,
     required this.radius,
     required this.color,
+    this.borderColor,
     required Widget super.child,
   });
 
   final Color color;
+  final Color? borderColor;
   final Radius radius;
   final _ImageCoverType type;
 
@@ -33,6 +35,7 @@ class _ImageCover extends SingleChildRenderObjectWidget {
   RenderObject createRenderObject(BuildContext context) {
     return _RenderImageCover(
       color: color,
+      borderColor: borderColor,
       type: type,
       radius: radius,
     );
@@ -43,7 +46,11 @@ class _ImageCover extends SingleChildRenderObjectWidget {
     BuildContext context,
     _RenderImageCover renderObject,
   ) {
-    renderObject.color = color;
+    renderObject
+      ..color = color
+      ..borderColor = borderColor
+      ..type = type
+      ..radius = radius;
   }
 }
 
@@ -52,12 +59,30 @@ class _RenderImageCover extends RenderProxyBox {
     required this._type,
     required this._radius,
     required this._color,
-  }) {
+    Color? borderColor,
+  }) : _borderColor = borderColor {
     _paint = Paint()..color = _color;
+    if (borderColor != null) {
+      _borderPaint = Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.6;
+    }
   }
 
-  final Radius _radius;
-  final _ImageCoverType _type;
+  Radius _radius;
+  set radius(Radius value) {
+    if (_radius == value) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
+  _ImageCoverType _type;
+  set type(_ImageCoverType value) {
+    if (_type == value) return;
+    _type = value;
+    markNeedsLayout();
+  }
 
   late Paint _paint;
   Color _color;
@@ -65,6 +90,22 @@ class _RenderImageCover extends RenderProxyBox {
     if (_color == value) return;
     _color = value;
     _paint.color = _color;
+    markNeedsPaint();
+  }
+
+  Paint? _borderPaint;
+  Color? _borderColor;
+  set borderColor(Color? value) {
+    if (_borderColor == value) return;
+    _borderColor = value;
+    if (value == null) {
+      _borderPaint = null;
+    } else {
+      (_borderPaint ??= Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.6)
+          .color = value;
+    }
     markNeedsPaint();
   }
 
@@ -76,13 +117,13 @@ class _RenderImageCover extends RenderProxyBox {
     final constraints = this.constraints;
     const padding = 2 * Style.safeSpace;
     final shortestSide = math.min(constraints.maxWidth, constraints.maxHeight);
-    final double width;
-    switch (_type) {
-      case .portrait:
-        width = (shortestSide * 0.8) * _type.aspectRatio - padding;
-      case .landscape:
-        width = shortestSide - 16 - padding;
-    }
+    final double width = math.max(
+      0.0,
+      switch (_type) {
+        .portrait => (shortestSide * 0.8) * _type.aspectRatio - padding,
+        .landscape => shortestSide - 16 - padding,
+      },
+    );
     _imageHeight = width / _type.aspectRatio;
     final childSize =
         (child!..layout(
@@ -100,11 +141,12 @@ class _RenderImageCover extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     offset += _offset;
-    context.canvas.drawRRect(
-      .fromRectAndRadius(offset & child!.size, _radius),
-      _paint,
-    );
+    final rrect = RRect.fromRectAndRadius(offset & child!.size, _radius);
+    context.canvas.drawRRect(rrect, _paint);
     context.paintChild(child!, offset);
+    if (_borderPaint case final borderPaint?) {
+      context.canvas.drawRRect(rrect, borderPaint);
+    }
   }
 
   @override

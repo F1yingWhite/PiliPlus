@@ -50,9 +50,10 @@ class _SubDetailPageState extends State<SubDetailPage>
   @override
   void initState() {
     super.initState();
+    final args = Get.arguments;
     controller = Get.put(
       SubDetailController(),
-      tag: Utils.makeHeroTag(Get.arguments?['id']),
+      tag: Utils.makeHeroTag(args is Map ? args['id'] : null),
     );
   }
 
@@ -118,13 +119,16 @@ class _SubDetailPageState extends State<SubDetailPage>
       fontSize: 12.5,
       color: theme.colorScheme.outline,
     );
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
     return SliverAppBar.medium(
-      expandedHeight: kToolbarHeight + 132,
+      expandedHeight:
+          kToolbarHeight + (textScale > 1.0 ? 132.0 * textScale : 132.0),
       pinned: true,
       title: Obx(() {
         final info = controller.subInfo.value;
         if (info == null) return const SizedBox.shrink();
         return Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
@@ -134,7 +138,9 @@ class _SubDetailPageState extends State<SubDetailPage>
               style: theme.textTheme.titleMedium,
             ),
             Text(
-              '共${info.mediaCount}条视频',
+              '共${info.mediaCount ?? 0}条视频',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelMedium,
             ),
           ],
@@ -197,16 +203,25 @@ class _SubDetailPageState extends State<SubDetailPage>
                                 : null,
                             child: Text(
                               upper.name ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: theme.colorScheme.primary,
                               ),
                             ),
                           ),
                         const SizedBox(height: 4),
-                        Text('共${info.mediaCount}条视频', style: style),
+                        Text(
+                          '共${info.mediaCount ?? 0}条视频',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           '${NumUtils.numFormat(info.viewCount ?? info.cntInfo?.play)}次播放',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: style,
                         ),
                       ],

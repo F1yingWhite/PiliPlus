@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Meta {
   int? size;
   String? alias;
@@ -8,7 +11,7 @@ class Meta {
   });
 
   factory Meta.fromJson(Map<String, dynamic> json) => Meta(
-    size: json['size'] as int?,
-    alias: json['alias'] as String?,
+    size: safeToInt(json['size']),
+    alias: safeToString(json['alias']),
   );
 }

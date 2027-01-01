@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -11,6 +14,7 @@ import 'package:PiliPlus/pages/live_area_detail/child/controller.dart';
 import 'package:PiliPlus/pages/live_area_detail/child/view.dart';
 import 'package:PiliPlus/pages/live_area_detail/controller.dart';
 import 'package:PiliPlus/pages/live_search/view.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +36,7 @@ class LiveAreaDetailPage extends StatefulWidget {
 }
 
 class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
+  late final String _tag = Utils.generateRandomString(8);
   late final LiveAreaDetailController _controller;
 
   late ThemeData theme;
@@ -47,7 +52,14 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
     super.initState();
     _controller = Get.put(
       LiveAreaDetailController(widget.areaId?.toString(), widget.parentAreaId),
+      tag: _tag,
     );
+  }
+
+  @override
+  void dispose() {
+    Get.delete<LiveAreaDetailController>(tag: _tag);
+    super.dispose();
   }
 
   @override
@@ -58,7 +70,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
         actions: [
           IconButton(
             tooltip: '搜索',
-            onPressed: () => Get.to(const LiveSearchPage()),
+            onPressed: () => Get.to(() => const LiveSearchPage()),
             icon: const Icon(Icons.search),
           ),
           const SizedBox(width: 16),
@@ -72,7 +84,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
 
   Widget _buildBody(LoadingState<List<AreaItem>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SizedBox.shrink(),
+      Loading() => m3eLoading,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? Column(
@@ -195,7 +207,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
           snap: true,
           expand: false,
           snapSizes: const [1],
-          builder: (_, scrollController) {
+          builder: (context, scrollController) {
             return Column(
               children: [
                 AppBar(
@@ -223,11 +235,17 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
                           itemCount: list.length,
                           addAutomaticKeepAlives: false,
                           gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                              SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 100,
                                 mainAxisSpacing: 10,
                                 crossAxisSpacing: 10,
-                                mainAxisExtent: 80,
+                                mainAxisExtent: math.max(
+                                  80.0,
+                                  56.0 +
+                                      MediaQuery.textScalerOf(
+                                        context,
+                                      ).scale(16),
+                                ),
                               ),
                           itemBuilder: (_, index) {
                             return _tagItem(

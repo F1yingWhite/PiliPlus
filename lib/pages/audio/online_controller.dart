@@ -1,3 +1,5 @@
+import 'package:PiliPlus/bili_stream/bili_stream_engine.dart';
+import 'package:PiliPlus/bili_stream/cdn_accelerator.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/grpc/audio.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart'
@@ -27,6 +29,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -45,17 +48,22 @@ class OnlineAudioController extends GetxController
         BlockConfigMixin,
         BlockMixin,
         BaseAudioController<DetailItem> {
-  late Int64 id;
-  late Int64 oid;
-  late List<Int64> subId;
-  late int itemType;
+  Int64 id = Int64.ZERO;
+  Int64 oid = Int64.ZERO;
+  List<Int64> subId = const [];
+  int itemType = 1;
   Int64? extraId;
-  late final PlaylistSource from;
+  PlaylistSource? from;
   @override
-  late final bool isUgc = itemType == 1;
+  bool get isUgc => itemType == 1;
+
+  static final RegExp _httpUrlRe = RegExp(r'''https?://[^\s'"<>()]+''');
 
   int cacheAudioQa = Pref.defaultAudioQa;
   int _playSeq = 0;
+  int _playlistSeq = 0;
+  int _prevSeq = 0;
+  int _nextSeq = 0;
 
   @override
   late final isLogin = Accounts.main.isLogin;
@@ -71,25 +79,41 @@ class OnlineAudioController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    oid = Int64(args['oid']);
-    final id = args['id'];
-    this.id = id != null ? Int64(id) : oid;
-    subId = (args['subId'] as List<int>?)?.map(Int64.new).toList() ?? [oid];
-    itemType = args['itemType'];
-    from = args['from'];
-    final int? extraId = args['extraId'];
-    if (extraId != null) {
-      this.extraId = Int64(extraId);
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    final parsedOid = safeToInt(args['oid']) ?? 0;
+    itemType = safeToInt(args['itemType']) ?? 1;
+    from = args['from'] is PlaylistSource
+        ? args['from'] as PlaylistSource
+        : null;
+    if (parsedOid <= 0 || from == null) {
+      return;
+    }
+    oid = Int64(parsedOid);
+    final parsedId = safeToInt(args['id']);
+    id = parsedId != null ? Int64(parsedId) : oid;
+    final rawSubId = args['subId'];
+    final parsedSubId = rawSubId is List
+        ? rawSubId.map(safeToInt).nonNulls.map(Int64.new).toList()
+        : null;
+    subId = parsedSubId != null && parsedSubId.isNotEmpty ? parsedSubId : [oid];
+    final parsedExtraId = safeToInt(args['extraId']);
+    if (parsedExtraId != null) {
+      extraId = Int64(parsedExtraId);
     }
 
     _queryPlayList(isInit: true);
 
-    final String? audioUrl = args['audioUrl'];
+    final audioUrl = args['audioUrl'] is String
+        ? args['audioUrl'] as String
+        : null;
     final hasAudioUrl = audioUrl != null;
     if (hasAudioUrl) {
       _querySponsorBlock();
-      onOpenMedia(audioUrl, grpc: args['grpc'] ?? false);
+      onOpenMedia(
+        audioUrl,
+        grpc: args['grpc'] == true,
+        extras: _buildOhosBackupExtras(audioUrl),
+      );
     }
     ConnectivityUtils.isWiFi.then((isWiFi) {
       if (isClosed) return;
@@ -106,7 +130,7 @@ class OnlineAudioController extends GetxController
     hasLike.value = item.stat.hasLike_7;
     coinNum.value = item.stat.hasCoin_8 ? 2 : 0;
     hasFav.value = item.stat.hasFav;
-    videoPlayerServiceHandler?.onVideoDetailChange(
+    notifyVideoDetailChange(
       item,
       (subId.firstOrNull ?? oid).toInt(),
       hashCode.toString(),
@@ -118,49 +142,83 @@ class OnlineAudioController extends GetxController
     bool isLoadPrev = false,
     bool isLoadNext = false,
   }) async {
-    final res = await AudioGrpc.audioPlayList(
-      id: id,
-      oid: isInit ? oid : null,
-      subId: isInit ? subId : null,
-      itemType: isInit ? itemType : null,
-      from: isInit ? from : null,
-      next: isLoadPrev
-          ? _prev
-          : isLoadNext
-          ? _next
-          : null,
-      extraId: extraId,
-      order: order,
-    );
-    if (isClosed) return;
-    if (res case Success(:final response)) {
-      if (isInit) {
-        late final paginationReply = response.paginationReply;
-        _prev = response.reachStart ? null : paginationReply.prev;
-        _next = response.reachEnd ? null : paginationReply.next;
-        final index = response.list.indexWhere((e) => e.item.oid == oid);
-        if (index != -1) {
-          this.index = index;
-          playlist = response.list;
-          updateCurrItem(response.list[index]);
-          if (response.list.length > 1) {
-            updatePlaybackState();
+    if (oid == Int64.ZERO || (isInit && from == null)) return;
+    if (isLoadPrev && (_isLoadingPrev || _prev == null)) return;
+    if (isLoadNext && (_isLoadingNext || _next == null)) return;
+
+    final int initSeq;
+    int? prevSeq;
+    int? nextSeq;
+    if (isInit) {
+      initSeq = ++_playlistSeq;
+      _prevSeq++;
+      _nextSeq++;
+      _isLoadingPrev = false;
+      _isLoadingNext = false;
+    } else {
+      initSeq = _playlistSeq;
+      if (isLoadPrev) {
+        prevSeq = ++_prevSeq;
+        _isLoadingPrev = true;
+      } else if (isLoadNext) {
+        nextSeq = ++_nextSeq;
+        _isLoadingNext = true;
+      }
+    }
+
+    try {
+      final res = await AudioGrpc.audioPlayList(
+        id: id,
+        oid: isInit ? oid : null,
+        subId: isInit ? subId : null,
+        itemType: isInit ? itemType : null,
+        from: isInit ? from : null,
+        next: isLoadPrev
+            ? _prev
+            : isLoadNext
+            ? _next
+            : null,
+        extraId: extraId,
+        order: order,
+      );
+      if (isClosed || initSeq != _playlistSeq) return;
+      if (isLoadPrev && prevSeq != _prevSeq) return;
+      if (isLoadNext && nextSeq != _nextSeq) return;
+      if (res case Success(:final response)) {
+        if (isInit) {
+          late final paginationReply = response.paginationReply;
+          _prev = response.reachStart ? null : paginationReply.prev;
+          _next = response.reachEnd ? null : paginationReply.next;
+          final index = response.list.indexWhere((e) => e.item.oid == oid);
+          if (index != -1) {
+            this.index = index;
+            playlist = response.list;
+            updateCurrItem(response.list[index]);
+            if (response.list.length > 1) {
+              updatePlaybackState();
+            }
+          }
+        } else if (isLoadPrev) {
+          _prev = response.reachStart ? null : response.paginationReply.prev;
+          if (response.list.isNotEmpty && playlist != null) {
+            index += response.list.length;
+            playlist!.insertAll(0, response.list);
+          }
+        } else if (isLoadNext) {
+          _next = response.reachEnd ? null : response.paginationReply.next;
+          if (response.list.isNotEmpty) {
+            playlist?.addAll(response.list);
           }
         }
-      } else if (isLoadPrev) {
-        _prev = response.reachStart ? null : response.paginationReply.prev;
-        if (response.list.isNotEmpty) {
-          index += response.list.length;
-          playlist?.insertAll(0, response.list);
-        }
-      } else if (isLoadNext) {
-        _next = response.reachEnd ? null : response.paginationReply.next;
-        if (response.list.isNotEmpty) {
-          playlist?.addAll(response.list);
-        }
+      } else {
+        res.toast();
       }
-    } else {
-      res.toast();
+    } finally {
+      if (isLoadPrev && prevSeq == _prevSeq) {
+        _isLoadingPrev = false;
+      } else if (isLoadNext && nextSeq == _nextSeq) {
+        _isLoadingNext = false;
+      }
     }
   }
 
@@ -171,51 +229,109 @@ class OnlineAudioController extends GetxController
         final bvid = IdUtils.av2bv(oid.toInt());
         final cid = subId.first.toInt();
         querySponsorBlock(bvid: bvid, cid: cid);
-      } catch (_) {}
+      } catch (_) {
+        resetBlock();
+      }
+    } else if (enableBlock) {
+      resetBlock();
     }
   }
 
-  Future<bool> _queryPlayUrl({int? seq}) async {
+  Map<String, String>? _buildOhosBackupExtras(
+    String selectedUrl, [
+    Iterable<String>? rawUrls,
+  ]) {
+    if (!PlatformUtils.isOhos || selectedUrl.isEmpty) return null;
+    final backups = BiliStreamEngine.backupUrlsFor(selectedUrl);
+    if (backups.isNotEmpty) {
+      return {'bili-video-backups': backups.join('\n')};
+    }
+    if (rawUrls != null) {
+      final fallback = <String>[
+        for (final url in rawUrls)
+          if (url.isNotEmpty && url != selectedUrl) url,
+      ];
+      if (fallback.isNotEmpty) {
+        return {'bili-video-backups': fallback.join('\n')};
+      }
+    }
+    return null;
+  }
+
+  (String url, List<String> allUrls)? _extractPlayUrl(PlayURLResp data) {
+    final PlayInfo? playInfo = data.playerInfo.values.firstOrNull;
+    if (playInfo == null) return null;
+    if (playInfo.hasPlayDash()) {
+      final audios = playInfo.playDash.audio;
+      if (audios.isEmpty) return null;
+      final audio = audios.findTargetMedia((e) => e.id, cacheAudioQa);
+      final urls = audio.playUrls.toList(growable: false);
+      final selected = VideoUtils.getCdnUrl(urls);
+      if (selected.isEmpty) return null;
+      return (selected, urls);
+    } else if (playInfo.hasPlayUrl()) {
+      final durls = playInfo.playUrl.durl;
+      if (durls.isEmpty) return null;
+      final urls = durls.first.playUrls.toList(growable: false);
+      final selected = VideoUtils.getCdnUrl(urls);
+      if (selected.isEmpty) return null;
+      return (selected, urls);
+    }
+    return null;
+  }
+
+  Future<bool> _queryPlayUrl({
+    int? seq,
+    Int64? targetOid,
+    List<Int64>? targetSubId,
+    int? targetItemType,
+    bool isRecovery = false,
+    void Function()? onSuccess,
+  }) async {
+    final reqOid = targetOid ?? oid;
+    if (reqOid == Int64.ZERO) return false;
+    final reqSubId = targetSubId ?? subId;
+    final reqItemType = targetItemType ?? itemType;
     final playSeq = seq ?? ++_playSeq;
-    _querySponsorBlock();
     final res = await AudioGrpc.audioPlayUrl(
-      itemType: itemType,
-      oid: oid,
-      subId: subId,
+      itemType: reqItemType,
+      oid: reqOid,
+      subId: reqSubId,
     );
     if (isClosed || playSeq != _playSeq) return false;
     if (res case Success(:final response)) {
-      _onPlay(response);
+      final extracted = _extractPlayUrl(response);
+      if (extracted == null) return false;
+      onSuccess?.call();
+      if (!isRecovery) {
+        _querySponsorBlock();
+      }
+      final (selectedUrl, allUrls) = extracted;
+      if (!isRecovery) {
+        position.value = 0;
+      }
+      onOpenMedia(
+        selectedUrl,
+        extras: _buildOhosBackupExtras(selectedUrl, allUrls),
+        resetErrorCount: !isRecovery,
+      );
       return true;
     } else {
-      res.toast();
+      if (!isRecovery) {
+        res.toast();
+      }
       return false;
     }
   }
 
-  void _onPlay(PlayURLResp data) {
-    final PlayInfo? playInfo = data.playerInfo.values.firstOrNull;
-    if (playInfo != null) {
-      if (playInfo.hasPlayDash()) {
-        final playDash = playInfo.playDash;
-        final audios = playDash.audio;
-        if (audios.isEmpty) {
-          return;
-        }
-        position.value = 0;
-        final audio = audios.findTargetMedia((e) => e.id, cacheAudioQa);
-        onOpenMedia(VideoUtils.getCdnUrl(audio.playUrls));
-      } else if (playInfo.hasPlayUrl()) {
-        final playUrl = playInfo.playUrl;
-        final durls = playUrl.durl;
-        if (durls.isEmpty) {
-          return;
-        }
-        final durl = durls.first;
-        position.value = 0;
-        onOpenMedia(VideoUtils.getCdnUrl(durl.playUrls));
-      }
+  @override
+  Future<bool> onPlaybackError(String error) {
+    if (isClosed || oid == Int64.ZERO) return Future.value(false);
+    final failedUrl = _httpUrlRe.firstMatch(error)?.group(0) ?? currentUrl;
+    if (failedUrl != null && failedUrl.isNotEmpty) {
+      CdnAccelerator.instance.recordHostFailure(failedUrl);
     }
+    return _queryPlayUrl(isRecovery: true);
   }
 
   @override
@@ -438,9 +554,43 @@ class OnlineAudioController extends GetxController
 
   @override
   bool playPrev() {
+    if (audioItem.rawValue case final item?) {
+      final parts = item.parts;
+      if (parts.length > 1) {
+        final currentSubId = subId.firstOrNull;
+        final prevIndex = parts.indexWhere((e) => e.subId == currentSubId) - 1;
+        if (prevIndex >= 0) {
+          cancelPendingErrorRecovery();
+          final prevPart = parts[prevIndex];
+          final nextOid = prevPart.oid;
+          final nextSubId = [prevPart.subId];
+          final seq = ++_playSeq;
+          _queryPlayUrl(
+            seq: seq,
+            targetOid: nextOid,
+            targetSubId: nextSubId,
+            onSuccess: () {
+              oid = nextOid;
+              subId = nextSubId;
+              videoDetailController = null;
+              notifyVideoDetailChange(
+                item,
+                prevPart.subId.toInt(),
+                hashCode.toString(),
+              );
+            },
+          );
+          return true;
+        }
+      }
+    }
     if (index != null && playlist != null && player != null) {
       final prev = index! - 1;
-      if (prev >= 0) {
+      if (prev >= 0 && prev < playlist!.length) {
+        cancelPendingErrorRecovery();
+        if (prev == 0 && _prev != null && !_isLoadingPrev) {
+          _queryPlayList(isLoadPrev: true);
+        }
         playIndex(prev);
         return true;
       }
@@ -450,28 +600,41 @@ class OnlineAudioController extends GetxController
 
   @override
   bool playNext() {
-    if (audioItem.rawValue case DetailItem(:final parts)) {
+    if (audioItem.rawValue case final item?) {
+      final parts = item.parts;
       if (parts.length > 1) {
-        final subId = this.subId.firstOrNull;
-        final nextIndex = parts.indexWhere((e) => e.subId == subId) + 1;
-        if (nextIndex != 0 && nextIndex < parts.length) {
+        final currentSubId = subId.firstOrNull;
+        final nextIndex = parts.indexWhere((e) => e.subId == currentSubId) + 1;
+        if (nextIndex > 0 && nextIndex < parts.length) {
+          cancelPendingErrorRecovery();
           final nextPart = parts[nextIndex];
-          oid = nextPart.oid;
-          this.subId = [nextPart.subId];
+          final nextOid = nextPart.oid;
+          final nextSubId = [nextPart.subId];
           final seq = ++_playSeq;
-          _queryPlayUrl(seq: seq).then((res) {
-            if (!isClosed && res && seq == _playSeq) {
+          _queryPlayUrl(
+            seq: seq,
+            targetOid: nextOid,
+            targetSubId: nextSubId,
+            onSuccess: () {
+              oid = nextOid;
+              subId = nextSubId;
               videoDetailController = null;
-            }
-          });
+              notifyVideoDetailChange(
+                item,
+                nextPart.subId.toInt(),
+                hashCode.toString(),
+              );
+            },
+          );
           return true;
         }
       }
     }
     if (index != null && playlist != null && player != null) {
       final next = index! + 1;
-      if (next < playlist!.length) {
-        if (next == playlist!.length - 1 && _next != null) {
+      if (next >= 0 && next < playlist!.length) {
+        cancelPendingErrorRecovery();
+        if (next == playlist!.length - 1 && _next != null && !_isLoadingNext) {
           _queryPlayList(isLoadNext: true);
         }
         playIndex(next);
@@ -483,24 +646,45 @@ class OnlineAudioController extends GetxController
 
   @override
   void playIndex(int index, {List<Int64>? subId}) {
+    if (playlist == null || index < 0 || index >= playlist!.length) return;
     if (index == this.index && subId == null) return;
-    this.index = index;
+    cancelPendingErrorRecovery();
     final audioItem = playlist![index];
     final item = audioItem.item;
-    oid = item.oid;
-    this.subId =
+    final nextOid = item.oid;
+    final nextSubId =
         subId ??
         (item.subId.isNotEmpty
             ? item.subId
-            : [audioItem.parts.firstOrNull?.subId ?? oid]);
-    itemType = item.itemType;
+            : [audioItem.parts.firstOrNull?.subId ?? nextOid]);
+    final nextItemType = item.itemType;
     final seq = ++_playSeq;
-    _queryPlayUrl(seq: seq).then((res) {
-      if (!isClosed && res && seq == _playSeq) {
+    _queryPlayUrl(
+      seq: seq,
+      targetOid: nextOid,
+      targetSubId: nextSubId,
+      targetItemType: nextItemType,
+      onSuccess: () {
+        int? resolvedIdx;
+        if (playlist case final list?) {
+          final byRef = list.indexOf(audioItem);
+          if (byRef != -1) {
+            resolvedIdx = byRef;
+          } else {
+            final byOid = list.indexWhere((e) => e.item.oid == nextOid);
+            if (byOid != -1) {
+              resolvedIdx = byOid;
+            }
+          }
+        }
+        this.index = resolvedIdx ?? index;
+        oid = nextOid;
+        this.subId = nextSubId;
+        itemType = nextItemType;
         videoDetailController = null;
         updateCurrItem(audioItem);
-      }
-    });
+      },
+    );
   }
 
   @override
@@ -518,31 +702,21 @@ class OnlineAudioController extends GetxController
 
   Future<void> loadPrev(BuildContext context) async {
     if (_prev == null || _isLoadingPrev || playlist == null) return;
-    _isLoadingPrev = true;
-    try {
-      final length = playlist!.length;
-      await _queryPlayList(isLoadPrev: true);
-      if (isClosed || !context.mounted || playlist == null) return;
-      if (length != playlist!.length) {
-        context.refresh();
-      }
-    } finally {
-      _isLoadingPrev = false;
+    final length = playlist!.length;
+    await _queryPlayList(isLoadPrev: true);
+    if (isClosed || !context.mounted || playlist == null) return;
+    if (length != playlist!.length) {
+      context.refresh();
     }
   }
 
   Future<void> loadNext(BuildContext context) async {
     if (_next == null || _isLoadingNext || playlist == null) return;
-    _isLoadingNext = true;
-    try {
-      final length = playlist!.length;
-      await _queryPlayList(isLoadNext: true);
-      if (isClosed || !context.mounted || playlist == null) return;
-      if (length != playlist!.length) {
-        context.refresh();
-      }
-    } finally {
-      _isLoadingNext = false;
+    final length = playlist!.length;
+    await _queryPlayList(isLoadNext: true);
+    if (isClosed || !context.mounted || playlist == null) return;
+    if (length != playlist!.length) {
+      context.refresh();
     }
   }
 

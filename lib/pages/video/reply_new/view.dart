@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:PiliPlus/common/widgets/button/toolbar_icon_button.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart'
     show RichTextType, RichTextEditingDeltaReplacement;
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
@@ -18,7 +19,6 @@ import 'package:PiliPlus/models/dynamics/result.dart' show FilePicModel;
 import 'package:PiliPlus/models_new/dynamic/dyn_mention/item.dart';
 import 'package:PiliPlus/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
-import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply_search_item/view.dart';
@@ -66,15 +66,23 @@ class ReplyPage extends CommonRichTextPubPage {
 
 class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
   final RxBool _syncToDynamic = false.obs;
-  final heroTag = Get.arguments?['heroTag'];
+  late final String? heroTag;
 
   final RxBool _latexOn = false.obs;
+  bool _isCapturingScreenshot = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final args = Get.arguments is Map ? Get.arguments as Map : null;
+    heroTag = args?['heroTag']?.toString();
+  }
 
   @override
   void dispose() {
-    Get
-      ..delete<EmotePanelController>()
-      ..delete<DynMentionController>();
+    _syncToDynamic.close();
+    _latexOn.close();
+    Get.delete<DynMentionController>();
     super.dispose();
   }
 
@@ -121,7 +129,20 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
         ),
       ),
     );
-    return darkVideoPage ? Theme(data: theme, child: child) : child;
+    if (darkVideoPage) {
+      child = Theme(data: theme, child: child);
+    }
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            hidePanel();
+          }
+        },
+        child: child,
+      ),
+    );
   }
 
   @override
@@ -134,6 +155,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
           return SizedBox(
             height: 85,
             child: ListView.separated(
+              addAutomaticKeepAlives: false,
               scrollDirection: .horizontal,
               padding: const .fromLTRB(15, 0, 15, 10),
               itemCount: imageList.length,
@@ -178,43 +200,53 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
         padding: const EdgeInsets.only(left: 12, right: 12),
         child: Row(
           children: [
-            emojiBtn,
-            if (widget.root == 0) ...[
-              const SizedBox(width: 8),
-              ToolbarIconButton(
-                tooltip: '图片',
-                selected: false,
-                icon: widget.canUploadPic
-                    ? const Icon(Icons.image, size: 22)
-                    : const Icon(Icons.image_not_supported, size: 22),
-                onPressed: widget.canUploadPic
-                    ? () => onPickImageThrottle(() {
-                        if (imageList.isNotEmpty && !enablePublish.value) {
-                          enablePublish.value = true;
-                        }
-                      })
-                    : () => SmartDialog.showToast('当前评论区不支持发送图片'),
-              ),
-            ],
-            const SizedBox(width: 8),
-            atBtn,
-            const SizedBox(width: 8),
-            latexBtn,
-            const SizedBox(width: 8),
-            moreBtn,
-            const SizedBox(width: 8),
-            Obx(
-              () => ToolbarIconButton(
-                tooltip: '转到动态',
-                onPressed: _syncToDynamic.toggle,
-                icon: const Icon(
-                  CustomIcons.repeat_rounded_rotate_90,
-                  size: 22,
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    emojiBtn,
+                    if (widget.root == 0) ...[
+                      const SizedBox(width: 4),
+                      ToolbarIconButton(
+                        tooltip: '图片',
+                        selected: false,
+                        icon: widget.canUploadPic
+                            ? const Icon(Icons.image, size: 22)
+                            : const Icon(Icons.image_not_supported, size: 22),
+                        onPressed: widget.canUploadPic
+                            ? () => onPickImageThrottle(() {
+                                if (imageList.isNotEmpty &&
+                                    !enablePublish.value) {
+                                  enablePublish.value = true;
+                                }
+                              })
+                            : () => SmartDialog.showToast('当前评论区不支持发送图片'),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    atBtn,
+                    const SizedBox(width: 4),
+                    latexBtn,
+                    const SizedBox(width: 4),
+                    moreBtn,
+                    const SizedBox(width: 4),
+                    Obx(
+                      () => ToolbarIconButton(
+                        tooltip: '转到动态',
+                        onPressed: _syncToDynamic.toggle,
+                        icon: const Icon(
+                          CustomIcons.repeat_rounded_rotate_90,
+                          size: 22,
+                        ),
+                        selected: _syncToDynamic.value,
+                      ),
+                    ),
+                  ],
                 ),
-                selected: _syncToDynamic.value,
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             Obx(
               () => FilledButton.tonal(
                 onPressed: enablePublish.value ? onPublishThrottle : null,
@@ -349,10 +381,12 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
             if (isRoot && widget.canUploadPic)
               item(
                 onTap: () async {
+                  if (_isCapturingScreenshot) return;
                   if (imageList.length >= limit) {
                     SmartDialog.showToast('最多选择$limit张图片');
                     return;
                   }
+                  _isCapturingScreenshot = true;
                   try {
                     final plPlayerController = Get.find<VideoDetailController>(
                       tag: heroTag,
@@ -371,8 +405,11 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                           await File(path).writeAsBytes(
                             png.buffer.asUint8List(),
                           );
-                          if (!mounted) {
+                          if (!mounted || imageList.length >= limit) {
                             File(path).tryDel();
+                            if (mounted) {
+                              SmartDialog.showToast('最多选择$limit张图片');
+                            }
                             return;
                           }
                           imageList.add(FilePicModel(path: path));
@@ -388,6 +425,8 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                     }
                   } catch (e) {
                     debugPrint(e.toString());
+                  } finally {
+                    _isCapturingScreenshot = false;
                   }
                 },
                 icon: Icon(

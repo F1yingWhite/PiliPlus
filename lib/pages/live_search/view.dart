@@ -15,10 +15,25 @@ class LiveSearchPage extends StatefulWidget {
 }
 
 class _LiveSearchPageState extends State<LiveSearchPage> {
-  final _controller = Get.put(
-    LiveSearchController(),
-    tag: Utils.generateRandomString(8),
-  );
+  final String _tag = Utils.generateRandomString(8);
+  late final LiveSearchController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Get.put(
+      LiveSearchController(),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<LiveSearchController>(tag: _tag)) {
+      Get.delete<LiveSearchController>(tag: _tag);
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

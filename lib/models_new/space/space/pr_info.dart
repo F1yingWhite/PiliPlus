@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class SpacePrInfo {
   SpacePrInfo(
     this.content,
@@ -20,15 +22,15 @@ class SpacePrInfo {
   String bgColorNight = '#2A2A2A';
 
   SpacePrInfo.fromJson(Map<String, dynamic> json) {
-    content = json['content'] as String?;
+    content = safeToString(json['content']);
     if (content?.isNotEmpty == true) {
-      url = json['url'] as String?;
-      icon = json['icon'] as String?;
-      iconNight = json['icon_night'] as String?;
-      textColor = json['text_color'] as String? ?? '#999999';
-      bgColor = json['bg_color'] as String? ?? '#e7e7e7';
-      textColorNight = json['text_color_night'] as String? ?? '#727272';
-      bgColorNight = json['bg_color_night'] as String? ?? '#2A2A2A';
+      url = safeToString(json['url']);
+      icon = safeToString(json['icon']);
+      iconNight = safeToString(json['icon_night']);
+      textColor = safeToString(json['text_color']) ?? '#999999';
+      bgColor = safeToString(json['bg_color']) ?? '#e7e7e7';
+      textColorNight = safeToString(json['text_color_night']) ?? '#727272';
+      bgColorNight = safeToString(json['bg_color_night']) ?? '#2A2A2A';
     }
   }
 }

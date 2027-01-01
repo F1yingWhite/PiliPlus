@@ -129,62 +129,67 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
 
   Widget _itemWidget(ThemeData theme, PgcReviewItemModel item) {
     final author = item.author;
-    void showMore() => showDialog(
-      context: context,
-      builder: (context) => SimpleDialog(
-        clipBehavior: Clip.hardEdge,
-        contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          if (author != null && author.mid == Accounts.main.mid) ...[
-            DialogOption(
-              child: const Text('编辑', style: TextStyle(fontSize: 14)),
-              onPressed: () {
-                Get.back();
-                showModalBottomSheet(
-                  context: context,
-                  useSafeArea: true,
-                  isScrollControlled: true,
-                  builder: (context) {
-                    return PgcReviewPostPanel(
-                      name: widget.name,
-                      mediaId: widget.mediaId,
-                      reviewId: item.reviewId,
-                      content: item.content,
-                      score: item.score,
-                    );
-                  },
-                );
-              },
-            ),
-            DialogOption(
-              child: const Text('删除', style: TextStyle(fontSize: 14)),
-              onPressed: () {
-                Get.back();
-                if (item.reviewId case final reviewId?) {
-                  showConfirmDialog(
-                    context: context,
-                    title: const Text('删除短评，同时删除评分？'),
-                    onConfirm: () => _controller.onDel(reviewId),
+    void showMore() {
+      final hostContext = context;
+      showDialog(
+        context: hostContext,
+        builder: (_) => SimpleDialog(
+          clipBehavior: Clip.hardEdge,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            if (author != null && author.mid == Accounts.main.mid) ...[
+              DialogOption(
+                child: const Text('编辑', style: TextStyle(fontSize: 14)),
+                onPressed: () {
+                  Get.back();
+                  if (!hostContext.mounted) return;
+                  showModalBottomSheet(
+                    context: hostContext,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    builder: (context) {
+                      return PgcReviewPostPanel(
+                        name: widget.name,
+                        mediaId: widget.mediaId,
+                        reviewId: item.reviewId,
+                        content: item.content,
+                        score: item.score,
+                      );
+                    },
                   );
-                }
-              },
-            ),
-          ],
-          DialogOption(
-            child: const Text('举报', style: TextStyle(fontSize: 14)),
-            onPressed: () => Get
-              ..back()
-              ..toNamed(
-                '/webview',
-                parameters: {
-                  'url':
-                      'https://www.bilibili.com/appeal/?reviewId=${item.reviewId}&type=shortComment&mediaId=${widget.mediaId}',
                 },
               ),
-          ),
-        ],
-      ),
-    );
+              DialogOption(
+                child: const Text('删除', style: TextStyle(fontSize: 14)),
+                onPressed: () {
+                  Get.back();
+                  if (!hostContext.mounted) return;
+                  if (item.reviewId case final reviewId?) {
+                    showConfirmDialog(
+                      context: hostContext,
+                      title: const Text('删除短评，同时删除评分？'),
+                      onConfirm: () => _controller.onDel(reviewId),
+                    );
+                  }
+                },
+              ),
+            ],
+            DialogOption(
+              child: const Text('举报', style: TextStyle(fontSize: 14)),
+              onPressed: () => Get
+                ..back()
+                ..toNamed(
+                  '/webview',
+                  parameters: {
+                    'url':
+                        'https://www.bilibili.com/appeal/?reviewId=${item.reviewId}&type=shortComment&mediaId=${widget.mediaId}',
+                  },
+                ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Material(
       type: MaterialType.transparency,
@@ -273,10 +278,10 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
                                       color: Color(0xFFFFAD35),
                                     );
                                   }
-                                  return const Icon(
+                                  return Icon(
                                     CustomIcons.star_favorite_line,
                                     size: 14,
-                                    color: Colors.grey,
+                                    color: theme.colorScheme.outlineVariant,
                                   );
                                 },
                               ),

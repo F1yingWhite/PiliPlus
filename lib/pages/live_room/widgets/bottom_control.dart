@@ -6,8 +6,6 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
-import 'package:PiliPlus/utils/storage.dart';
-import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -118,16 +116,7 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                           CustomIcons.dm_off,
                           color: Colors.white,
                         ),
-                  onTap: () {
-                    final newVal = !enableShowLiveDanmaku;
-                    plPlayerController.enableShowLiveDanmaku.value = newVal;
-                    if (!plPlayerController.tempPlayerConf) {
-                      GStorage.setting.put(
-                        SettingBoxKey.enableShowLiveDanmaku,
-                        newVal,
-                      );
-                    }
-                  },
+                  onTap: liveRoomCtr.toggleDanmaku,
                 );
               },
             ),

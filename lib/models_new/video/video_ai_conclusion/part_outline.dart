@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PartOutline {
   int? timestamp;
   String? content;
@@ -5,7 +8,7 @@ class PartOutline {
   PartOutline({this.timestamp, this.content});
 
   factory PartOutline.fromJson(Map<String, dynamic> json) => PartOutline(
-    timestamp: json['timestamp'] as int?,
-    content: json['content'] as String?,
+    timestamp: safeToInt(json['timestamp']),
+    content: safeToString(json['content']),
   );
 }

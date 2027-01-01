@@ -231,6 +231,7 @@ class _SectionPanelState extends State<SectionPanel> {
               SliverPadding(
                 padding: const .only(right: 50),
                 sliver: SuperSliverList.builder(
+                  addAutomaticKeepAlives: false,
                   itemCount: _sections.length,
                   listController: _sectionListController,
                   itemBuilder: (context, index) => _buildSection(index),
@@ -243,6 +244,7 @@ class _SectionPanelState extends State<SectionPanel> {
         SizedBox(
           height: cardHeight,
           child: ListView.separated(
+            addAutomaticKeepAlives: false,
             padding: .zero,
             scrollDirection: .horizontal,
             controller: _scrollController,

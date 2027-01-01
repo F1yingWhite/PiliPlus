@@ -139,6 +139,7 @@ class _ChatBottomPanelContainerState<T>
   static const Duration _kHoldTimeout = Duration(milliseconds: 450);
 
   bool _keyboardWasVisible = false;
+  bool _dismissedWhileHeld = false;
   double _heldKeyboardHeight = 0.0;
   Timer? _holdTimer;
   ChatBottomPanelType? _pendingSyncType;
@@ -186,6 +187,7 @@ class _ChatBottomPanelContainerState<T>
   void _holdKeyboardHeight() {
     _holdTimer?.cancel();
     _holdTimer = null;
+    _dismissedWhileHeld = false;
     final cachedHeight = widget.controller.keyboardHeight;
     if (cachedHeight <= 0) {
       _heldKeyboardHeight = 0.0;
@@ -195,7 +197,15 @@ class _ChatBottomPanelContainerState<T>
     _holdTimer = Timer(_kHoldTimeout, () {
       _holdTimer = null;
       if (!mounted || _heldKeyboardHeight <= 0) return;
+      final shouldSyncNone =
+          _lastScaledInset <= 0 &&
+          (_dismissedWhileHeld || !widget.inputFocusNode.hasFocus) &&
+          widget.controller.currentPanelType == ChatBottomPanelType.keyboard;
       _heldKeyboardHeight = 0.0;
+      _dismissedWhileHeld = false;
+      if (shouldSyncNone) {
+        _schedulePanelSync(ChatBottomPanelType.none);
+      }
       setState(() {});
     });
   }
@@ -204,6 +214,7 @@ class _ChatBottomPanelContainerState<T>
     _holdTimer?.cancel();
     _holdTimer = null;
     _heldKeyboardHeight = 0.0;
+    _dismissedWhileHeld = false;
   }
 
   void _showKeyboard() {
@@ -342,6 +353,7 @@ class _ChatBottomPanelContainerState<T>
     final scaledInset = rawInset > 0 ? rawInset : 0.0;
 
     if (scaledInset > 0) {
+      _dismissedWhileHeld = false;
       if (_heldKeyboardHeight > 0 &&
           scaledInset >= _heldKeyboardHeight - 1.0) {
         _clearHeldKeyboardHeight();
@@ -357,9 +369,12 @@ class _ChatBottomPanelContainerState<T>
       }
     } else if (_keyboardWasVisible) {
       _keyboardWasVisible = false;
-      if (widget.controller.currentPanelType == ChatBottomPanelType.keyboard &&
-          _heldKeyboardHeight <= 0) {
-        _schedulePanelSync(ChatBottomPanelType.none);
+      if (widget.controller.currentPanelType == ChatBottomPanelType.keyboard) {
+        if (_heldKeyboardHeight <= 0) {
+          _schedulePanelSync(ChatBottomPanelType.none);
+        } else {
+          _dismissedWhileHeld = true;
+        }
       }
     }
     _lastScaledInset = scaledInset;
@@ -372,23 +387,25 @@ class _ChatBottomPanelContainerState<T>
 
     switch (panelType) {
       case ChatBottomPanelType.none:
-        if (scaledInset > 0 && widget.inputFocusNode.hasFocus) {
-          return _buildKeyboardBox(scaledInset);
-        }
-        final bottom =
+        final safeBottom =
             widget.safeAreaBottom ?? MediaQuery.viewPaddingOf(context).bottom;
-        if (bottom <= 0) {
+        if (scaledInset > 0 && widget.inputFocusNode.hasFocus) {
+          return _buildKeyboardBox(math.max(scaledInset, safeBottom));
+        }
+        if (safeBottom <= 0) {
           return const SizedBox.shrink();
         }
         return ColoredBox(
           color: widget.panelBgColor,
-          child: SizedBox(width: double.infinity, height: bottom),
+          child: SizedBox(width: double.infinity, height: safeBottom),
         );
       case ChatBottomPanelType.keyboard:
-        final height = _heldKeyboardHeight > 0
+        final safeBottom =
+            widget.safeAreaBottom ?? MediaQuery.viewPaddingOf(context).bottom;
+        final rawHeight = _heldKeyboardHeight > 0
             ? math.max(scaledInset, _heldKeyboardHeight)
             : scaledInset;
-        return _buildKeyboardBox(height);
+        return _buildKeyboardBox(math.max(rawHeight, safeBottom));
       case ChatBottomPanelType.other:
         final child =
             widget.otherPanelWidget?.call(widget.controller.data) ??

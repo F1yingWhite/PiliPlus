@@ -13,6 +13,10 @@ class ParsedMediaSource {
   });
 }
 
+bool _isNewStreamDirective(String directive) {
+  return directive == '!new_stream' || directive.startsWith('!new_stream,');
+}
+
 /// Parses plain URIs and mpv `edl://` dual-track DASH URIs used by PiliPlus:
 ///
 /// ```
@@ -21,6 +25,8 @@ class ParsedMediaSource {
 ///
 /// Uses UTF-8 byte offsets for `%<len>%<payload>` entries so URLs containing
 /// `;` or local file paths containing CJK characters split cleanly.
+/// Multi-segment sequential `edl://` URIs (without `!new_stream` separating two
+/// single-entry streams) are passed intact to native `libbilimpv`.
 ParsedMediaSource parseMediaUri(String uri, {String? externalAudioUrl}) {
   final fallbackAudio = (externalAudioUrl ?? '').trim();
   if (!uri.startsWith('edl://')) {
@@ -33,6 +39,7 @@ ParsedMediaSource parseMediaUri(String uri, {String? externalAudioUrl}) {
 
   final bytes = utf8.encode(uri.substring(6));
   final entries = <String>[];
+  var hasNewStreamBetweenFirstTwo = false;
   var pos = 0;
 
   while (pos < bytes.length) {
@@ -68,8 +75,14 @@ ParsedMediaSource parseMediaUri(String uri, {String? externalAudioUrl}) {
           while (pos < bytes.length && bytes[pos] != 0x3B) {
             pos++;
           }
-          if (payload.isNotEmpty && !payload.startsWith('!')) {
-            entries.add(payload);
+          if (payload.isNotEmpty) {
+            if (payload.startsWith('!')) {
+              if (_isNewStreamDirective(payload) && entries.length == 1) {
+                hasNewStreamBetweenFirstTwo = true;
+              }
+            } else {
+              entries.add(payload);
+            }
           }
           continue;
         }
@@ -84,20 +97,28 @@ ParsedMediaSource parseMediaUri(String uri, {String? externalAudioUrl}) {
         .decode(bytes.sublist(pos, nextSemi), allowMalformed: true)
         .trim();
     pos = nextSemi;
-    if (raw.isNotEmpty && !raw.startsWith('!')) {
-      entries.add(raw);
+    if (raw.isNotEmpty) {
+      if (raw.startsWith('!')) {
+        if (_isNewStreamDirective(raw) && entries.length == 1) {
+          hasNewStreamBetweenFirstTwo = true;
+        }
+      } else {
+        entries.add(raw);
+      }
     }
   }
 
-  if (entries.isEmpty) {
+  if (entries.length == 2 && hasNewStreamBetweenFirstTwo) {
     return ParsedMediaSource(
-      videoUrl: uri,
-      audioUrl: fallbackAudio,
+      videoUrl: entries[0],
+      audioUrl: entries[1],
       isEdl: true,
     );
   }
 
-  final video = entries.first;
-  final audio = entries.length >= 2 ? entries[1] : fallbackAudio;
-  return ParsedMediaSource(videoUrl: video, audioUrl: audio, isEdl: true);
+  return ParsedMediaSource(
+    videoUrl: uri,
+    audioUrl: fallbackAudio,
+    isEdl: true,
+  );
 }

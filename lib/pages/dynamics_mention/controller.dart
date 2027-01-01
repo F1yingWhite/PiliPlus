@@ -50,7 +50,7 @@ class DynMentionController
     if (value == true) {
       (mentionList ??= <MentionItem>{}).add(item);
     } else {
-      mentionList!.remove(item);
+      mentionList?.remove(item);
     }
     updateBtn();
   }

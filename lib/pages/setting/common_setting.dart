@@ -53,6 +53,7 @@ class _CommonSettingState extends State<CommonSetting> {
             right: showAppBar,
             sliver: SliverList.builder(
               itemCount: settings.length,
+              addAutomaticKeepAlives: false,
               itemBuilder: (context, index) => settings[index].widget,
             ),
           ),

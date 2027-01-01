@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Cooperator {
   int? mid;
   String? avatar;
@@ -12,9 +15,9 @@ class Cooperator {
   });
 
   factory Cooperator.fromJson(Map<String, dynamic> json) => Cooperator(
-    mid: json['mid'] as int?,
-    avatar: json['avatar'] as String?,
-    nickName: json['nick_name'] as String?,
-    role: json['role'] as String?,
+    mid: safeToInt(json['mid']),
+    avatar: safeToString(json['avatar']),
+    nickName: safeToString(json['nick_name']),
+    role: safeToString(json['role']),
   );
 }

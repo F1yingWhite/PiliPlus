@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class SpaceRelation {
   int? status;
   int? isFollow;
@@ -10,8 +12,8 @@ class SpaceRelation {
   });
 
   factory SpaceRelation.fromJson(Map<String, dynamic> json) => SpaceRelation(
-    status: json['status'] as int?,
-    isFollow: json['is_follow'] as int?,
-    isFollowed: json['is_followed'] as int?,
+    status: safeToInt(json['status']),
+    isFollow: safeToInt(json['is_follow']),
+    isFollowed: safeToInt(json['is_followed']),
   );
 }

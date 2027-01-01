@@ -32,6 +32,7 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          controller: _controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [

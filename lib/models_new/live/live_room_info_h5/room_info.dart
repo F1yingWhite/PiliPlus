@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class RoomInfo {
   int? uid;
   String? title;
@@ -16,11 +19,11 @@ class RoomInfo {
   });
 
   factory RoomInfo.fromJson(Map<String, dynamic> json) => RoomInfo(
-    uid: json['uid'] as int?,
-    title: json['title'] as String?,
-    cover: json['cover'] as String?,
-    appBackground: json['app_background'] as String?,
-    areaId: json['area_id'] as int?,
-    parentAreaId: json['parent_area_id'] as int?,
+    uid: safeToInt(json['uid']),
+    title: safeToString(json['title']),
+    cover: safeToString(json['cover']),
+    appBackground: safeToString(json['app_background']),
+    areaId: safeToInt(json['area_id']),
+    parentAreaId: safeToInt(json['parent_area_id']),
   );
 }

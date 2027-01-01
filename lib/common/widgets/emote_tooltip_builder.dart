@@ -25,6 +25,9 @@ Widget emoteTooltipBuilder({
       color: colorScheme.isDark
           ? colorScheme.surfaceContainerHigh
           : colorScheme.surface,
+      borderColor: colorScheme.outlineVariant.withValues(
+        alpha: colorScheme.isDark ? 0.28 : 0.16,
+      ),
       shadow: Colors.black,
       triggerMode: triggerMode,
       jumpUrl: jumpUrl,

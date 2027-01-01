@@ -29,6 +29,10 @@ mixin _LiveBlockMixin on _LiveMedalMixin {
     _shieldUids.assignAll(uids);
   }
 
+  void addShieldUid(int uid) {
+    _shieldUids.add(uid);
+  }
+
   bool isBlocked(String text, Object uid) {
     return _keywordList.any(text.contains) || _shieldUids.contains(uid);
   }

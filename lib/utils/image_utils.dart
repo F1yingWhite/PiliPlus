@@ -29,17 +29,169 @@ abstract final class ImageUtils {
   static final _albumPath = Platform.isAndroid
       ? 'Pictures/${Constants.appName}'
       : Constants.appName;
+  static final _videoAlbumPath = Platform.isAndroid
+      ? 'Movies/${Constants.appName}'
+      : Constants.appName;
+
+  static const _mediaStoreExtensions = <String>{
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'gif',
+    'heic',
+    'heif',
+    'avif',
+    'bmp',
+    'mp4',
+    'mov',
+    'mkv',
+    'webm',
+  };
+
+  static String _normalizedExt(String filePath) {
+    final raw = path.extension(filePath);
+    if (raw.length <= 1) return '';
+    return raw.substring(1).toLowerCase();
+  }
+
+  static String _ensureFileNameExt(String fileName, String ext) {
+    final currentExt = _normalizedExt(fileName);
+    if (currentExt == ext) {
+      return fileName;
+    }
+    final base = currentExt.isEmpty
+        ? fileName
+        : fileName.substring(0, fileName.length - currentExt.length - 1);
+    final safeBase = base.isEmpty ? 'media' : base;
+    return '$safeBase.$ext';
+  }
+
+  static Future<String> _sniffMediaExtension(
+    File file, {
+    bool isVideo = false,
+  }) async {
+    try {
+      final raf = await file.open();
+      final Uint8List header;
+      try {
+        header = await raf.read(16);
+      } finally {
+        await raf.close();
+      }
+      if (header.length >= 3 &&
+          header[0] == 0xFF &&
+          header[1] == 0xD8 &&
+          header[2] == 0xFF) {
+        return 'jpg';
+      }
+      if (header.length >= 4 &&
+          header[0] == 0x89 &&
+          header[1] == 0x50 &&
+          header[2] == 0x4E &&
+          header[3] == 0x47) {
+        return 'png';
+      }
+      if (header.length >= 4 &&
+          header[0] == 0x47 &&
+          header[1] == 0x49 &&
+          header[2] == 0x46 &&
+          header[3] == 0x38) {
+        return 'gif';
+      }
+      if (header.length >= 12 &&
+          header[0] == 0x52 &&
+          header[1] == 0x49 &&
+          header[2] == 0x46 &&
+          header[3] == 0x46 &&
+          header[8] == 0x57 &&
+          header[9] == 0x45 &&
+          header[10] == 0x50 &&
+          header[11] == 0x42) {
+        return 'webp';
+      }
+      if (header.length >= 2 && header[0] == 0x42 && header[1] == 0x4D) {
+        return 'bmp';
+      }
+      if (header.length >= 12 &&
+          header[4] == 0x66 &&
+          header[5] == 0x74 &&
+          header[6] == 0x79 &&
+          header[7] == 0x70) {
+        final brand = String.fromCharCodes(header.sublist(8, 12)).toLowerCase();
+        switch (brand) {
+          case 'avif' || 'avis':
+            return 'avif';
+          case 'heic' || 'heix' || 'hevc' || 'hevx' || 'heim' || 'heis':
+            return 'heic';
+          case 'mif1' || 'msf1' || 'heif':
+            return 'heif';
+          case 'qt  ':
+            return 'mov';
+          default:
+            return 'mp4';
+        }
+      }
+      if (header.length >= 4 &&
+          header[0] == 0x1A &&
+          header[1] == 0x45 &&
+          header[2] == 0xDF &&
+          header[3] == 0xA3) {
+        return 'mkv';
+      }
+    } catch (_) {}
+    return isVideo ? 'mp4' : 'jpg';
+  }
+
+  static Future<({String filePath, String fileName, File? tempFile})>
+  _prepareAndroidMediaStoreFile({
+    required String filePath,
+    required String fileName,
+    bool isVideo = false,
+  }) async {
+    if (!Platform.isAndroid) {
+      return (filePath: filePath, fileName: fileName, tempFile: null);
+    }
+    final pathExt = _normalizedExt(filePath);
+    if (_mediaStoreExtensions.contains(pathExt)) {
+      final nameExt = _normalizedExt(fileName);
+      final normalizedName = _mediaStoreExtensions.contains(nameExt)
+          ? fileName
+          : _ensureFileNameExt(fileName, pathExt);
+      return (filePath: filePath, fileName: normalizedName, tempFile: null);
+    }
+    final sniffedExt = await _sniffMediaExtension(
+      File(filePath),
+      isVideo: isVideo,
+    );
+    final tempPath = path.join(
+      tmpDirPath,
+      'pili_ms_${DateTime.now().microsecondsSinceEpoch}_${Utils.generateRandomString(6)}.$sniffedExt',
+    );
+    final tempFile = await File(filePath).copy(tempPath);
+    return (
+      filePath: tempFile.path,
+      fileName: _ensureFileNameExt(fileName, sniffedExt),
+      tempFile: tempFile,
+    );
+  }
 
   // 图片分享
   static Future<void> onShareImg(String url) async {
+    final trimmedUrl = url.trim();
+    if (trimmedUrl.isEmpty) {
+      SmartDialog.showToast('图片地址为空');
+      return;
+    }
     try {
       SmartDialog.showLoading();
       final res = await CacheManager.manager.getSingleFile(
-        url.http2https,
+        trimmedUrl.http2https,
       );
       if (PlatformUtils.isOhos) {
         final bytes = await res.readAsBytes();
-        final rawExt = path.extension(url.split('?').first).replaceFirst('.', '');
+        final rawExt =
+            path.extension(trimmedUrl.split('?').first).replaceFirst('.', '');
         SmartDialog.dismiss(status: SmartStatus.loading);
         await ShareUtils.shareImageBytes(
           bytes,
@@ -146,10 +298,11 @@ abstract final class ImageUtils {
       } else {
         if (!silentDownImg) SmartDialog.showLoading(msg: '正在保存');
         try {
-          await saveFileImg(
+          return await saveFileImg(
             filePath: videoPath,
             fileName: videoName,
             needToast: true,
+            isVideo: true,
           );
         } finally {
           await File(videoPath).tryDel();
@@ -168,13 +321,20 @@ abstract final class ImageUtils {
   }
 
   static Future<bool> downloadImg(List<String> imgList) async {
+    final validList = imgList
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (validList.isEmpty) {
+      return false;
+    }
     if (PlatformUtils.isMobile && !await checkPermissionDependOnSdkInt()) {
       return false;
     }
     if (!silentDownImg) {
       SmartDialog.showLoading(msg: '正在下载原图');
     }
-    final futures = imgList.map((url) async {
+    final futures = validList.map((url) async {
       final name = Utils.getFileName(url);
       final file = await CacheManager.manager.getSingleFile(url.http2https);
       return (file, name);
@@ -192,26 +352,40 @@ abstract final class ImageUtils {
       }
       if (PlatformUtils.isMobile) {
         final saveList = <SaveFileData>[];
-        for (final i in result) {
-          saveList.add(
-            SaveFileData(
+        final tempFiles = <File>[];
+        try {
+          for (final i in result) {
+            final prepared = await _prepareAndroidMediaStoreFile(
               filePath: i.$1.path,
               fileName: i.$2,
-              albumPath: _albumPath,
-            ),
+            );
+            if (prepared.tempFile != null) {
+              tempFiles.add(prepared.tempFile!);
+            }
+            saveList.add(
+              SaveFileData(
+                filePath: prepared.filePath,
+                fileName: prepared.fileName,
+                albumPath: _albumPath,
+              ),
+            );
+          }
+          final saveRes = await SaverGallery.saveFiles(
+            saveList,
+            skipIfExists: false,
           );
-        }
-        final saveRes = await SaverGallery.saveFiles(
-          saveList,
-          skipIfExists: false,
-        );
-        if (!saveRes.isSuccess) {
-          SmartDialog.showToast(
-            saveRes.errorMessage?.isNotEmpty == true
-                ? saveRes.errorMessage!
-                : '取消或保存失败',
-          );
-          return false;
+          if (!saveRes.isSuccess) {
+            SmartDialog.showToast(
+              saveRes.errorMessage?.isNotEmpty == true
+                  ? saveRes.errorMessage!
+                  : '取消或保存失败',
+            );
+            return false;
+          }
+        } finally {
+          for (final tempFile in tempFiles) {
+            await tempFile.tryDel();
+          }
         }
       } else {
         final uri = await FilePicker.pickDirectory();
@@ -280,6 +454,9 @@ abstract final class ImageUtils {
     String ext = 'png',
     bool showLoading = true,
   }) async {
+    if (PlatformUtils.isMobile && !await checkPermissionDependOnSdkInt()) {
+      return null;
+    }
     SaveResult? res;
     fileName += '.$ext';
     try {
@@ -319,26 +496,43 @@ abstract final class ImageUtils {
     return res;
   }
 
-  static Future<void> saveFileImg({
+  static Future<bool> saveFileImg({
     required String filePath,
     required String fileName,
     bool needToast = false,
+    bool isVideo = false,
   }) async {
+    if (PlatformUtils.isMobile && !await checkPermissionDependOnSdkInt()) {
+      return false;
+    }
     final file = File(filePath);
     // ignore: avoid_slow_async_io
     if (!await file.exists()) {
       SmartDialog.showToast("文件不存在");
-      return;
+      return false;
     }
     try {
       SaveResult? res;
       if (PlatformUtils.isMobile) {
-        res = await SaverGallery.saveFile(
-          filePath: filePath,
-          fileName: fileName,
-          albumPath: _albumPath,
-          skipIfExists: false,
-        );
+        File? tempFile;
+        try {
+          final prepared = await _prepareAndroidMediaStoreFile(
+            filePath: filePath,
+            fileName: fileName,
+            isVideo: isVideo,
+          );
+          tempFile = prepared.tempFile;
+          res = await SaverGallery.saveFile(
+            filePath: prepared.filePath,
+            fileName: prepared.fileName,
+            albumPath: isVideo ? _videoAlbumPath : _albumPath,
+            skipIfExists: false,
+          );
+        } finally {
+          if (tempFile != null) {
+            await tempFile.tryDel();
+          }
+        }
       } else {
         final savePath = await FilePicker.saveFile(
           fileName: fileName,
@@ -346,7 +540,7 @@ abstract final class ImageUtils {
         );
         if (savePath == null) {
           SmartDialog.showToast("取消保存");
-          return;
+          return false;
         }
         await file.moveOrCopy(savePath.toFilePath());
         res = const SaveResult(true, null);
@@ -358,8 +552,10 @@ abstract final class ImageUtils {
           SmartDialog.showToast('保存失败，${res.errorMessage}');
         }
       }
+      return res.isSuccess;
     } catch (e) {
       SmartDialog.showToast('保存失败：$e');
+      return false;
     }
   }
 }

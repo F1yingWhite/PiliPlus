@@ -56,6 +56,15 @@ class _HistoryPageState extends State<HistoryPage>
   @override
   void dispose() {
     if (widget.type == null) {
+      for (final item in _historyController.tabs) {
+        final tag = item.type;
+        if (tag != null && Get.isRegistered<HistoryController>(tag: tag)) {
+          Get.delete<HistoryController>(tag: tag);
+        }
+      }
+      if (Get.isRegistered<HistoryController>(tag: 'all')) {
+        Get.delete<HistoryController>(tag: 'all');
+      }
       Get.delete<HistoryBaseController>();
     }
     super.dispose();
@@ -83,6 +92,73 @@ class _HistoryPageState extends State<HistoryPage>
     if (widget.type != null) {
       return child;
     }
+    final appBar = _buildAppBar;
+    final scaffold = SimpleScaffold(
+      appBar: Obx(
+        () => MultiSelectAppBarWidget(
+          visible: _historyController.baseCtr.enableMultiSelect.value,
+          ctr: currCtr(),
+          child: appBar,
+        ),
+      ),
+      body: ViewSafeArea.horizontal(
+        child: Obx(() {
+          final tabs = _historyController.tabs;
+          if (tabs.isEmpty) {
+            return Column(
+              children: [
+                Obx(() => _buildPauseTip ?? const SizedBox.shrink()),
+                Expanded(child: child),
+              ],
+            );
+          }
+          final tabBarViewChildren = [
+            KeepAliveWrapper(child: child),
+            ...tabs.map(
+              (item) => HistoryPage(type: item.type),
+            ),
+          ];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Obx(() => _buildPauseTip ?? const SizedBox.shrink()),
+              TabBar(
+                controller: _historyController.tabController,
+                onTap: (index) {
+                  if (!_historyController.tabController!.indexIsChanging) {
+                    currCtr().scrollController.animToTop();
+                  } else if (_historyController
+                      .baseCtr
+                      .enableMultiSelect
+                      .value) {
+                    currCtr(
+                      _historyController.tabController!.previousIndex,
+                    ).handleSelect();
+                  }
+                },
+                tabs: [
+                  const Tab(text: '全部'),
+                  ...tabs.map((item) => Tab(text: item.name)),
+                ],
+              ),
+              Expanded(
+                child: Obx(
+                  () => TabBarView(
+                    physics: _historyController.baseCtr.enableMultiSelect.value
+                        ? const NeverScrollableScrollPhysics()
+                        : tabBarScrollPhysics,
+                    controller: _historyController.tabController,
+                    horizontalDragGestureRecognizer:
+                        CustomHorizontalDragGestureRecognizer.new,
+                    children: tabBarViewChildren,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }),
+      ),
+    );
     return Obx(
       () {
         final enableMultiSelect =
@@ -94,63 +170,7 @@ class _HistoryPageState extends State<HistoryPage>
               currCtr().handleSelect();
             }
           },
-          child: SimpleScaffold(
-            appBar: MultiSelectAppBarWidget(
-              visible: enableMultiSelect,
-              ctr: currCtr(),
-              child: _buildAppBar,
-            ),
-            body: ViewSafeArea.horizontal(
-              child: Obx(() {
-                final tabs = _historyController.tabs;
-                if (tabs.isEmpty) {
-                  return child;
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ?_buildPauseTip,
-                    TabBar(
-                      controller: _historyController.tabController,
-                      onTap: (index) {
-                        if (!_historyController
-                            .tabController!
-                            .indexIsChanging) {
-                          currCtr().scrollController.animToTop();
-                        } else {
-                          if (enableMultiSelect) {
-                            currCtr(
-                              _historyController.tabController!.previousIndex,
-                            ).handleSelect();
-                          }
-                        }
-                      },
-                      tabs: [
-                        const Tab(text: '全部'),
-                        ...tabs.map((item) => Tab(text: item.name)),
-                      ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        physics: enableMultiSelect
-                            ? const NeverScrollableScrollPhysics()
-                            : tabBarScrollPhysics,
-                        controller: _historyController.tabController,
-                        horizontalDragGestureRecognizer:
-                            CustomHorizontalDragGestureRecognizer.new,
-                        children: [
-                          KeepAliveWrapper(child: child),
-                          ...tabs.map(
-                            (item) => HistoryPage(type: item.type),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }),
-            ),
-          ),
+          child: scaffold,
         );
       },
     );

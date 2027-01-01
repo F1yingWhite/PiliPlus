@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -98,6 +99,7 @@ abstract final class FilePicker {
   static Future<T?> _invoke<T>(
     String method, [
     Map<String, Object?>? arguments,
+    bool swallowPlatformException = true,
   ]) async {
     try {
       return await _hostChannel.invokeMethod<T>(method, arguments);
@@ -107,9 +109,11 @@ abstract final class FilePicker {
       } on MissingPluginException {
         return null;
       } on PlatformException {
+        if (!swallowPlatformException) rethrow;
         return null;
       }
     } on PlatformException {
+      if (!swallowPlatformException) rethrow;
       return null;
     }
   }
@@ -125,9 +129,95 @@ abstract final class FilePicker {
     return fallback;
   }
 
+  static int _hexDigitValue(int codeUnit) {
+    if (codeUnit >= 0x30 && codeUnit <= 0x39) return codeUnit - 0x30;
+    if (codeUnit >= 0x41 && codeUnit <= 0x46) return codeUnit - 0x41 + 10;
+    if (codeUnit >= 0x61 && codeUnit <= 0x66) return codeUnit - 0x61 + 10;
+    return -1;
+  }
+
+  static int _readPercentByte(String input, int index) {
+    if (index + 2 >= input.length || input.codeUnitAt(index) != 0x25) {
+      return -1;
+    }
+    final hi = _hexDigitValue(input.codeUnitAt(index + 1));
+    final lo = _hexDigitValue(input.codeUnitAt(index + 2));
+    if (hi < 0 || lo < 0) return -1;
+    return (hi << 4) | lo;
+  }
+
+  static String _decodePercentEncodedUtf8(String input) {
+    if (!input.contains('%')) return input;
+    final out = StringBuffer();
+    final len = input.length;
+    var i = 0;
+    while (i < len) {
+      final b0 = _readPercentByte(input, i);
+      if (b0 < 0) {
+        out.writeCharCode(input.codeUnitAt(i));
+        i++;
+        continue;
+      }
+      if (b0 <= 0x7F) {
+        out.writeCharCode(b0);
+        i += 3;
+        continue;
+      }
+      int expectedLen = 0;
+      if (b0 >= 0xC2 && b0 <= 0xDF) {
+        expectedLen = 2;
+      } else if (b0 >= 0xE0 && b0 <= 0xEF) {
+        expectedLen = 3;
+      } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+        expectedLen = 4;
+      }
+      if (expectedLen > 0) {
+        final bytes = <int>[b0];
+        var ok = true;
+        for (var j = 1; j < expectedLen; j++) {
+          final bj = _readPercentByte(input, i + j * 3);
+          if (bj < 0x80 || bj > 0xBF) {
+            ok = false;
+            break;
+          }
+          bytes.add(bj);
+        }
+        if (ok) {
+          try {
+            out.write(utf8.decode(bytes));
+            i += expectedLen * 3;
+            continue;
+          } on FormatException {
+            // Overlong or surrogate sequence; emit leading %XX literally below.
+          }
+        }
+      }
+      out.write(input.substring(i, i + 3));
+      i += 3;
+    }
+    return out.toString();
+  }
+
+  static String? _extractFileUriPath(String raw) {
+    if (!raw.startsWith('file://')) return null;
+    final rest = raw.substring(7);
+    final slash = rest.indexOf('/');
+    if (slash < 0) return null;
+    final rawPath = rest.substring(slash);
+    if (rawPath.isEmpty) return null;
+    return _decodePercentEncodedUtf8(rawPath);
+  }
+
   static Uri? _parseUri(Object? raw, {String? fallbackFileName}) {
     if (raw is String && raw.isNotEmpty) {
-      if (raw.startsWith('file://') || raw.contains('://')) {
+      if (raw.startsWith('file://')) {
+        final decodedPath = _extractFileUriPath(raw);
+        if (decodedPath != null) {
+          return Uri.file(decodedPath, windows: false);
+        }
+        return Uri.tryParse(raw) ?? Uri.file(raw);
+      }
+      if (raw.contains('://')) {
         return Uri.tryParse(raw) ?? Uri.file(raw);
       }
       return Uri.file(raw);
@@ -140,28 +230,28 @@ abstract final class FilePicker {
     return null;
   }
 
+  static final RegExp _windowsDriveUriPathPattern = RegExp(r'^/[A-Za-z]:/');
+
   static String _normalizeFilePath(String raw) {
     if (!raw.startsWith('file://')) return raw;
-    final uri = Uri.tryParse(raw);
-    if (uri == null || uri.scheme != 'file') return raw;
-    try {
-      if (uri.authority.isEmpty) {
-        return uri.toFilePath();
-      }
-      if (uri.path.isNotEmpty) {
-        final decodedPath = Uri.decodeComponent(uri.path);
-        return Uri(scheme: 'file', path: decodedPath).toFilePath();
-      }
-    } catch (_) {
-      if (uri.path.isNotEmpty) {
-        try {
-          return Uri.decodeComponent(uri.path);
-        } catch (_) {
-          return uri.path;
-        }
+    final decodedPath = _extractFileUriPath(raw);
+    if (decodedPath == null) return raw;
+    if (Platform.isWindows &&
+        _windowsDriveUriPathPattern.hasMatch(decodedPath)) {
+      try {
+        return Uri.file(
+          decodedPath.substring(1),
+          windows: true,
+        ).toFilePath(windows: true);
+      } catch (_) {
+        return decodedPath.substring(1);
       }
     }
-    return raw;
+    try {
+      return Uri.file(decodedPath, windows: false).toFilePath(windows: false);
+    } catch (_) {
+      return decodedPath;
+    }
   }
 
   static Future<int> _safeFileLength(String path) async {
@@ -304,13 +394,8 @@ abstract final class FilePicker {
     if (uri.scheme == 'file' &&
         uri.authority.isNotEmpty &&
         uri.path.isNotEmpty) {
-      String decodedPath;
-      try {
-        decodedPath = Uri.decodeComponent(uri.path);
-      } catch (_) {
-        decodedPath = uri.path;
-      }
-      return Uri.file(decodedPath);
+      final decodedPath = _decodePercentEncodedUtf8(uri.path);
+      return Uri.file(decodedPath, windows: false);
     }
     return uri;
   }
@@ -332,7 +417,8 @@ abstract final class FilePicker {
   /// Opens HarmonyOS `DocumentViewPicker` via `BiliMediaExportPlugin`
   /// (`saveBytesWithPicker`) to save [bytes] under [fileName].
   ///
-  /// Returns a [Uri] on success or `null` if cancelled / failed.
+  /// Returns a [Uri] on success or `null` if cancelled. Propagates
+  /// [PlatformException] on host save failure.
   static Future<Uri?> saveFile({
     String? dialogTitle,
     String? fileName,
@@ -353,10 +439,13 @@ abstract final class FilePicker {
         'fileName': safeName,
         'suffix': suffix,
       },
+      false,
     );
     return _normalizeFileUri(_parseUri(result, fallbackFileName: safeName));
   }
 
-  /// Clears any cached temporary picker files (no-op on OHOS).
-  static Future<bool?> clearTemporaryFiles() async => true;
+  /// Clears any cached temporary picker files in the HarmonyOS cache directory.
+  static Future<bool?> clearTemporaryFiles() async {
+    return await _invoke<bool>('clearPickedTempFiles') ?? true;
+  }
 }

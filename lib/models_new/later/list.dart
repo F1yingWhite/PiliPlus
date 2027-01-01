@@ -7,6 +7,9 @@ import 'package:PiliPlus/models_new/later/stat.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:material_ui/material_ui.dart'
     show ColorScheme, Widget, Positioned;
 
@@ -115,21 +118,20 @@ class LaterItemModel with MultiSelectData {
   });
 
   factory LaterItemModel.fromJson(Map<String, dynamic> json) {
-    final title = json['title'] as String?;
+    final title = safeToString(json['title']);
     final bangumiMap = json['bangumi'] is Map<String, dynamic>
         ? json['bangumi'] as Map<String, dynamic>
         : null;
     final season = bangumiMap?['season'];
-    final seasonTitle = season is Map ? season['title'] : null;
+    final seasonTitle = season is Map ? safeToString(season['title']) : null;
     final chargingPay = json['charging_pay'];
-    final pgcLabel = json['pgc_label'];
     return LaterItemModel(
-      aid: json['aid'] as int?,
-      pic: json['pic'] as String?,
+      aid: safeToInt(json['aid']),
+      pic: safeToString(json['pic']),
       title: title,
-      pubdate: json['pubdate'] as int?,
-      duration: json['duration'] as int?,
-      redirectUrl: json['redirect_url'] as String?,
+      pubdate: safeToInt(json['pubdate']),
+      duration: safeToInt(json['duration']),
+      redirectUrl: safeToString(json['redirect_url']),
       rights: json['rights'] is Map<String, dynamic>
           ? Rights.fromJson(json['rights'] as Map<String, dynamic>)
           : null,
@@ -142,15 +144,15 @@ class LaterItemModel with MultiSelectData {
       bangumi: bangumiMap == null ? null : Bangumi.fromJson(bangumiMap),
       subtitle: bangumiMap == null || title == null
           ? null
-          : seasonTitle is String
+          : seasonTitle != null
           ? title.replaceFirst('$seasonTitle ', '')
           : title,
-      cid: json['cid'] as int?,
-      progress: json['progress'] as int?,
-      bvid: json['bvid'] as String?,
-      isPgc: json['is_pgc'] as bool?,
-      pgcLabel: pgcLabel is String && pgcLabel.isNotEmpty ? pgcLabel : null,
-      isPugv: json['is_pugv'] as bool?,
+      cid: safeToInt(json['cid']),
+      progress: safeToInt(json['progress']),
+      bvid: safeToString(json['bvid']),
+      isPgc: safeToBool(json['is_pgc']),
+      pgcLabel: nonNullOrEmptyString(json['pgc_label']),
+      isPugv: safeToBool(json['is_pugv']),
       isCharging: chargingPay is Map && chargingPay['level'] != null,
       dimension: json['dimension'] is Map<String, dynamic>
           ? Dimension.fromJson(json['dimension'] as Map<String, dynamic>)

@@ -8,6 +8,17 @@ import 'package:material_ui/material_ui.dart';
 class EmotePanelController extends CommonListController<List<Package>?, Package>
     with GetTickerProviderStateMixin {
   TabController? tabController;
+  final List<TabController> _pendingDisposeTabControllers = [];
+
+  void _scheduleDisposeTabController(TabController? ctr) {
+    if (ctr == null) return;
+    _pendingDisposeTabControllers.add(ctr);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pendingDisposeTabControllers.remove(ctr)) {
+        ctr.dispose();
+      }
+    });
+  }
 
   @override
   void onInit() {
@@ -18,7 +29,7 @@ class EmotePanelController extends CommonListController<List<Package>?, Package>
   @override
   bool customHandleResponse(bool isRefresh, Success<List<Package>?> response) {
     if (isClosed) return true;
-    tabController?.dispose();
+    _scheduleDisposeTabController(tabController);
     tabController = null;
     if (response.response?.isNotEmpty == true) {
       tabController = TabController(
@@ -36,6 +47,10 @@ class EmotePanelController extends CommonListController<List<Package>?, Package>
 
   @override
   void onClose() {
+    for (final ctr in _pendingDisposeTabControllers) {
+      ctr.dispose();
+    }
+    _pendingDisposeTabControllers.clear();
     tabController?.dispose();
     tabController = null;
     super.onClose();

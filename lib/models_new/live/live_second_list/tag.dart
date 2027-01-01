@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class LiveSecondTag {
   String? name;
   String? sortType;
@@ -8,7 +10,7 @@ class LiveSecondTag {
   });
 
   factory LiveSecondTag.fromJson(Map json) => LiveSecondTag(
-    name: json['name'],
-    sortType: json['sort_type'],
+    name: safeToString(json['name']),
+    sortType: safeToString(json['sort_type']),
   );
 }

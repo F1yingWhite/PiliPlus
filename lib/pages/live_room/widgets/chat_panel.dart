@@ -50,7 +50,10 @@ class LiveRoomChatPanel extends StatelessWidget {
         RepaintBoundary(
           child: Obx(
             () => LiveListView.separated(
-              key: const PageStorageKey(LiveRoomChatPanel),
+              key: PageStorageKey((
+                LiveRoomChatPanel,
+                liveRoomController.compactGen,
+              )),
               addAutomaticKeepAlives: false,
               // multiply by 2 to account for separators
               initialIndex: liveRoomController.trimDmIndex * 2,
@@ -61,12 +64,17 @@ class LiveRoomChatPanel extends StatelessWidget {
                   liveRoomController.messages.length,
               physics: platformClampingPhysics,
               itemBuilder: (_, index) {
+                if (index < 0 || index >= liveRoomController.messages.length) {
+                  return null;
+                }
                 liveRoomController.chatSimpleIndex = index;
                 final item = liveRoomController.messages[index];
                 if (item is DanmakuMsg) {
                   return Align(
+                    key: ValueKey(item),
                     alignment: Alignment.centerLeft,
                     child: _DanmakuChatItem(
+                      key: ValueKey(item),
                       item: item,
                       isAnchor: item.extra.mid == liveRoomController.ruid,
                       bg: bg,
@@ -84,6 +92,7 @@ class LiveRoomChatPanel extends StatelessWidget {
                 }
                 if (item is SuperChatItem) {
                   return SuperChatCard(
+                    key: ValueKey(item),
                     item: item,
                     persistentSC: true,
                     onReport: () => liveRoomController.reportSC(item),
@@ -127,42 +136,56 @@ class LiveRoomChatPanel extends StatelessWidget {
             right: 12,
             child: Obx(() {
               final isEmpty = liveRoomController.superChatMsg.isEmpty;
-              return AnimatedOpacity(
-                opacity: isEmpty ? 0 : 1,
-                duration: const Duration(milliseconds: 120),
-                child: GestureDetector(
-                  onTap: isEmpty
-                      ? null
-                      : () => liveRoomController.pageController?.animateToPage(
-                          1,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeInOut,
+              return ExcludeSemantics(
+                excluding: isEmpty,
+                child: IgnorePointer(
+                  ignoring: isEmpty,
+                  child: AnimatedOpacity(
+                    opacity: isEmpty ? 0 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeInOutCubic,
+                    child: GestureDetector(
+                      onTap: isEmpty
+                          ? null
+                          : () {
+                              final pc = liveRoomController.pageController;
+                              if (pc != null && pc.hasClients) {
+                                pc.animateToPage(
+                                  1,
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeInOut,
+                                );
+                              }
+                            },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(8),
+                          ),
+                          color: const Color(0x2FFFFFFF),
+                          border: Border.all(color: Colors.white24, width: 0.7),
                         ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                      color: const Color(0x2FFFFFFF),
-                      border: Border.all(color: Colors.white24, width: 0.7),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-                    child: Text.rich(
-                      style: const TextStyle(color: Colors.white, height: 1),
-                      strutStyle: const StrutStyle(height: 1, leading: 0),
-                      TextSpan(
-                        children: [
+                        padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                        child: Text.rich(
+                          style: const TextStyle(color: Colors.white, height: 1),
+                          strutStyle: const StrutStyle(height: 1, leading: 0),
                           TextSpan(
-                            text:
-                                'SC(${liveRoomController.superChatMsg.length})',
+                            children: [
+                              TextSpan(
+                                text:
+                                    'SC(${liveRoomController.superChatMsg.length})',
+                              ),
+                              const WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Icon(
+                                  size: 18,
+                                  Icons.keyboard_arrow_right,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
-                          const WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: Icon(
-                              size: 18,
-                              Icons.keyboard_arrow_right,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -247,6 +270,7 @@ class LiveRoomChatPanel extends StatelessWidget {
                 type: 1,
               );
               if (res.isSuccess) {
+                liveRoomController.addShieldUid(item.extra.mid);
                 SmartDialog.showToast('屏蔽成功');
               } else {
                 res.toast();
@@ -270,6 +294,7 @@ class LiveRoomChatPanel extends StatelessWidget {
       if (autoScroll && !liveRoomController.isClosed) {
         liveRoomController
           ..autoScroll = true
+          ..refreshMsgIfNeeded()
           ..scrollToBottom();
       }
     });
@@ -278,6 +303,7 @@ class LiveRoomChatPanel extends StatelessWidget {
 
 class _DanmakuChatItem extends StatefulWidget {
   const _DanmakuChatItem({
+    super.key,
     required this.item,
     required this.isAnchor,
     required this.bg,
@@ -298,8 +324,18 @@ class _DanmakuChatItem extends StatefulWidget {
 
   static final Map<String, RegExp> _emotePatternCache = <String, RegExp>{};
 
-  static RegExp _resolveEmotePattern(Iterable<String> keys) {
-    final patternStr = keys.map(RegExp.escape).join('|');
+  static RegExp? _resolveEmotePattern(Iterable<String> keys) {
+    final sortedKeys = keys.where((k) => k.isNotEmpty).toList();
+    if (sortedKeys.isEmpty) {
+      return null;
+    }
+    if (sortedKeys.length > 1) {
+      sortedKeys.sort((a, b) {
+        final cmp = b.length.compareTo(a.length);
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
+    }
+    final patternStr = sortedKeys.map(RegExp.escape).join('|');
     final cached = _emotePatternCache.remove(patternStr);
     if (cached != null) {
       _emotePatternCache[patternStr] = cached;
@@ -421,47 +457,48 @@ class _DanmakuChatItemState extends State<_DanmakuChatItem> {
     final emots = obj.emots;
     if (emots != null && emots.isNotEmpty) {
       final regExp = _DanmakuChatItem._resolveEmotePattern(emots.keys);
-      final List<InlineSpan> spanChildren = <InlineSpan>[];
-      obj.text.splitMapJoin(
-        regExp,
-        onMatch: (match) {
-          final key = match[0]!;
-          final emote = emots[key]!;
-          spanChildren.add(
-            WidgetSpan(
-              child: NetworkImgLayer(
-                src: emote.url,
-                type: .emote,
-                width: emote.width,
-                height: emote.height,
+      if (regExp != null) {
+        final List<InlineSpan> spanChildren = <InlineSpan>[];
+        obj.text.splitMapJoin(
+          regExp,
+          onMatch: (match) {
+            final key = match[0]!;
+            final emote = emots[key]!;
+            spanChildren.add(
+              WidgetSpan(
+                child: NetworkImgLayer(
+                  src: emote.url,
+                  type: .emote,
+                  width: emote.width,
+                  height: emote.height,
+                ),
               ),
-            ),
-          );
-          return '';
-        },
-        onNonMatch: (String nonMatchStr) {
-          spanChildren.add(
-            TextSpan(
-              text: nonMatchStr,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
+            );
+            return '';
+          },
+          onNonMatch: (String nonMatchStr) {
+            spanChildren.add(
+              TextSpan(
+                text: nonMatchStr,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                ),
               ),
-            ),
-          );
-          return '';
-        },
-      );
-      return TextSpan(children: spanChildren);
-    } else {
-      return TextSpan(
-        text: obj.text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-        ),
-      );
+            );
+            return '';
+          },
+        );
+        return TextSpan(children: spanChildren);
+      }
     }
+    return TextSpan(
+      text: obj.text,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 14,
+      ),
+    );
   }
 
   @override

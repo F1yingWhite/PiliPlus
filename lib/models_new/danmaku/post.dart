@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class DanmakuPost {
   DanmakuPost({
     required this.dmid,
@@ -7,7 +9,7 @@ class DanmakuPost {
 
   factory DanmakuPost.fromJson(Map<String, dynamic> json) {
     return DanmakuPost(
-      dmid: json["dmid"],
+      dmid: safeToInt(json["dmid"]),
     );
   }
 }

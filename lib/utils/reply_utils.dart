@@ -308,56 +308,72 @@ https://api.bilibili.com/x/v2/reply/reply?oid=$oid&pn=1&ps=20&root=$id&type=$typ
   }
 
   static ReplyInfo replyCast(Map res) {
-    Map? emote = res['content']['emote'];
-    if (emote != null) {
-      emote.forEach((key, value) {
-        value['size'] = value['meta']['size'];
-      });
-      res['content']['emotes'] = emote;
+    Map? asMap(Object? value) => value is Map ? value : null;
+
+    final content = asMap(res['content']);
+    if (content != null) {
+      final emote = asMap(content['emote']);
+      if (emote != null) {
+        emote.forEach((key, value) {
+          final emoteMap = asMap(value);
+          final meta = asMap(emoteMap?['meta']);
+          if (emoteMap != null && meta != null) {
+            emoteMap['size'] = meta['size'];
+          }
+        });
+        content['emotes'] = emote;
+      }
+      content.remove('members');
     }
-    final member = res['member'];
-    final vip = member['vip'];
-    final pendant = member['pendant'];
-    final userSailingV2 = member['user_sailing_v2'];
-    final cardBg = userSailingV2?['card_bg'];
-    final fan = cardBg?['fan'];
-    final fansDetail = member['fans_detail'];
+
+    final member = asMap(res['member']);
+    final levelInfo = asMap(member?['level_info']);
+    final vip = asMap(member?['vip']);
+    final officialVerify = asMap(member?['official_verify']);
+    final pendant = asMap(member?['pendant']);
+    final userSailingV2 = asMap(member?['user_sailing_v2']);
+    final cardBg = asMap(userSailingV2?['card_bg']);
+    final fan = asMap(cardBg?['fan']);
+    final fansDetail = asMap(member?['fans_detail']);
 
     final memberV2 = {
-      'basic': {
-        'mid': member['mid'],
-        'name': member['uname'],
-        'face': member['avatar'],
-        'level': member['level_info']['current_level'],
-      },
-      'vip': {
-        'type': vip['vipType'],
-        'status': vip['vipStatus'],
-      },
-      'official': {
-        'verifyType': member['official_verify']['type'],
-      },
-      'senior': {
-        'isSeniorMember': member['is_senior_member'],
-      },
-      'garb': {
-        'pendantImage': pendant['image'],
-        'cardImage': cardBg?['image'],
-        'cardNumber': fan?['num_desc'],
-        'cardFanColor': fan?['color'],
-        'fanNumPrefix': fan?['num_prefix'],
-      },
-      if (fansDetail != null)
-        'medal': {
-          'name': fansDetail['medal_name'],
-          'level': fansDetail['level'],
-          'colorName': fansDetail['medal_color_name'],
-          'colorStart': fansDetail['medal_color'],
+      if (member != null) ...{
+        'basic': {
+          'mid': member['mid'],
+          'name': member['uname'],
+          'face': member['avatar'],
+          'level': levelInfo?['current_level'],
         },
+        if (vip != null)
+          'vip': {
+            'type': vip['vipType'],
+            'status': vip['vipStatus'],
+          },
+        if (officialVerify != null)
+          'official': {
+            'verifyType': officialVerify['type'],
+          },
+        'senior': {
+          'isSeniorMember': member['is_senior_member'],
+        },
+        'garb': {
+          'pendantImage': pendant?['image'],
+          'cardImage': cardBg?['image'],
+          'cardNumber': fan?['num_desc'],
+          'cardFanColor': fan?['color'],
+          'fanNumPrefix': fan?['num_prefix'],
+        },
+        if (fansDetail != null)
+          'medal': {
+            'name': fansDetail['medal_name'],
+            'level': fansDetail['level'],
+            'colorName': fansDetail['medal_color_name'],
+            'colorStart': fansDetail['medal_color'],
+          },
+      },
     };
     return ReplyInfo.create()..mergeFromProto3Json(
       res
-        ..['content'].remove('members')
         ..['id'] = res['rpid']
         ..['memberV2'] = memberV2,
       ignoreUnknownFields: true,

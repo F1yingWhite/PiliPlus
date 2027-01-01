@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
+import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:material_ui/material_ui.dart';
 
 const double _kTopPadding = 7;
@@ -45,13 +46,21 @@ double calcItemHeight(ugc.BaseEpisodeItem episode) {
   double topPadding = _kTopPadding,
   double bottomPadding = _kBottomPadding,
 }) {
+  if (episodes.isEmpty) {
+    return (
+      0.0,
+      isReversed ? bottomPadding : topPadding,
+      isReversed ? topPadding : bottomPadding,
+    );
+  }
+  final clampedIndex = index.clamp(0, episodes.length - 1);
   double offset = 0;
-  for (var i = 0; i < index; i++) {
+  for (var i = 0; i < clampedIndex; i++) {
     offset += calcItemHeight(episodes[i]);
   }
-  final remain = (episodes.length - index - 1) * _kItemHeight /* min */;
+  final remain = (episodes.length - clampedIndex - 1) * _kItemHeight /* min */;
   return (
-    calcItemHeight(episodes[index]),
+    calcItemHeight(episodes[clampedIndex]),
     offset + (isReversed ? bottomPadding : topPadding),
     remain + (isReversed ? topPadding : bottomPadding),
   );
@@ -117,17 +126,25 @@ mixin ScrollOffsetMixin<T extends StatefulWidget> on State<T> {
 
   void jumpToCurrent([_]) {
     if (!mounted || !scrollController.hasClients) return;
+    if (itemCount <= 0 || itemIndex < 0 || itemIndex >= itemCount) return;
     final position = scrollController.positions.firstOrNull;
     if (position == null || !position.hasViewportDimension) return;
     final (double offset, double remain) = calcFixedItemOffset(
       index: itemIndex,
       itemCount: itemCount,
     );
-    final adjustOffset = adjustScrollOffset(
+    var adjustOffset = adjustScrollOffset(
       offset: offset,
       remain: remain,
       viewportDimension: position.viewportDimension,
     );
+    if (position.hasContentDimensions) {
+      adjustOffset = clampDouble(
+        adjustOffset,
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+    }
     position.jumpTo(adjustOffset);
   }
 }

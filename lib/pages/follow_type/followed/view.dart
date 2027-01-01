@@ -26,10 +26,17 @@ class FollowedPage extends StatefulWidget {
 
 class _FollowedPageState extends FollowTypePageState<FollowedPage> {
   @override
-  final controller = Get.putOrFind(
-    FollowedController.new,
-    tag: Get.arguments?['mid']?.toString() ?? Utils.generateRandomString(8),
-  );
+  late final FollowedController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final args = Get.arguments is Map ? Get.arguments as Map : null;
+    controller = Get.putOrFind(
+      FollowedController.new,
+      tag: args?['mid']?.toString() ?? Utils.generateRandomString(8),
+    );
+  }
 
   @override
   PreferredSizeWidget get appBar => AppBar(

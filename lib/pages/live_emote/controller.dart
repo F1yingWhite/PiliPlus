@@ -11,6 +11,17 @@ class LiveEmotePanelController
   LiveEmotePanelController(this.roomId);
   final int roomId;
   TabController? tabController;
+  final List<TabController> _pendingDisposeTabControllers = [];
+
+  void _scheduleDisposeTabController(TabController? ctr) {
+    if (ctr == null) return;
+    _pendingDisposeTabControllers.add(ctr);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pendingDisposeTabControllers.remove(ctr)) {
+        ctr.dispose();
+      }
+    });
+  }
 
   @override
   void onInit() {
@@ -24,7 +35,7 @@ class LiveEmotePanelController
     Success<List<LiveEmoteDatum>?> response,
   ) {
     if (isClosed) return true;
-    tabController?.dispose();
+    _scheduleDisposeTabController(tabController);
     tabController = null;
     if (response.response?.isNotEmpty == true) {
       tabController = TabController(
@@ -42,6 +53,10 @@ class LiveEmotePanelController
 
   @override
   void onClose() {
+    for (final ctr in _pendingDisposeTabControllers) {
+      ctr.dispose();
+    }
+    _pendingDisposeTabControllers.clear();
     tabController?.dispose();
     tabController = null;
     super.onClose();

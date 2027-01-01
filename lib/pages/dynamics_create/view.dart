@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/button/toolbar_icon_button.dart';
 import 'package:PiliPlus/common/widgets/draggable_sheet/dyn.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
@@ -24,7 +25,6 @@ import 'package:PiliPlus/pages/dynamics_create_vote/view.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
 import 'package:PiliPlus/pages/dynamics_select_topic/controller.dart';
 import 'package:PiliPlus/pages/dynamics_select_topic/view.dart';
-import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -105,7 +105,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
   late final Rx<Pair<int, String>?> _topic;
   late final Rx<ReplyOptionType> _replyOption;
   late final TextEditingController _titleEditCtr;
-  late final _publishTime = Rxn<DateTime>();
+  final _publishTime = Rxn<DateTime>();
   final _reserveCard = Rxn<ReserveInfoData>();
 
   @override
@@ -121,8 +121,12 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
   @override
   void dispose() {
     _titleEditCtr.dispose();
+    _isPrivate.close();
+    _topic.close();
+    _replyOption.close();
+    _publishTime.close();
+    _reserveCard.close();
     Get
-      ..delete<EmotePanelController>()
       ..delete<SelectTopicController>()
       ..delete<DynMentionController>();
     super.dispose();
@@ -130,7 +134,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final child = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildAppBar(),
@@ -299,6 +303,17 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         buildPanelContainer(Colors.transparent),
       ],
     );
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            hidePanel();
+          }
+        },
+        child: child,
+      ),
+    );
   }
 
   Widget _buildImageList() => SizedBox(
@@ -312,6 +327,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
             SliverPadding(
               padding: const .only(right: 10),
               sliver: SliverList.separated(
+                addAutomaticKeepAlives: false,
                 itemCount: imageList.length,
                 itemBuilder: (context, index) => buildImage(index, 100),
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
@@ -864,12 +880,13 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                   spacing: 3,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('直播预约: ${reserveCard.title}'),
-                    Text(
-                      '${DateFormatUtils.longFormatD.format(
-                        DateTime.fromMillisecondsSinceEpoch(reserveCard.livePlanStartTime! * 1000),
-                      )} 直播',
-                    ),
+                    Text('直播预约: ${reserveCard.title ?? ''}'),
+                    if (reserveCard.livePlanStartTime case final startTime?)
+                      Text(
+                        '${DateFormatUtils.longFormatD.format(
+                          DateTime.fromMillisecondsSinceEpoch(startTime * 1000),
+                        )} 直播',
+                      ),
                   ],
                 ),
               ),

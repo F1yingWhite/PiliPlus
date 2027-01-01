@@ -33,7 +33,7 @@ class ArticleListPage extends StatefulWidget {
 class _ArticleListPageState extends State<ArticleListPage> {
   final _controller = Get.put(
     ArticleListController(),
-    tag: Get.parameters['id']!,
+    tag: Get.parameters['id'] ?? '',
   );
 
   bool _reverse = false;
@@ -74,17 +74,11 @@ class _ArticleListPageState extends State<ArticleListPage> {
     );
   }
 
-  Widget get _gridSkeleton => SliverSafeArea(
-    top: true,
-    sliver: SliverPadding(
-      padding: EdgeInsets.only(top: _headerExpandedHeight - 7),
-      sliver: SliverGrid(
-        gridDelegate: _gridDelegate,
-        delegate: const SliverSingleChildDelegate(
-          count: 10,
-          child: VideoCardHSkeleton(),
-        ),
-      ),
+  Widget get _gridSkeleton => SliverGrid(
+    gridDelegate: _gridDelegate,
+    delegate: const SliverSingleChildDelegate(
+      count: 10,
+      child: VideoCardHSkeleton(),
     ),
   );
 
@@ -110,7 +104,10 @@ class _ArticleListPageState extends State<ArticleListPage> {
 
   Widget _buildHeader(ArticleListInfo? item) {
     if (item == null) {
-      return const SliverToBoxAdapter();
+      return const SliverAppBar(
+        pinned: true,
+        title: Text('专栏文集'),
+      );
     }
     late final style = TextStyle(
       fontSize: 13,

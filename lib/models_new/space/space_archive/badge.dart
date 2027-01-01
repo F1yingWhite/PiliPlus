@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class Badge {
   String? text;
 
@@ -6,6 +8,6 @@ class Badge {
   });
 
   factory Badge.fromJson(Map<String, dynamic> json) => Badge(
-    text: json['text'] as String?,
+    text: safeToString(json['text']),
   );
 }

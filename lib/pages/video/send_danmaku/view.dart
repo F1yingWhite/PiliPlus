@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
+import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show platformClampingPhysics;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -87,6 +88,9 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
       fontSize: _fontSize.value,
       color: _color.value,
     ));
+    _mode.close();
+    _fontSize.close();
+    _color.close();
     super.dispose();
   }
 
@@ -97,6 +101,7 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
         final int length = _colorList.length + (isCustomColor ? 1 : 0) + 1;
         return GridView.builder(
           shrinkWrap: true,
+          addAutomaticKeepAlives: false,
           physics: const NeverScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -137,32 +142,44 @@ class _SendDanmakuPanelState extends CommonTextPubPageState<SendDanmakuPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return ViewSafeArea.horizontal(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
-            decoration: BoxDecoration(
-              color:
-                  theme.bottomSheetTheme.backgroundColor ??
-                  theme.colorScheme.surface,
-              border: Border(
-                top: BorderSide(
-                  width: 0.6,
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.2,
+    return Obx(
+      () => popScope(
+        canPop: panelType.value == .none,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop && panelType.value != .none) {
+            hidePanel();
+          }
+        },
+        child: ViewSafeArea.horizontal(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(12),
+              ),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 450),
+                decoration: BoxDecoration(
+                  color:
+                      theme.bottomSheetTheme.backgroundColor ??
+                      theme.colorScheme.surface,
+                  border: Border(
+                    top: BorderSide(
+                      width: 0.6,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.2,
+                      ),
+                    ),
                   ),
                 ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildInputView(),
+                    Flexible(child: buildPanelContainer(Colors.transparent)),
+                  ],
+                ),
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildInputView(),
-                Flexible(child: buildPanelContainer(Colors.transparent)),
-              ],
             ),
           ),
         ),

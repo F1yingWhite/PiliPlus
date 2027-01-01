@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:archive/archive.dart';
@@ -23,6 +24,15 @@ import 'package:re_highlight/languages/json.dart';
 import 'package:re_highlight/re_highlight.dart';
 import 'package:re_highlight/styles/base16/github.dart';
 import 'package:re_highlight/styles/github-dark.dart';
+
+void _syncIfSettingsImport(Object? json, Function onImport) {
+  if (onImport == GStorage.importAllJsonSettings ||
+      (json is Map &&
+          (json.containsKey(GStorage.setting.name) ||
+              json.containsKey(GStorage.video.name)))) {
+    ConfigArchive.syncAfterImport();
+  }
+}
 
 void exportToClipBoard({
   required ValueGetter<String> onExport,
@@ -108,6 +118,7 @@ Future<void> importFromClipBoard<T>(
     if (executeImport ?? false) {
       try {
         await onImport(json);
+        _syncIfSettingsImport(json, onImport);
         SmartDialog.showToast('导入成功');
       } catch (e) {
         SmartDialog.showToast('导入失败：$e');
@@ -123,10 +134,15 @@ Future<void> importFromLocalFile<T>({
   required FutureOr<void> Function(T json) onImport,
 }) async {
   final result = await FilePicker.pickFile(
-    type: .custom,
-    allowedExtensions: const ['json', 'txt'],
+    type: Platform.isAndroid ? .any : .custom,
+    allowedExtensions: Platform.isAndroid ? null : const ['json', 'txt'],
   );
   if (result != null) {
+    final ext = result.extension?.toLowerCase();
+    if (ext != null && ext.isNotEmpty && ext != 'json' && ext != 'txt') {
+      SmartDialog.showToast('请选择 .json 或 .txt 文件');
+      return;
+    }
     final String data;
     try {
       data = await result.xFile.readAsString();
@@ -143,6 +159,7 @@ Future<void> importFromLocalFile<T>({
     }
     try {
       await onImport(json);
+      _syncIfSettingsImport(json, onImport);
       SmartDialog.showToast('导入成功');
     } catch (e) {
       SmartDialog.showToast('导入失败：$e');
@@ -158,6 +175,7 @@ void importFromInput<T>(
   final key = GlobalKey<FormFieldState<String>>();
   late T json;
   String? forceErrorText;
+  var submitting = false;
 
   showDialog(
     context: context,
@@ -195,14 +213,23 @@ void importFromInput<T>(
         ),
         TextButton(
           onPressed: () async {
+            if (submitting) return;
             if (key.currentState?.validate() == true) {
+              submitting = true;
+              var popped = false;
               try {
                 await onImport(json);
-                if (context.mounted) Navigator.of(context).pop();
+                _syncIfSettingsImport(json, onImport);
+                if (context.mounted) {
+                  popped = true;
+                  Navigator.of(context).pop();
+                }
                 SmartDialog.showToast('导入成功');
                 return;
               } catch (e) {
                 forceErrorText = '导入失败：$e';
+              } finally {
+                if (!popped) submitting = false;
               }
               key.currentState?.validate();
               forceErrorText = null;
@@ -220,10 +247,16 @@ Future<void> _exportAllDataToArchive() async {
       'piliplus_data_'
       '${DateFormatUtils.only0_9.format(DateTime.now())}.zip';
   if (PlatformUtils.isDesktop) {
-    final path = await FilePicker.saveFile(
-      fileName: name,
-      bytes: Uint8List(0),
-    );
+    final Uri? path;
+    try {
+      path = await FilePicker.saveFile(
+        fileName: name,
+        bytes: Uint8List(0),
+      );
+    } catch (e) {
+      SmartDialog.showToast('导出失败：$e');
+      return;
+    }
     if (path == null) {
       SmartDialog.showToast("取消保存");
       return;
@@ -250,38 +283,53 @@ Future<void> _exportAllDataToArchive() async {
       }
     }
     if (failed) return;
+    SmartDialog.showToast('导出成功');
   } else {
-    final out = OutputMemoryStream();
+    final Uint8List bytes;
     try {
-      await ConfigArchive.export(out);
+      bytes = await ConfigArchive.exportBytes();
     } catch (e) {
-      out.closeSync();
       SmartDialog.showToast('导出失败：$e');
       return;
     }
-    final path = await FilePicker.saveFile(
-      fileName: name,
-      bytes: out.getBytes(),
-    );
-    out.closeSync();
-    if (path == null) {
-      SmartDialog.showToast("取消保存");
+    try {
+      final path = await FilePicker.saveFile(
+        fileName: name,
+        bytes: bytes,
+      );
+      if (path == null) {
+        SmartDialog.showToast("取消保存");
+      } else {
+        SmartDialog.showToast('导出成功');
+      }
+    } catch (e) {
+      SmartDialog.showToast('导出失败：$e');
     }
   }
 }
 
 Future<void> _importAllDataFromArchive(BuildContext context) async {
   final result = await FilePicker.pickFile(
-    type: .custom,
-    allowedExtensions: const ['zip'],
+    type: Platform.isAndroid ? .any : .custom,
+    allowedExtensions: Platform.isAndroid ? null : const ['zip'],
   );
   if (result == null) return;
+
+  final ext = result.extension?.toLowerCase();
+  if (ext != null && ext.isNotEmpty && ext != 'zip') {
+    SmartDialog.showToast('请选择 .zip 压缩包文件');
+    return;
+  }
 
   final Uint8List bytes;
   try {
     bytes = await result.readAsBytes();
   } catch (e) {
     SmartDialog.showToast('导入失败：$e');
+    return;
+  }
+  if (bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4B) {
+    SmartDialog.showToast('不是有效的压缩包文件');
     return;
   }
 

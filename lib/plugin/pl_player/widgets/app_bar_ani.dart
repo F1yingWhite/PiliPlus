@@ -56,8 +56,18 @@ class _AppBarAniState extends State<AppBarAni> {
 
   late CurvedAnimation _curvedAnim;
   late Animation<Offset> _slideAnim;
+  late bool _isDismissed;
+
+  void _onAnimStatusChanged(AnimationStatus status) {
+    final dismissed = status == AnimationStatus.dismissed;
+    if (dismissed != _isDismissed && mounted) {
+      setState(() => _isDismissed = dismissed);
+    }
+  }
 
   void _initAnimations() {
+    _isDismissed = widget.toolbarAnimCtr.status == AnimationStatus.dismissed;
+    widget.toolbarAnimCtr.addStatusListener(_onAnimStatusChanged);
     _curvedAnim = CurvedAnimation(
       parent: widget.toolbarAnimCtr,
       curve: Curves.easeOutCubic,
@@ -76,6 +86,7 @@ class _AppBarAniState extends State<AppBarAni> {
   void didUpdateWidget(covariant AppBarAni oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.toolbarAnimCtr != widget.toolbarAnimCtr) {
+      oldWidget.toolbarAnimCtr.removeStatusListener(_onAnimStatusChanged);
       _curvedAnim.dispose();
       _initAnimations();
     } else if (oldWidget.isTop != widget.isTop) {
@@ -85,30 +96,37 @@ class _AppBarAniState extends State<AppBarAni> {
 
   @override
   void dispose() {
+    widget.toolbarAnimCtr.removeStatusListener(_onAnimStatusChanged);
     _curvedAnim.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SlideTransition(
-      position: _slideAnim,
-      child: FadeTransition(
-        opacity: _curvedAnim,
-        child: RepaintBoundary(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: widget.isTop ? _topDecoration : _bottomDecoration,
+    return ExcludeSemantics(
+      excluding: _isDismissed,
+      child: IgnorePointer(
+        ignoring: _isDismissed,
+        child: SlideTransition(
+          position: _slideAnim,
+          child: FadeTransition(
+            opacity: _curvedAnim,
+            child: RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: widget.isTop ? _topDecoration : _bottomDecoration,
+                ),
+                child: widget.removeSafeArea
+                    ? widget.child
+                    : ViewSafeArea.only(
+                        left: widget.isFullScreen,
+                        right: widget.isFullScreen,
+                        top: widget.isFullScreen && widget.isTop,
+                        bottom: widget.isFullScreen && !widget.isTop,
+                        child: widget.child,
+                      ),
+              ),
             ),
-            child: widget.removeSafeArea
-                ? widget.child
-                : ViewSafeArea.only(
-                    left: widget.isFullScreen,
-                    right: widget.isFullScreen,
-                    top: widget.isFullScreen && widget.isTop,
-                    bottom: widget.isFullScreen && !widget.isTop,
-                    child: widget.child,
-                  ),
           ),
         ),
       ),

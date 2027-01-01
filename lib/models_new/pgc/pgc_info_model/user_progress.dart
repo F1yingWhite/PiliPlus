@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class UserProgress {
   UserProgress({
     this.lastEpId,
@@ -6,6 +8,6 @@ class UserProgress {
   int? lastEpId;
 
   UserProgress.fromJson(Map<String, dynamic> json) {
-    lastEpId = json['last_ep_id'];
+    lastEpId = safeToInt(json['last_ep_id']);
   }
 }

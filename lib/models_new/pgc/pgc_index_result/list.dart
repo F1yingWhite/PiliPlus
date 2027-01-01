@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class PgcIndexItem {
   String? badge;
   String? cover;
@@ -16,11 +19,11 @@ class PgcIndexItem {
   });
 
   factory PgcIndexItem.fromJson(Map<String, dynamic> json) => PgcIndexItem(
-    badge: json['badge'] as String?,
-    cover: json['cover'] as String?,
-    indexShow: json['index_show'] as String?,
-    order: json['order'] as String?,
-    seasonId: json['season_id'] as int?,
-    title: json['title'] as String?,
+    badge: safeToString(json['badge']),
+    cover: safeToString(json['cover']),
+    indexShow: safeToString(json['index_show']),
+    order: safeToString(json['order']),
+    seasonId: safeToInt(json['season_id']),
+    title: safeToString(json['title']),
   );
 }

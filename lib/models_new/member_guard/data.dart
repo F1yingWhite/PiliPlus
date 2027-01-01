@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models_new/member_guard/guard_top_list.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 
 class MemberGuardData {
   List<GuardItem> guardTopList;
@@ -17,6 +18,6 @@ class MemberGuardData {
                   .map(GuardItem.fromJson)
                   .toList()
             : const [],
-        hasMore: json['has_more'] as int?,
+        hasMore: safeToInt(json['has_more']),
       );
 }

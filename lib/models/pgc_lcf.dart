@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class PgcLCF {
   num? coinNumber;
   int? favorite;
@@ -12,9 +14,9 @@ class PgcLCF {
   });
 
   factory PgcLCF.fromJson(Map<String, dynamic> json) => PgcLCF(
-    coinNumber: json["coin_number"],
-    favorite: json["favorite"],
-    isOriginal: json["is_original"],
-    like: json["like"],
+    coinNumber: safeToNum(json["coin_number"]),
+    favorite: safeToInt(json["favorite"]),
+    isOriginal: safeToInt(json["is_original"]),
+    like: safeToInt(json["like"]),
   );
 }

@@ -57,9 +57,13 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
       dx = details.globalPosition.dx + 1;
     } else {
       final thisBox = context.findRenderObject();
-      final titleBox = _key!.currentContext!.findRenderObject() as RenderBox;
-      final titleOffset = titleBox.localToGlobal(.zero, ancestor: thisBox);
-      dx = thisOffset.dx + titleOffset.dx;
+      final obj = _key?.currentContext?.findRenderObject();
+      if (obj is RenderBox && obj.hasSize) {
+        final titleOffset = obj.localToGlobal(.zero, ancestor: thisBox);
+        dx = thisOffset.dx + titleOffset.dx;
+      } else {
+        dx = details.globalPosition.dx;
+      }
     }
     showMenu<T>(
       context: context,

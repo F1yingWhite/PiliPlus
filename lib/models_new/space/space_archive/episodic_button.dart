@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class EpisodicButton {
   String? text;
   String? uri;
@@ -6,8 +8,8 @@ class EpisodicButton {
 
   factory EpisodicButton.fromJson(Map<String, dynamic> json) {
     return EpisodicButton(
-      text: json['text'] as String?,
-      uri: json['uri'] as String?,
+      text: safeToString(json['text']),
+      uri: safeToString(json['uri']),
     );
   }
 }

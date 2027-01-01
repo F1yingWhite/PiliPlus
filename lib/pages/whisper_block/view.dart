@@ -158,10 +158,22 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         final colorScheme = theme.colorScheme;
+        final isPureBlack = colorScheme.surface == Colors.black;
+        final inputBorder = OutlineInputBorder(
+          borderSide: isPureBlack
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+                  width: 0.5,
+                )
+              : BorderSide.none,
+          borderRadius: const BorderRadius.all(Radius.circular(25)),
+        );
         return Padding(
           padding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 12) +
-              EdgeInsets.only(bottom: MediaQuery.paddingOf(sheetContext).bottom),
+              EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(sheetContext).bottom,
+              ),
           child: ViewInsetsSafeArea(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -206,12 +218,11 @@ class _WhisperBlockPageState extends State<WhisperBlockPage> {
                       horizontal: 12,
                       vertical: 6,
                     ),
-                    border: const OutlineInputBorder(
-                      borderSide: BorderSide.none,
-                      borderRadius: BorderRadius.all(Radius.circular(25)),
-                    ),
+                    border: inputBorder,
+                    enabledBorder: isPureBlack ? inputBorder : null,
+                    focusedBorder: isPureBlack ? inputBorder : null,
                     filled: true,
-                    fillColor: colorScheme.surface == Colors.black
+                    fillColor: isPureBlack
                         ? colorScheme.surfaceContainerHigh
                         : colorScheme.onInverseSurface,
                   ),

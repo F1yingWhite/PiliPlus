@@ -1,6 +1,7 @@
 // ignore_for_file: constant_identifier_names
 
 import 'dart:async' show StreamSubscription;
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -19,6 +20,8 @@ import 'package:PiliPlus/pages/live/view.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
 import 'package:PiliPlus/pages/subscription_detail/view.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/utils/android/android_helper.dart';
+import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -27,12 +30,14 @@ import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/url_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:jni/jni.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class PiliScheme {
@@ -83,6 +88,16 @@ abstract final class PiliScheme {
     return null;
   }
 
+  static Map<String, String> _safeQueryParams(Uri uri) {
+    try {
+      return uri.queryParameters;
+    } on ArgumentError {
+      return const <String, String>{};
+    } on FormatException {
+      return const <String, String>{};
+    }
+  }
+
   static Future<bool> routePushFromUrl(
     String url, {
     bool selfHandle = false,
@@ -90,11 +105,11 @@ abstract final class PiliScheme {
     Map? parameters,
     int? businessId,
     int? oid,
-  }) {
+  }) async {
     try {
       url = url.trim();
       if (url.isEmpty) {
-        return Future.syncValue(false);
+        return false;
       }
       if (url.startsWith('//')) {
         url = 'https:$url';
@@ -103,9 +118,9 @@ abstract final class PiliScheme {
       }
       final uri = Uri.tryParse(url);
       if (uri == null) {
-        return Future.syncValue(false);
+        return false;
       }
-      return routePush(
+      return await routePush(
         uri,
         selfHandle: selfHandle,
         off: off,
@@ -114,7 +129,7 @@ abstract final class PiliScheme {
         oid: oid,
       );
     } catch (_) {
-      return Future.syncValue(false);
+      return false;
     }
   }
 
@@ -126,6 +141,29 @@ abstract final class PiliScheme {
     Map? parameters,
     int? businessId,
     int? oid,
+  }) async {
+    try {
+      return await _routePushImpl(
+        uri,
+        selfHandle: selfHandle,
+        off: off,
+        parameters: parameters,
+        businessId: businessId,
+        oid: oid,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _routePushImpl(
+    Uri uri, {
+    bool selfHandle = false,
+    bool off = false,
+    Map? parameters,
+    int? businessId,
+    int? oid,
+    int depth = 0,
   }) async {
     // if (kDebugMode) debugPrint('onAppLink: $uri');
 
@@ -151,7 +189,7 @@ abstract final class PiliScheme {
               PageUtils.viewPgc(
                 seasonId: isEp ? null : id,
                 epId: epId,
-                progress: _videoProgress(uri.queryParameters),
+                progress: _videoProgress(_safeQueryParams(uri)),
                 off: off,
               );
               return true;
@@ -169,15 +207,22 @@ abstract final class PiliScheme {
               return true;
             }
             return false;
+          case 'story':
           case 'video':
             // bilibili://video/12345678?page=0&h5awaken=random
+            // bilibili://video/av12345678?p=2
             // bilibili://video/12345678?dm_progress=123000&cid=12345678&dmid=12345678
             // bilibili://video/{aid}/?comment_root_id=***&comment_secondary_id=***
-            final queryParameters = uri.queryParameters;
+            final queryParameters = _safeQueryParams(uri);
             final (rootRpId, secondRpId) = parseCommentId(queryParameters);
             final aidStr = uriDigitRegExp.firstMatch(path)?.group(1);
-            final aid = aidStr != null ? int.tryParse(aidStr) : null;
-            final bvid = IdUtils.bvRegex.firstMatch(path)?.group(0);
+            int? aid = aidStr != null ? int.tryParse(aidStr) : null;
+            String? bvid;
+            if (aid == null) {
+              final matched = IdUtils.matchAvorBv(input: path);
+              aid = matched.av;
+              bvid = matched.bv;
+            }
             if (aid != null || bvid != null) {
               final cidStr = queryParameters['cid'];
               final cid = cidStr != null ? int.tryParse(cidStr) : null;
@@ -193,11 +238,20 @@ abstract final class PiliScheme {
                   dimension: null,
                 );
               } else {
+                final pageParam = queryParameters['page'];
+                final parsedPage =
+                    pageParam != null ? int.tryParse(pageParam) : null;
+                final part =
+                    queryParameters['p'] ??
+                    (parsedPage != null && parsedPage >= 0
+                        ? '${parsedPage + 1}'
+                        : null);
                 videoPush(
                   aid,
                   bvid,
                   off: off,
                   progress: _videoProgress(queryParameters),
+                  part: part,
                   rootRpId: rootRpId,
                   secondRpId: secondRpId,
                 );
@@ -228,7 +282,7 @@ abstract final class PiliScheme {
             bool hasMatch = _onPushDynDetail(uri, off);
             return hasMatch;
           case 'search':
-            final keyword = uri.queryParameters['keyword'];
+            final keyword = _safeQueryParams(uri)['keyword'];
             if (keyword != null) {
               PageUtils.toDupNamed(
                 '/searchResult',
@@ -258,7 +312,7 @@ abstract final class PiliScheme {
               // bilibili://comment/msg_fold/11/22222/33333/11111/?enterUri=bilibili://following/detail/44444 (dynId)
               final pathSegs = uri.pathSegments;
               if (pathSegs.length < 4) return false;
-              final queryParams = uri.queryParameters;
+              final queryParams = _safeQueryParams(uri);
               final type = int.tryParse(pathSegs[1]); // business_id
               final oid = pathSegs[2]; // subject_id
               final rootRpId = int.tryParse(
@@ -334,7 +388,7 @@ abstract final class PiliScheme {
             }
             if ((oid != null || BiliUtils.isDynOrArticle(businessId)) &&
                 path.startsWith("/detail/")) {
-              final queryParameters = uri.queryParameters;
+              final queryParameters = _safeQueryParams(uri);
               final dynId = uriDigitRegExp.firstMatch(path)?.group(1);
               final (rootRpId, secondRpId) = parseCommentId(queryParameters);
               if (dynId != null && rootRpId != null) {
@@ -370,16 +424,35 @@ abstract final class PiliScheme {
             return false;
           // bilibili://browser/?url=https%3A%2F%2Fwww.bilibili.com%2F
           case 'browser':
-            if (selfHandle) return false;
-            final url = uri.queryParameters['url'];
+            if (selfHandle || depth >= 3) return false;
+            final url = _safeQueryParams(uri)['url'];
             if (url != null) {
-              _toWebview(url, off, parameters);
-              return true;
+              final parsed = Uri.tryParse(url.trim());
+              final parsedScheme = parsed?.scheme.toLowerCase();
+              if (parsed != null &&
+                  (parsedScheme == 'http' || parsedScheme == 'https')) {
+                if (_isBiliOrShortLinkHost(parsed.host)) {
+                  await _fullPathPush(
+                    parsed,
+                    selfHandle: selfHandle,
+                    off: off,
+                    parameters: parameters,
+                    depth: depth + 1,
+                  );
+                  return true;
+                }
+                if (Pref.openInBrowser) {
+                  _launchExternalOrWebview(parsed, off, parameters);
+                } else {
+                  _toWebview(parsed.toString(), off, parameters);
+                }
+                return true;
+              }
             }
             return false;
           case bilibili_m:
             // bilibili://m.bilibili.com/topic-detail?topic_id=1028161&frommodule=H5&h5awaken=xxx
-            final id = uri.queryParameters['topic_id'];
+            final id = _safeQueryParams(uri)['topic_id'];
             if (id != null) {
               PageUtils.toDupNamed(
                 '/dynTopic',
@@ -402,7 +475,7 @@ abstract final class PiliScheme {
             return true;
           case 'main':
             if (path.startsWith('/favorite')) {
-              final tab = uri.queryParameters['tab'];
+              final tab = _safeQueryParams(uri)['tab'];
               int index = 0;
               if (tab != null) {
                 try {
@@ -465,6 +538,7 @@ abstract final class PiliScheme {
           selfHandle: selfHandle,
           off: off,
           parameters: parameters,
+          depth: depth,
         );
       default:
         final aidStr = IdUtils.avRegexExact.matchAsPrefix(path)?.group(1);
@@ -489,6 +563,8 @@ abstract final class PiliScheme {
   static const b23_tv = 'b23.tv';
   static const bili2233_cn = 'bili2233.cn';
   static const bilibili = 'bilibili.com';
+  static const bilibili_cn = 'bilibili.cn';
+  static const bilibili_tv = 'bilibili.tv';
   static const bilibili_m = 'm.$bilibili';
   static const bilibili_t = 't.$bilibili';
   static const bilibili_live = 'live.$bilibili';
@@ -499,7 +575,62 @@ abstract final class PiliScheme {
 
   static bool _matchesHost(String host, String domain) {
     final normalizedHost = host.toLowerCase();
-    return normalizedHost == domain || normalizedHost.endsWith('.$domain');
+    if (normalizedHost == domain || normalizedHost.endsWith('.$domain')) {
+      return true;
+    }
+    if (domain == bilibili || domain.endsWith('.$bilibili')) {
+      final cnDomain = domain.replaceRange(
+        domain.length - bilibili.length,
+        domain.length,
+        bilibili_cn,
+      );
+      return normalizedHost == cnDomain ||
+          normalizedHost.endsWith('.$cnDomain');
+    }
+    return false;
+  }
+
+  static bool _isShortLinkHost(String host) =>
+      _matchesHost(host, b23_tv) || _matchesHost(host, bili2233_cn);
+
+  static bool _isBiliOrShortLinkHost(String host) =>
+      _matchesHost(host, bilibili) || _isShortLinkHost(host);
+
+  static bool _isSelfClaimedHost(String host) =>
+      _matchesHost(host, bilibili) ||
+      _matchesHost(host, bilibili_tv) ||
+      _isShortLinkHost(host);
+
+  static void _launchExternalOrWebview(
+    Uri uri,
+    bool off,
+    Map? parameters,
+  ) {
+    final url = uri.toString();
+    if (Platform.isAndroid) {
+      if (_isSelfClaimedHost(uri.host)) {
+        var openedExternally = false;
+        JString? jUrl;
+        JString? jErr;
+        try {
+          jUrl = url.toJString();
+          jErr = AndroidHelper.openUrl(jUrl);
+          openedExternally = jErr == null;
+        } catch (_) {
+          openedExternally = false;
+        } finally {
+          jErr?.release();
+          jUrl?.release();
+        }
+        if (!openedExternally) {
+          _toWebview(url, off, parameters);
+        }
+        return;
+      }
+      PiliAndroidHelper.openUrl(url);
+      return;
+    }
+    PageUtils.launchURL(url);
   }
 
   static Future<bool> _fullPathPush(
@@ -507,6 +638,7 @@ abstract final class PiliScheme {
     bool selfHandle = false,
     bool off = false,
     Map? parameters,
+    int depth = 0,
   }) async {
     // https://m.bilibili.com/bangumi/play/ss39708
     // https | m.bilibili.com | /bangumi/play/ss39708
@@ -515,36 +647,49 @@ abstract final class PiliScheme {
 
     void launchURL() {
       if (!selfHandle) {
-        _toWebview(uri.toString(), off, parameters);
+        if (!_matchesHost(host, bilibili) && Pref.openInBrowser) {
+          _launchExternalOrWebview(uri, off, parameters);
+        } else {
+          _toWebview(uri.toString(), off, parameters);
+        }
       }
     }
 
-    late final redirect =
-        _matchesHost(host, b23_tv) || _matchesHost(host, bili2233_cn);
-
-    if (!_matchesHost(host, bilibili) && !redirect) {
+    if (!_isBiliOrShortLinkHost(host)) {
       launchURL();
       return false;
     }
 
-    // redirect
-    if (redirect) {
-      String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
-      if (redirectUrl != null) {
-        final parsed = Uri.tryParse(redirectUrl);
-        if (parsed != null) {
-          if (parsed.scheme == 'bilibili') {
-            return routePush(
-              parsed,
-              selfHandle: selfHandle,
-              off: off,
-              parameters: parameters,
-            );
-          }
-          uri = parsed;
-          host = uri.host;
-        }
+    // redirect: resolve up to 3 hops strictly while on short-link hosts
+    int redirectHops = 0;
+    while (_isShortLinkHost(host) && redirectHops < 3) {
+      redirectHops++;
+      if (uri.scheme.toLowerCase() == 'http') {
+        uri = uri.replace(scheme: 'https');
       }
+      final String? redirectUrl = await UrlUtils.parseRedirectUrl(
+        uri.toString(),
+      );
+      if (redirectUrl == null) break;
+      final parsed = Uri.tryParse(redirectUrl);
+      if (parsed == null) break;
+      final parsedScheme = parsed.scheme.toLowerCase();
+      if (parsedScheme == 'bilibili') {
+        if (depth >= 3) return false;
+        return await _routePushImpl(
+          parsed,
+          selfHandle: selfHandle,
+          off: off,
+          parameters: parameters,
+          depth: depth + 1,
+        );
+      }
+      if (parsedScheme != 'http' && parsedScheme != 'https') {
+        return false;
+      }
+      if (parsed.toString() == uri.toString()) break;
+      uri = parsed;
+      host = uri.host;
     }
 
     if (!_matchesHost(host, bilibili)) {
@@ -553,7 +698,7 @@ abstract final class PiliScheme {
     }
 
     final path = uri.path;
-    late final queryParameters = uri.queryParameters;
+    late final queryParameters = _safeQueryParams(uri);
 
     if (_matchesHost(host, bilibili_t)) {
       if (_onPushDynDetail(uri, off)) {
@@ -634,7 +779,7 @@ abstract final class PiliScheme {
       launchURL();
       return false;
     } else if (_matchesHost(host, bilibili_search)) {
-      String? keyword = uri.queryParameters['keyword'];
+      String? keyword = queryParameters['keyword'];
       if (keyword != null) {
         PageUtils.toDupNamed(
           '/searchResult',
@@ -649,7 +794,7 @@ abstract final class PiliScheme {
       // music.bilibili.com/pc/music-detail?music_id=MA***
       // music.bilibili.com/h5-music-detail?music_id=MA***
       if (path.contains('music-detail')) {
-        final musicId = uri.queryParameters['music_id'];
+        final musicId = queryParameters['music_id'];
         if (musicId != null && musicId.startsWith('MA')) {
           PageUtils.toDupNamed(
             '/musicDetail',
@@ -695,7 +840,7 @@ abstract final class PiliScheme {
     // if (kDebugMode) debugPrint('area: $area');
     switch (area) {
       case 'note' || 'note-app':
-        String? id = uri.queryParameters['cvid'];
+        String? id = queryParameters['cvid'];
         if (id != null) {
           ArticlePage.toArticlePage(
             id: id,
@@ -719,27 +864,31 @@ abstract final class PiliScheme {
           caseSensitive: false,
         ).firstMatch(path)?.group(1);
         String? bvid =
-            uri.queryParameters['bvid'] ??
+            queryParameters['bvid'] ??
             IdUtils.bvRegex.firstMatch(path)?.group(0);
-        if (bvid != null) {
+        if (bvid != null && IdUtils.bvRegexExact.hasMatch(bvid)) {
           if (mediaId != null) {
-            final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
-            final cid = res?.cid;
-            if (cid != null) {
-              PageUtils.toVideoPage(
-                bvid: bvid,
-                cid: cid,
-                dimension: res!.dimension,
-                off: off,
-                // title: res.title,
-                extraArguments: {
-                  'sourceType': SourceType.playlist,
-                  'favTitle': '播放列表',
-                  'mediaId': mediaId,
-                  'desc': true,
-                  'isContinuePlaying': true,
-                },
-              );
+            try {
+              final res = await SearchHttp.ab2cWithDimension(bvid: bvid);
+              final cid = res?.cid;
+              if (cid != null) {
+                PageUtils.toVideoPage(
+                  bvid: bvid,
+                  cid: cid,
+                  dimension: res!.dimension,
+                  off: off,
+                  // title: res.title,
+                  extraArguments: {
+                    'sourceType': SourceType.playlist,
+                    'favTitle': '播放列表',
+                    'mediaId': mediaId,
+                    'desc': true,
+                    'isContinuePlaying': true,
+                  },
+                );
+              }
+            } catch (e) {
+              SmartDialog.showToast('获取播放列表视频失败: $e');
             }
           } else {
             videoPush(null, bvid, off: off);
@@ -753,7 +902,7 @@ abstract final class PiliScheme {
         // if (kDebugMode) debugPrint('番剧');
         bool hasMatch = PageUtils.viewPgcFromUri(
           path,
-          progress: _videoProgress(uri.queryParameters),
+          progress: _videoProgress(queryParameters),
           off: off,
         );
         if (hasMatch) {
@@ -765,7 +914,6 @@ abstract final class PiliScheme {
         // if (kDebugMode) debugPrint('投稿');
         final res = IdUtils.matchAvorBv(input: path);
         if (res.isNotEmpty) {
-          final queryParameters = uri.queryParameters;
           final part = queryParameters['p'];
           final (rootRpId, secondRpId) = parseCommentId(queryParameters);
           videoPush(
@@ -841,7 +989,7 @@ abstract final class PiliScheme {
         launchURL();
         return false;
       case 'topic' || 'topic-detail':
-        String? id = uri.queryParameters['topic_id'];
+        String? id = queryParameters['topic_id'];
         if (id != null) {
           PageUtils.toDupNamed(
             '/dynTopic',
@@ -855,7 +1003,6 @@ abstract final class PiliScheme {
       case 'comment':
         // https://www.bilibili.com/h5/comment/sub?oid=123456&pageType=1&root=87654321
         // https://www.bilibili.com/h5/comment/sub?oid=***&pageType=***&root=***&comment_secondary_id=***
-        final queryParameters = uri.queryParameters;
         final oid = queryParameters['oid'];
         final root = queryParameters['root'];
         final pageType = queryParameters['pageType'];
@@ -936,7 +1083,6 @@ abstract final class PiliScheme {
         return false;
       case 'vote':
         // www.bilibili.com/h5/vote?vote_id=***&dynamic_id=***
-        final queryParameters = uri.queryParameters;
         final voteId = parseIntOrNull(queryParameters['vote_id']);
         final dynamicId = queryParameters['dynamic_id'];
         if (voteId != null) {
@@ -968,7 +1114,7 @@ abstract final class PiliScheme {
 
   static bool _onPushDynDetail(Uri uri, bool off) {
     String? id = uriDigitRegExp.firstMatch(uri.path)?.group(1);
-    final queryParameters = uri.queryParameters;
+    final queryParameters = _safeQueryParams(uri);
     final isRid = queryParameters['type'] == '2';
     final (rootRpId, secondRpId) = parseCommentId(queryParameters);
     if (id != null) {

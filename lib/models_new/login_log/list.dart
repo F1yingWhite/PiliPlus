@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class LoginLogItem {
   final String ip;
   final String timeAt;
@@ -10,8 +12,8 @@ class LoginLogItem {
   });
 
   factory LoginLogItem.fromJson(Map<String, dynamic> json) => LoginLogItem(
-    ip: json['ip'] ?? '',
-    timeAt: json['time_at'] ?? '',
-    geo: json['geo'] ?? '',
+    ip: safeToString(json['ip']) ?? '',
+    timeAt: safeToString(json['time_at']) ?? '',
+    geo: safeToString(json['geo']) ?? '',
   );
 }

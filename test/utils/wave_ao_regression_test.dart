@@ -363,7 +363,7 @@ void main() {
     );
 
     test(
-      'Source contract: danmaku/view.dart and live_room/view.dart use aspect-scoped MediaQueryData(devicePixelRatio: 2.0) without MediaQuery.of(context).copyWith',
+      'Source contract: danmaku/view.dart and live_room/view.dart preserve MediaQuery via copyWith(devicePixelRatio: 2.0)',
       () {
         for (final path in const <String>[
           'lib/pages/danmaku/view.dart',
@@ -372,17 +372,8 @@ void main() {
           final src = _resolveRepoFile(path).readAsStringSync();
           expect(
             src,
-            isNot(contains('MediaQuery.of(context).copyWith')),
-            reason: '$path must not subscribe to all MediaQuery aspects',
-          );
-          expect(src, contains('devicePixelRatio: 2.0'));
-          expect(
-            src,
-            contains('textScaler: MediaQuery.textScalerOf(context)'),
-          );
-          expect(
-            src,
-            contains('boldText: MediaQuery.boldTextOf(context)'),
+            contains('MediaQuery.of(context).copyWith(devicePixelRatio: 2.0)'),
+            reason: '$path must preserve size/padding/brightness when capping DPR',
           );
         }
       },
@@ -1063,10 +1054,8 @@ void main() {
 
         expect(viewSrc, contains('bool _bgLifecycleEntered = false;'));
         expect(viewSrc, contains('_bgLifecycleEntered = true;'));
-        expect(
-          viewSrc,
-          contains('if (_bgLifecycleEntered || _bgAudioOnlyEntered)'),
-        );
+        expect(viewSrc, contains('plPlayerController.isBackgroundAudioOnly = true;'));
+        expect(viewSrc, contains('plPlayerController.isBackgroundAudioOnly = false;'));
       },
     );
   });

@@ -5,10 +5,9 @@ import 'dart:math' as math;
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/ohos/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:PiliPlus/utils/storage.dart';
-import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart'
@@ -54,6 +53,9 @@ class PlayerFocus extends StatelessWidget {
           if (plPlayerController.longPressStatus.value) {
             plPlayerController.setLongPressStatus(false);
           }
+          if (plPlayerController.isSeeking.value) {
+            plPlayerController.onSeekEnd();
+          }
           if (introController?.isTripling ?? false) {
             introController?.onCancelTriple();
           }
@@ -95,13 +97,33 @@ class PlayerFocus extends StatelessWidget {
   bool get hasPlayer => plPlayerController.videoPlayerController != null;
 
   void _setVolume({required bool isIncrease}) {
+    final prevVolume = plPlayerController.volume.value;
     final volume = isIncrease
         ? math.min(
             plPlayerController.maxVolume,
-            plPlayerController.volume.value + 0.1,
+            prevVolume + 0.1,
           )
-        : math.max(0.0, plPlayerController.volume.value - 0.1);
+        : math.max(0.0, prevVolume - 0.1);
+    final wasMuted = plPlayerController.isMuted;
+    if (volume > 0) {
+      plPlayerController.isMuted = false;
+    }
     plPlayerController.setVolume(volume);
+    if (wasMuted && volume > 0) {
+      if (PlatformUtils.isDesktop) {
+        if (prevVolume == volume) {
+          plPlayerController.setVolumeCapped(
+            plPlayerController.videoPlayerController,
+            volume,
+          );
+        }
+      } else {
+        plPlayerController.setVolumeCapped(
+          plPlayerController.videoPlayerController,
+          Pref.playerVolume / 100,
+        );
+      }
+    }
   }
 
   void _stepPlaybackSpeed({required bool isIncrease}) {
@@ -140,6 +162,14 @@ class PlayerFocus extends StatelessWidget {
 
   bool _handleKey(BuildContext context, KeyEvent event) {
     final key = event.logicalKey;
+
+    if (plPlayerController.controlsLock.value &&
+        event is! KeyUpEvent &&
+        key != LogicalKeyboardKey.escape &&
+        key != LogicalKeyboardKey.keyF &&
+        key != LogicalKeyboardKey.keyL) {
+      return true;
+    }
 
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
     if (isKeyQ || key == LogicalKeyboardKey.keyR) {
@@ -260,16 +290,7 @@ class PlayerFocus extends StatelessWidget {
           return true;
 
         case LogicalKeyboardKey.keyD:
-          final newVal = !plPlayerController.enableShowDanmakuAdaptive.value;
-          plPlayerController.enableShowDanmakuAdaptive.value = newVal;
-          if (!plPlayerController.tempPlayerConf) {
-            GStorage.setting.put(
-              plPlayerController.isLive
-                  ? SettingBoxKey.enableShowLiveDanmaku
-                  : SettingBoxKey.enableShowDanmaku,
-              newVal,
-            );
-          }
+          plPlayerController.toggleDanmaku();
           return true;
 
         case LogicalKeyboardKey.keyP:
@@ -279,6 +300,11 @@ class PlayerFocus extends StatelessWidget {
                 ..toggleDesktopPip()
                 ..controlsLock.value = false
                 ..showControls.value = false;
+            } else if (Platform.isAndroid && PiliAndroidHelper.isPipAvailable) {
+              plPlayerController
+                ..controlsLock.value = false
+                ..showControls.value = false
+                ..enterPip();
             } else if (PlatformUtils.isOhos && OhosPipHelper.isAvailable) {
               plPlayerController.enterPip();
             }

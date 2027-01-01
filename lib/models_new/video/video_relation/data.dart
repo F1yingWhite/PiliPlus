@@ -1,3 +1,6 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class VideoRelation {
   bool? attention;
   bool? favorite;
@@ -16,11 +19,11 @@ class VideoRelation {
   });
 
   factory VideoRelation.fromJson(Map<String, dynamic> json) => VideoRelation(
-    attention: json['attention'] as bool?,
-    favorite: json['favorite'] as bool?,
-    seasonFav: json['season_fav'] as bool?,
-    like: json['like'] as bool?,
-    dislike: json['dislike'] as bool?,
-    coin: json['coin'] as num?,
+    attention: safeToBool(json['attention']),
+    favorite: safeToBool(json['favorite']),
+    seasonFav: safeToBool(json['season_fav']),
+    like: safeToBool(json['like']),
+    dislike: safeToBool(json['dislike']),
+    coin: safeToNum(json['coin']),
   );
 }

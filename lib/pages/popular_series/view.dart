@@ -56,6 +56,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
+          controller: _controller.scrollController,
           physics: ReloadScrollPhysics(controller: _controller),
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
@@ -252,8 +253,12 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
               return ListTile(
                 dense: true,
                 minTileHeight: itemExtent,
-                enabled: !isCurr,
+                enabled: true,
                 onTap: () {
+                  if (isCurr) {
+                    Get.back();
+                    return;
+                  }
                   final itemNumber = item.number;
                   if (itemNumber == null) return;
                   Get.back();
@@ -265,9 +270,14 @@ class _PopularSeriesPageState extends State<PopularSeriesPage>
                   item.name ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: isCurr ? colorScheme.primary : null,
+                  ),
                 ),
-                trailing: isCurr ? const Icon(Icons.check, size: 20) : null,
+                trailing: isCurr
+                    ? Icon(Icons.check, size: 20, color: colorScheme.primary)
+                    : null,
                 contentPadding: const .symmetric(horizontal: 16),
               );
             },

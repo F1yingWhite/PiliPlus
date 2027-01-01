@@ -72,34 +72,39 @@ class SubItem extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  item.title ?? '',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.start,
-                  style: const TextStyle(
-                    letterSpacing: 0.3,
+          Padding(
+            padding: const EdgeInsets.only(right: 36),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    item.title ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.start,
+                    style: const TextStyle(
+                      letterSpacing: 0.3,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                'UP主: ${item.upper?.name ?? ''}',
-                textAlign: TextAlign.start,
-                style: style,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${item.mediaCount}个视频',
-                textAlign: TextAlign.start,
-                style: style,
-              ),
-            ],
+                Text(
+                  'UP主: ${item.upper?.name ?? ''}',
+                  textAlign: TextAlign.start,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${item.mediaCount ?? 0}个视频',
+                  textAlign: TextAlign.start,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
           Positioned(
             bottom: 0,

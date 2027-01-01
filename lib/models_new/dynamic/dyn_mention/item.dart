@@ -1,4 +1,6 @@
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
 
 class MentionItem with MultiSelectData {
   final String? face;
@@ -14,10 +16,10 @@ class MentionItem with MultiSelectData {
   });
 
   factory MentionItem.fromJson(Map<String, dynamic> json) => MentionItem(
-    face: json['face'] as String?,
-    fans: json['fans'] as int?,
-    name: json['name'] as String?,
-    uid: json['uid'] as String?,
+    face: safeToString(json['face']),
+    fans: safeToInt(json['fans']),
+    name: safeToString(json['name']),
+    uid: safeToString(json['uid']),
   );
 
   @override

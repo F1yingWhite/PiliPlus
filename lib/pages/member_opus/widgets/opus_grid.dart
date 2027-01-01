@@ -420,11 +420,11 @@ class OpusGridRenderObjectElement extends RenderObjectElement {
 
   @override
   void update(OpusGridBuilder newWidget) {
+    final oldWidget = widget as OpusGridBuilder;
     super.update(newWidget);
-    final multiChildRenderObjectWidget = widget as OpusGridBuilder;
     assert(widget == newWidget);
     renderObject._updateCallback(_rebuildWithConstraints);
-    if (newWidget.updateShouldRebuild(multiChildRenderObjectWidget)) {
+    if (newWidget.updateShouldRebuild(oldWidget)) {
       _needsBuild = true;
       renderObject.scheduleLayoutCallback();
     }
@@ -470,7 +470,7 @@ class OpusGridRenderObjectElement extends RenderObjectElement {
     final BoxConstraints layoutInfo = renderObject.layoutInfo;
     final widget = this.widget as OpusGridBuilder;
     final opusGridInfo = widget.gridDelegate.calcCrossAxisCount(layoutInfo);
-    if (renderObject.noNeedsRebuild(opusGridInfo, expand)) {
+    if (!_needsBuild && renderObject.noNeedsRebuild(opusGridInfo, expand)) {
       renderObject._opusGridInfo = opusGridInfo;
       return;
     }
@@ -532,7 +532,11 @@ class OpusGridRenderObjectElement extends RenderObjectElement {
             ),
           ),
         ];
-        _children = updateChildren([], built);
+        _children = updateChildren(
+          _children ?? const [],
+          built,
+          forgottenChildren: _forgottenChildren,
+        );
       } finally {
         _needsBuild = false;
         _previousLayoutInfo = layoutInfo;

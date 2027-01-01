@@ -1,7 +1,6 @@
-import 'dart:math' show max;
-
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -86,17 +85,19 @@ void _showDmHeightDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = max(
-                1.0,
-                double.parse(danmakuLineHeight).toPrecision(1),
-              );
-              Get.back();
-              await GStorage.setting.put(SettingBoxKey.danmakuLineHeight, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final parsed = double.tryParse(danmakuLineHeight.trim());
+            if (parsed == null ||
+                !parsed.isFinite ||
+                parsed < 1.0 ||
+                parsed > 5.0) {
+              SmartDialog.showToast('请输入 1.0 到 5.0 之间的有效数字');
+              return;
             }
+            final val = parsed.toPrecision(1);
+            Get.back();
+            DanmakuOptions.danmakuLineHeight = val;
+            await GStorage.setting.put(SettingBoxKey.danmakuLineHeight, val);
+            setState();
           },
           child: const Text('确定'),
         ),

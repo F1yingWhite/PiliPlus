@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
@@ -37,6 +38,7 @@ import 'package:PiliPlus/pages/dynamics_detail/controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
@@ -60,8 +62,9 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   late final DynamicDetailController controller;
   late final DynRepostController _repostController;
   late final DynLikeController _likeController;
+  bool _hasValidItem = false;
 
-  late final RxBool _isRefreshing = false.obs;
+  final RxBool _isRefreshing = false.obs;
   Timer? _editTimer;
   bool _isLiking = false;
 
@@ -76,7 +79,10 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   @override
-  dynamic get arguments => {'item': controller.dynItem};
+  dynamic get arguments =>
+      _hasValidItem && controller.dynItem != null
+      ? {'item': controller.dynItem}
+      : const <String, dynamic>{};
 
   @override
   void initState() {
@@ -88,12 +94,18 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     );
 
     final args = Get.arguments;
-    final item = args['item'] as DynamicItemModel;
-    final id = item.idStr.toString();
-    if (args['viewComment'] == true || args.containsKey(rootRpIdKey)) {
+    final rawItem = args is Map ? args['item'] : null;
+    if (rawItem is! DynamicItemModel) {
+      controller = DynamicDetailController();
+      return;
+    }
+    _hasValidItem = true;
+    final id = rawItem.idStr.toString();
+    if (args is Map &&
+        (args['viewComment'] == true || args.containsKey(rootRpIdKey))) {
       WidgetsBinding.instance.addPostFrameCallback(_jumpToComment);
     }
-    final stat = item.modules.moduleStat;
+    final stat = rawItem.modules.moduleStat;
     controller = Get.putOrFind<DynamicDetailController>(
       () => DynamicDetailController(count: stat?.comment?.count ?? -1),
       tag: id,
@@ -115,12 +127,22 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     _editTimer?.cancel();
     _editTimer = null;
     _scrollable = null;
+    _isRefreshing.close();
     tabController.dispose();
+    if (!_hasValidItem) {
+      controller.onClose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_hasValidItem || controller.dynItem == null) {
+      return SimpleScaffold(
+        appBar: AppBar(title: const Text('动态详情')),
+        body: scrollErrorWidget(errMsg: '动态参数无效'),
+      );
+    }
     return SelectionTapRegionSurface(
       isScrolling: () => _scrollable?.shouldIgnorePointer ?? false,
       child: SimpleScaffold(
@@ -140,6 +162,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
 
   void _onEdit() {
     final item = controller.dynItem;
+    if (item == null) return;
     List<RichTextItem>? items;
     final moduleDynamic = item.modules.moduleDynamic;
     final desc = moduleDynamic?.desc;
@@ -160,32 +183,38 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
       final buffer = StringBuffer();
       try {
         for (final e in richTextNodes) {
+          final origText = e.origText;
+          if (origText == null) continue;
           if (e.type == 'RICH_TEXT_NODE_TYPE_EMOJI') {
-            items.add(
-              RichTextItem(
-                text: Style.placeHolder,
-                rawText: e.origText,
-                type: .emoji,
-                range: TextRange(
-                  start: buffer.length,
-                  end: buffer.length + Style.placeHolder.length,
+            final emojiUrl = e.emoji?.url;
+            if (emojiUrl != null && emojiUrl.isNotEmpty) {
+              items.add(
+                RichTextItem(
+                  text: Style.placeHolder,
+                  rawText: origText,
+                  type: .emoji,
+                  range: TextRange(
+                    start: buffer.length,
+                    end: buffer.length + Style.placeHolder.length,
+                  ),
+                  emote: Emote(
+                    url: emojiUrl,
+                    width: 22,
+                  ),
                 ),
-                emote: Emote(
-                  url: e.emoji!.url!,
-                  width: 22,
-                ),
-              ),
-            );
-            buffer.write(Style.placeHolder);
-            continue;
+              );
+              buffer.write(Style.placeHolder);
+              continue;
+            }
           }
           final range = TextRange(
             start: buffer.length,
-            end: buffer.length + e.origText!.length,
+            end: buffer.length + origText.length,
           );
           final item = switch (e.type) {
             'RICH_TEXT_NODE_TYPE_AT' => RichTextItem(
-              text: e.origText!,
+              text: origText,
+              rawText: _stripAtRawText(origText),
               type: .at,
               range: range,
               id: e.rid,
@@ -194,24 +223,24 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             'RICH_TEXT_NODE_TYPE_TOPIC' ||
             'RICH_TEXT_NODE_TYPE_LOTTERY' ||
             'RICH_TEXT_NODE_TYPE_VIEW_PICTURE' => RichTextItem(
-              text: e.origText!,
+              text: origText,
               type: .common,
               range: range,
               id: e.rid,
             ),
             'RICH_TEXT_NODE_TYPE_VOTE' => RichTextItem(
-              text: e.origText!,
+              text: origText,
               type: .vote,
               range: range,
               id: e.rid,
             ),
             _ => RichTextItem(
-              text: e.origText!,
+              text: origText,
               range: range,
             ),
           };
           items.add(item);
-          buffer.write(e.origText!);
+          buffer.write(origText);
         }
 
         bool isValid = true;
@@ -274,9 +303,20 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     );
   }
 
+  static String _stripAtRawText(String origText) {
+    var result = origText;
+    if (result.startsWith('@')) {
+      result = result.substring(1);
+    }
+    if (result.endsWith(' ')) {
+      result = result.substring(0, result.length - 1);
+    }
+    return result;
+  }
+
   PreferredSizeWidget _buildAppBar() {
     final authorPanel = AuthorPanel(
-      item: controller.dynItem,
+      item: controller.dynItem!,
       isDetail: true,
       onSetPubSetting: controller.onSetPubSetting,
       onEdit: _onEdit,
@@ -313,7 +353,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         tabAlignment: .start,
         controller: tabController,
         labelPadding: const .symmetric(horizontal: 12),
-        dividerColor: colorScheme.outline.withValues(alpha: 0.1),
+        dividerColor: colorScheme.dividerBorderColor,
         onTap: (value) {
           if (!tabController.indexIsChanging) {
             final positions = PrimaryScrollController.of(context).positions;
@@ -384,13 +424,13 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             (e) => switch (e) {
               .repost => DynRepostPage(
                 isPortrait: isPortrait,
-                id: controller.dynItem.idStr,
+                id: controller.dynItem!.idStr,
                 controller: _repostController,
               ),
               .reply => reply,
               .like => DynLikePage(
                 isPortrait: isPortrait,
-                id: controller.dynItem.idStr,
+                id: controller.dynItem!.idStr,
                 controller: _likeController,
               ),
             },
@@ -422,7 +462,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         builder: (context) {
           _scrollable = Scrollable.maybeOf(context);
           return DynamicPanel(
-            item: controller.dynItem,
+            item: controller.dynItem!,
             isDetail: true,
             isDetailPortraitW: isPortrait,
             onSetPubSetting: controller.onSetPubSetting,
@@ -519,7 +559,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
       );
     }
 
-    final dynItem = controller.dynItem;
+    final dynItem = controller.dynItem!;
     final moduleStat = dynItem.modules.moduleStat;
     return Builder(
       builder: (context) {
@@ -542,7 +582,9 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                   color: colorScheme.surface,
                   border: Border(
                     top: BorderSide(
-                      color: colorScheme.outline.withValues(alpha: 0.08),
+                      color: colorScheme.surface == Colors.black
+                          ? colorScheme.outlineVariant.withValues(alpha: 0.22)
+                          : colorScheme.outline.withValues(alpha: 0.08),
                     ),
                   ),
                 ),
@@ -571,10 +613,14 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                                       btnContext.refresh();
                                     }
                                   },
-                                  replyInfo: (
-                                    oid: controller.oid,
-                                    replyType: controller.replyType,
-                                  ),
+                                  replyInfo:
+                                      controller.oid != 0 &&
+                                          controller.replyType != 0
+                                      ? (
+                                          oid: controller.oid,
+                                          replyType: controller.replyType,
+                                        )
+                                      : null,
                                   mentionItem:
                                       dynItem.modules.moduleAuthor?.mentionItem,
                                 ),
@@ -589,7 +635,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                           text: '分享',
                           stat: null,
                           onPressed: (_) => ShareUtils.shareText(
-                            '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
+                            '${HttpString.opusBaseUrl}/${dynItem.idStr}',
                           ),
                         ),
                       ),
@@ -676,6 +722,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   void _jumpToComment([_]) {
+    if (!mounted) return;
     if (!isPortrait) return;
     try {
       final position = PrimaryScrollController.of(context).position;

@@ -401,7 +401,8 @@ abstract final class PlayerUniteGrpc {
   }) async {
     final resolvedBvid = (bvid ?? '').trim();
     final resolvedAid =
-        avid ?? (resolvedBvid.isNotEmpty ? IdUtils.bv2av(resolvedBvid) : 0);
+        avid ??
+        (resolvedBvid.isNotEmpty ? IdUtils.tryBv2av(resolvedBvid) ?? 0 : 0);
     final resolvedEpId = switch (epid) {
       final int v => v,
       final String s => int.tryParse(s) ?? 0,
@@ -443,7 +444,7 @@ abstract final class PlayerUniteGrpc {
       );
 
       final cancelToken = CancelToken();
-      final response = await Request()
+      final response = await Request.http11Dio
           .post<Uint8List>(
             HttpString.appBaseUrl + method,
             data: GrpcReq.compressProtobuf(payload),
@@ -451,6 +452,7 @@ abstract final class PlayerUniteGrpc {
             options: Options(
               contentType: 'application/grpc',
               responseType: ResponseType.bytes,
+              headers: const {'accept-encoding': 'identity'},
               sendTimeout: const Duration(milliseconds: 3500),
               receiveTimeout: const Duration(milliseconds: 4500),
               extra: {'account': Accounts.video, 'silent': true},
@@ -464,22 +466,30 @@ abstract final class PlayerUniteGrpc {
             },
           );
 
-      final grpcStatus = response.headers.value('Grpc-Status');
-      if (grpcStatus != null && grpcStatus != '0') {
+      final grpcStatus = response.headers['Grpc-Status']?.lastOrNull;
+      if (grpcStatus != '0') {
         if (kDebugMode) {
           debugPrint(
-            '[BiliStream] PlayViewUnite non-zero status=$grpcStatus, falling back to Web',
+            '[BiliStream] PlayViewUnite non-zero/missing status=$grpcStatus, falling back to Web',
           );
         }
         return null;
       }
 
-      final Object? raw = response.data;
-      if (raw is! Uint8List || raw.length < 5) return null;
-      final frameLen = ByteData.sublistView(raw, 1, 5).getInt32(0, Endian.big);
-      if (frameLen < 0 || 5 + frameLen > raw.length) return null;
+      final raw = response.data;
+      if (raw == null) {
+        return null;
+      }
 
-      final decompressed = GrpcReq.decompressProtobuf(raw);
+      final decoded = Request.responseBytesDecoder(
+        raw,
+        response.headers.map,
+      );
+      final bytes = decoded is Uint8List
+          ? decoded
+          : Uint8List.fromList(decoded);
+
+      final decompressed = GrpcReq.decompressProtobuf(bytes);
       return decodeReply(
         decompressed,
         expectedAid: resolvedAid,

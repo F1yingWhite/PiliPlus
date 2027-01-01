@@ -109,8 +109,17 @@ class OpusCollectionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.of(context);
     return Card(
-      shape: const RoundedRectangleBorder(borderRadius: Style.borderRadius6),
+      shape: RoundedRectangleBorder(
+        borderRadius: Style.borderRadius6,
+        side: colorScheme.surface == Colors.black
+            ? BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.16),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: Style.borderRadius6,
         onTap: () => Get.toNamed(
@@ -147,6 +156,8 @@ class OpusCollectionItem extends StatelessWidget {
                     ),
                     child: Text(
                       item.coverBottomText.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
                         color: Colors.white,
@@ -176,7 +187,7 @@ class OpusCollectionItem extends StatelessWidget {
                 style: TextStyle(
                   letterSpacing: 0.3,
                   fontSize: 12,
-                  color: ColorScheme.of(context).outline,
+                  color: colorScheme.outline,
                 ),
               ),
             ),

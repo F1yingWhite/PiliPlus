@@ -148,6 +148,7 @@ class _FollowPageState extends State<FollowPage>
   );
 
   Widget _childPage([MemberTagItemModel? item]) => FollowChildPage(
+    key: ValueKey(item?.tagid),
     tag: _tag,
     controller: _followController,
     mid: _followController.mid,
@@ -227,18 +228,20 @@ class _FollowPageState extends State<FollowPage>
   }
 
   void _onHandleTag(int index, MemberTagItemModel item) {
+    final hostContext = context;
     showDialog(
-      context: context,
-      builder: (context) => SimpleDialog(
+      context: hostContext,
+      builder: (_) => SimpleDialog(
         clipBehavior: Clip.hardEdge,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         children: [
           DialogOption(
             onPressed: () {
               Get.back();
+              if (!hostContext.mounted) return;
               String tagName = item.name!;
               showConfirmDialog(
-                context: context,
+                context: hostContext,
                 title: const Text('编辑分组名称'),
                 content: TextFormField(
                   autofocus: true,
@@ -261,8 +264,9 @@ class _FollowPageState extends State<FollowPage>
           DialogOption(
             onPressed: () {
               Get.back();
+              if (!hostContext.mounted) return;
               showConfirmDialog(
-                context: context,
+                context: hostContext,
                 title: const Text('删除分组'),
                 content: const Text('删除后，该分组下的用户依旧保留？'),
                 onConfirm: () => _followController.onDelTag(index, item.tagid!),

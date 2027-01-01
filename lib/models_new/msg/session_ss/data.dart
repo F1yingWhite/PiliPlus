@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class SessionSsData {
   int? followStatus;
   int? pushSetting;
@@ -10,8 +12,8 @@ class SessionSsData {
   });
 
   factory SessionSsData.fromJson(Map<String, dynamic> json) => SessionSsData(
-    followStatus: json['follow_status'] as int?,
-    pushSetting: json['push_setting'] as int?,
-    showPushSetting: json['show_push_setting'] as int?,
+    followStatus: safeToInt(json['follow_status']),
+    pushSetting: safeToInt(json['push_setting']),
+    showPushSetting: safeToInt(json['show_push_setting']),
   );
 }

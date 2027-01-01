@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class UpSelection {
   int? pendingCount;
   int? ignoreCount;
@@ -5,7 +7,7 @@ class UpSelection {
   UpSelection({this.pendingCount, this.ignoreCount});
 
   factory UpSelection.fromJson(Map<String, dynamic> json) => UpSelection(
-    pendingCount: json['pending_count'] as int?,
-    ignoreCount: json['ignore_count'] as int?,
+    pendingCount: safeToInt(json['pending_count']),
+    ignoreCount: safeToInt(json['ignore_count']),
   );
 }

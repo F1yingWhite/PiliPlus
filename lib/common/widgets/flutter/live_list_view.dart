@@ -59,6 +59,18 @@ class LiveSliverList extends SliverList {
       initialIndex: initialIndex,
     );
   }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderLiveSliverList renderObject,
+  ) {
+    if (renderObject.initialIndex != initialIndex) {
+      renderObject
+        ..initialIndex = initialIndex
+        ..markNeedsLayout();
+    }
+  }
 }
 
 class RenderLiveSliverList extends RenderSliverList {

@@ -10,7 +10,7 @@ mixin PlayerGestureMixin on GestureRecognizer {
     RecognizerCallback<T> callback, {
     String Function()? debugReport,
   }) {
-    if (!isPosAllowed) return null;
+    if (!isPosAllowed && name != 'onEnd') return null;
     return super.invokeCallback(name, callback, debugReport: debugReport);
   }
 }

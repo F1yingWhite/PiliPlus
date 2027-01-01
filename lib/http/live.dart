@@ -865,11 +865,10 @@ abstract final class LiveHttp {
         'web_location': '444.8',
         'csrf': heartbeat.csrf,
       }),
-      options: Options(extra: const {'silent': true}),
+      options: Options(extra: {'account': heartbeat, 'silent': true}),
     );
     if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        traceReq.seqId++;
         return Success(LiveTraceResp.fromJson(resData));
       } catch (e) {
         return Error(e.toString());
@@ -907,11 +906,10 @@ abstract final class LiveHttp {
         'web_location': '444.8',
         'csrf': heartbeat.csrf,
       }),
-      options: Options(extra: const {'silent': true}),
+      options: Options(extra: {'account': heartbeat, 'silent': true}),
     );
     if (res.data case {'code': 0, 'data': final Map<String, dynamic> resData}) {
       try {
-        traceReq.seqId++;
         return Success(LiveTraceResp.fromJson(resData));
       } catch (e) {
         return Error(e.toString());

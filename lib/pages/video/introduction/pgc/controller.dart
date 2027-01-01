@@ -75,17 +75,23 @@ class PgcIntroController extends CommonIntroController {
 
   @override
   void onInit() {
-    final args = Get.arguments;
-    seasonId = args['seasonId'];
-    epId = args['epId'];
+    final args = Get.arguments is Map ? Get.arguments as Map : const {};
+    seasonId = args['seasonId'] is int ? args['seasonId'] as int : 0;
+    epId = args['epId'] is int ? args['epId'] as int : 0;
     isPgc = args['videoType'] == VideoType.pgc;
-    pgcItem = args['pgcItem'];
     if (args['sectionIndex'] case final int value) {
       episodeType = .section;
       sectionIndex = value;
     } else {
       episodeType = .episode;
     }
+    final rawPgcItem = args['pgcItem'];
+    if (rawPgcItem is! PgcInfoModel) {
+      pgcItem = PgcInfoModel();
+      super.onInit();
+      return;
+    }
+    pgcItem = rawPgcItem;
 
     super.onInit();
 
@@ -129,6 +135,9 @@ class PgcIntroController extends CommonIntroController {
     }
   }
 
+  bool _isLiking = false;
+  bool _isTripling = false;
+
   // （取消）点赞
   @override
   Future<void> actionLikeVideo() async {
@@ -136,17 +145,29 @@ class PgcIntroController extends CommonIntroController {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    if (_isLiking) return;
+    _isLiking = true;
+    final reqBvid = bvid;
     final reqEpId = epId;
     final reqSeasonId = seasonId;
     final newVal = !hasLike.value;
-    final result = await VideoHttp.likeVideo(bvid: bvid, type: newVal);
-    if (isClosed || reqEpId != epId || reqSeasonId != seasonId) return;
-    if (result case Success(:final response)) {
-      SmartDialog.showToast(newVal ? response : '取消赞');
-      pgcItem.stat?.like += newVal ? 1 : -1;
-      hasLike.value = newVal;
-    } else {
-      result.toast();
+    try {
+      final result = await VideoHttp.likeVideo(bvid: reqBvid, type: newVal);
+      if (isClosed ||
+          reqBvid != bvid ||
+          reqEpId != epId ||
+          reqSeasonId != seasonId) {
+        return;
+      }
+      if (result case Success(:final response)) {
+        SmartDialog.showToast(newVal ? response : '取消赞');
+        pgcItem.stat?.like += newVal ? 1 : -1;
+        hasLike.value = newVal;
+      } else {
+        result.toast();
+      }
+    } finally {
+      _isLiking = false;
     }
   }
 
@@ -308,10 +329,12 @@ class PgcIntroController extends CommonIntroController {
       _updateEpisodeIndex(cid);
 
       videoDetailCtr
-        ..plPlayerController.pause()
+        ..plPlayerController.pause(isInterrupt: true)
         ..makeHeartBeat()
         ..onReset()
         ..epId = epId
+        ..seasonId = seasonId
+        ..pgcType = pgcItem.type
         ..bvid = bvid
         ..aid = aid
         ..cid.value = cid
@@ -393,11 +416,12 @@ class PgcIntroController extends CommonIntroController {
   bool prevPlay() {
     final episodes = this.episodes;
     if (episodes.isEmpty) return false;
-    int currentIndex = episodes.indexWhere(
+    final currIndex = episodes.indexWhere(
       (e) => e.cid == videoDetailCtr.cid.value,
     );
-    int prevIndex = currentIndex - 1;
-    PlayRepeat playRepeat = videoDetailCtr.plPlayerController.playRepeat;
+    if (currIndex == -1) return false;
+    int prevIndex = currIndex - 1;
+    final PlayRepeat playRepeat = videoDetailCtr.plPlayerController.playRepeat;
     if (prevIndex < 0) {
       if (playRepeat == PlayRepeat.listCycle) {
         prevIndex = episodes.length - 1;
@@ -405,8 +429,15 @@ class PgcIntroController extends CommonIntroController {
         return false;
       }
     }
-    onChangeEpisode(episodes[prevIndex]);
-    return true;
+    final target = episodes[prevIndex];
+    if (target.cid != videoDetailCtr.cid.value) {
+      onChangeEpisode(target);
+      return true;
+    } else if (playRepeat == PlayRepeat.listCycle) {
+      videoDetailCtr.plPlayerController.play(repeat: true);
+      return true;
+    }
+    return false;
   }
 
   /// 列表循环或者顺序播放时，自动播放下一个；自动连播时，播放相关视频
@@ -416,12 +447,14 @@ class PgcIntroController extends CommonIntroController {
       final episodes = this.episodes;
       if (episodes.isEmpty) return false;
 
-      PlayRepeat playRepeat = videoDetailCtr.plPlayerController.playRepeat;
+      final PlayRepeat playRepeat =
+          videoDetailCtr.plPlayerController.playRepeat;
 
-      int currentIndex = episodes.indexWhere(
+      final currIndex = episodes.indexWhere(
         (e) => e.cid == videoDetailCtr.cid.value,
       );
-      int nextIndex = currentIndex + 1;
+      if (currIndex == -1) return false;
+      int nextIndex = currIndex + 1;
       // 列表循环
       if (nextIndex >= episodes.length) {
         if (playRepeat == PlayRepeat.listCycle) {
@@ -430,8 +463,15 @@ class PgcIntroController extends CommonIntroController {
           return false;
         }
       }
-      onChangeEpisode(episodes[nextIndex]);
-      return true;
+      final target = episodes[nextIndex];
+      if (target.cid != videoDetailCtr.cid.value) {
+        onChangeEpisode(target);
+        return true;
+      } else if (playRepeat == PlayRepeat.listCycle) {
+        videoDetailCtr.plPlayerController.play(repeat: true);
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
     }
@@ -445,43 +485,59 @@ class PgcIntroController extends CommonIntroController {
       SmartDialog.showToast('账号未登录');
       return;
     }
+    if (_isTripling) return;
     if (hasLike.value && hasCoin && hasFav.value) {
       // 已点赞、投币、收藏
       SmartDialog.showToast('已三连');
       return;
     }
+    _isTripling = true;
+    final reqBvid = bvid;
     final reqEpId = epId;
     final reqSeasonId = seasonId;
-    final hadCoin = hasCoin;
-    final result = await VideoHttp.pgcTriple(
-      epId: reqEpId,
-      seasonId: reqSeasonId,
-    );
-    if (result case Success(:final response)) {
-      if (response.coin == 1 && !hadCoin) {
-        GlobalData().afterCoin(2);
+    final maxCoins = isHasCopyright(copyright) ? 2 : 1;
+    final delta = (maxCoins - coinNum.value).clamp(0, maxCoins).toInt();
+    try {
+      final result = await VideoHttp.pgcTriple(
+        epId: reqEpId,
+        seasonId: reqSeasonId,
+      );
+      if (result case Success(:final response)) {
+        if (response.coin == 1 && delta > 0) {
+          GlobalData().afterCoin(delta);
+        }
+        if (isClosed ||
+            reqBvid != bvid ||
+            reqEpId != epId ||
+            reqSeasonId != seasonId) {
+          return;
+        }
+        late final stat = pgcItem.stat;
+        if (response.like == 1 && !hasLike.value) {
+          stat?.like++;
+          hasLike.value = true;
+        }
+        if (response.coin == 1 && delta > 0) {
+          stat?.coin += delta;
+          coinNum.value += delta;
+        }
+        if (response.favorite == 1 && !hasFav.value) {
+          stat?.favorite++;
+          hasFav.value = true;
+        }
+        if (!hasCoin) {
+          SmartDialog.showToast('投币失败');
+        } else {
+          SmartDialog.showToast('三连成功');
+        }
+      } else if (!isClosed &&
+          reqBvid == bvid &&
+          reqEpId == epId &&
+          reqSeasonId == seasonId) {
+        result.toast();
       }
-      if (isClosed || reqEpId != epId || reqSeasonId != seasonId) return;
-      late final stat = pgcItem.stat;
-      if (response.like == 1 && !hasLike.value) {
-        stat?.like++;
-        hasLike.value = true;
-      }
-      if (response.coin == 1 && !hasCoin) {
-        stat?.coin += 2;
-        coinNum.value = 2;
-      }
-      if (response.favorite == 1 && !hasFav.value) {
-        stat?.favorite++;
-        hasFav.value = true;
-      }
-      if (!hasCoin) {
-        SmartDialog.showToast('投币失败');
-      } else {
-        SmartDialog.showToast('三连成功');
-      }
-    } else if (!isClosed && reqEpId == epId && reqSeasonId == seasonId) {
-      result.toast();
+    } finally {
+      _isTripling = false;
     }
   }
 
@@ -556,7 +612,7 @@ class PgcIntroController extends CommonIntroController {
     videoDetail
       ..value.title = episode.showTitle
       ..refresh();
-    videoPlayerServiceHandler?.onVideoDetailChange(
+    notifyVideoDetailChange(
       episode,
       cid.value,
       heroTag,

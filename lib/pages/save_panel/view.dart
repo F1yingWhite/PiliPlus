@@ -1,3 +1,4 @@
+import 'dart:async' show scheduleMicrotask;
 import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
 
@@ -61,7 +62,10 @@ class SavePanel extends StatefulWidget {
     void removeEntry() {
       if (removed) return;
       removed = true;
-      entry.remove();
+      if (entry.mounted) {
+        entry.remove();
+      }
+      entry.dispose();
     }
 
     entry = OverlayEntry(
@@ -124,6 +128,8 @@ class SavePanel extends StatefulWidget {
 
 class _SavePanelState extends State<SavePanel>
     with SingleTickerProviderStateMixin {
+  static final _whitespaceRe = RegExp(r'\s+');
+
   final boundaryKey = GlobalKey();
 
   bool showBottom = true;
@@ -172,6 +178,14 @@ class _SavePanelState extends State<SavePanel>
     }
   }
 
+  @override
+  void dispose() {
+    if (widget.onDirectShareFinished != null) {
+      scheduleMicrotask(() => widget.onDirectShareFinished?.call());
+    }
+    super.dispose();
+  }
+
   String _resolveShareTitle() {
     if (title?.trim().isNotEmpty == true) {
       return title!.trim();
@@ -195,7 +209,7 @@ class _SavePanelState extends State<SavePanel>
     }
     if (reply != null) {
       final author = reply.memberV2.basic.name.trim();
-      final msg = reply.content.message.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final msg = reply.content.message.replaceAll(_whitespaceRe, ' ').trim();
       final combined = author.isNotEmpty && msg.isNotEmpty
           ? '$author：$msg'
           : (msg.isNotEmpty ? msg : author);

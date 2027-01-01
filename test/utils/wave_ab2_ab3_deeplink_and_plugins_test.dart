@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:hive_ce/hive.dart';
 
 // Directly import the HarmonyOS plugin implementations under ohos_plugins/ so
 // both root `flutter analyze` and `.ohos_ephemeral` `flutter test` target the
@@ -47,6 +51,21 @@ Future<void> _emitEndOfStream(String channelName) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory hiveTempDir;
+
+  setUpAll(() async {
+    hiveTempDir = await Directory.systemTemp.createTemp('piliplus_wave_ab2_');
+    Hive.init(hiveTempDir.path);
+    GStorage.setting = await Hive.openBox('setting');
+  });
+
+  tearDownAll(() async {
+    await Hive.close();
+    if (hiveTempDir.existsSync()) {
+      hiveTempDir.deleteSync(recursive: true);
+    }
+  });
 
   const deviceChannel = MethodChannel('com.piliplus.harmony/device');
   const nativeChannel = MethodChannel('com.piliplus.harmony/native');

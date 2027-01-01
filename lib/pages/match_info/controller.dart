@@ -23,12 +23,46 @@ class MatchInfoController extends CommonDynController with CommonReloadMixin {
     getMatchInfo();
   }
 
+  bool _isFetchingInfo = false;
+
   Future<void> getMatchInfo() async {
-    final res = await MatchHttp.matchInfo(oid);
-    if (isClosed) return;
-    if (res.isSuccess) {
-      queryData();
+    if (oid == 0) {
+      const err = Error('参数错误');
+      infoState.value = err;
+      if (loadingState.value is! Success) {
+        loadingState.value = err;
+      }
+      return;
     }
-    infoState.value = res;
+    if (_isFetchingInfo) return;
+    _isFetchingInfo = true;
+    try {
+      if (infoState.value is Error) {
+        infoState.value = LoadingState.loading();
+      }
+      if (loadingState.value is Error) {
+        loadingState.value = LoadingState.loading();
+      }
+      final res = await MatchHttp.matchInfo(oid);
+      if (isClosed) return;
+      infoState.value = res;
+      if (res.isSuccess) {
+        await queryData();
+      } else if (res case Error()) {
+        if (loadingState.value is! Success) {
+          loadingState.value = res;
+        }
+      }
+    } finally {
+      _isFetchingInfo = false;
+    }
+  }
+
+  @override
+  Future<void> onRefresh() {
+    if (infoState.value is! Success) {
+      return getMatchInfo();
+    }
+    return super.onRefresh();
   }
 }

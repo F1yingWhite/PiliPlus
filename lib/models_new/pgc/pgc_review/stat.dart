@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/parse_int.dart';
+
 class Stat {
   int? disliked;
   int? liked;
@@ -6,8 +8,8 @@ class Stat {
   Stat({this.disliked, this.liked, this.likes});
 
   factory Stat.fromJson(Map<String, dynamic> json) => Stat(
-    disliked: json['disliked'] as int?,
-    liked: json['liked'] as int?,
-    likes: json['likes'] as int?,
+    disliked: safeToInt(json['disliked']),
+    liked: safeToInt(json['liked']),
+    likes: safeToInt(json['likes']),
   );
 }

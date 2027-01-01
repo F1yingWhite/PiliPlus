@@ -1,3 +1,7 @@
+import 'package:PiliPlus/utils/parse_bool.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
+import 'package:PiliPlus/utils/parse_string.dart';
+
 class ReplyControl {
   bool? inputDisable;
   String? rootInputText;
@@ -42,24 +46,24 @@ class ReplyControl {
   });
 
   factory ReplyControl.fromJson(Map<String, dynamic> json) => ReplyControl(
-    inputDisable: json['input_disable'] as bool?,
-    rootInputText: json['root_input_text'] as String?,
-    childInputText: json['child_input_text'] as String?,
-    giveupInputText: json['giveup_input_text'] as String?,
-    screenshotIconState: json['screenshot_icon_state'] as int?,
-    uploadPictureIconState: json['upload_picture_icon_state'] as int?,
-    answerGuideText: json['answer_guide_text'] as String?,
-    answerGuideIconUrl: json['answer_guide_icon_url'] as String?,
-    answerGuideIosUrl: json['answer_guide_ios_url'] as String?,
-    answerGuideAndroidUrl: json['answer_guide_android_url'] as String?,
-    bgText: json['bg_text'] as String?,
-    emptyPage: json['empty_page'] as dynamic,
-    showType: json['show_type'] as int?,
-    showText: json['show_text'] as String?,
-    webSelection: json['web_selection'] as bool?,
-    disableJumpEmote: json['disable_jump_emote'] as bool?,
-    enableCharged: json['enable_charged'] as bool?,
-    enableCmBizHelper: json['enable_cm_biz_helper'] as bool?,
-    preloadResources: json['preload_resources'] as dynamic,
+    inputDisable: safeToBool(json['input_disable']),
+    rootInputText: safeToString(json['root_input_text']),
+    childInputText: safeToString(json['child_input_text']),
+    giveupInputText: safeToString(json['giveup_input_text']),
+    screenshotIconState: safeToInt(json['screenshot_icon_state']),
+    uploadPictureIconState: safeToInt(json['upload_picture_icon_state']),
+    answerGuideText: safeToString(json['answer_guide_text']),
+    answerGuideIconUrl: safeToString(json['answer_guide_icon_url']),
+    answerGuideIosUrl: safeToString(json['answer_guide_ios_url']),
+    answerGuideAndroidUrl: safeToString(json['answer_guide_android_url']),
+    bgText: safeToString(json['bg_text']),
+    emptyPage: json['empty_page'],
+    showType: safeToInt(json['show_type']),
+    showText: safeToString(json['show_text']),
+    webSelection: safeToBool(json['web_selection']),
+    disableJumpEmote: safeToBool(json['disable_jump_emote']),
+    enableCharged: safeToBool(json['enable_charged']),
+    enableCmBizHelper: safeToBool(json['enable_cm_biz_helper']),
+    preloadResources: json['preload_resources'],
   );
 }

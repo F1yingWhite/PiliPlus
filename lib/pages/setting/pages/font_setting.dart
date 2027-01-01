@@ -73,28 +73,48 @@ class _FontSettingPageState extends State<FontSettingPage> {
     scrollController = PrimaryScrollController.of(context);
   }
 
+  bool _isSaving = false;
+
   Future<void> _saveFontSetting() async {
-    if (_appFont != FontUtils.appFont) {
-      if (_appFont.isCustom) {
-        final bytes = _customFonts[_selectedFont];
-        assert(bytes != null);
-        await FontUtils.fontFile.writeAsBytes(bytes!);
-      } else {
-        FontUtils.removeFontIfExists();
+    if (_isSaving) return;
+    _isSaving = true;
+    var popped = false;
+    try {
+      if (_appFont != FontUtils.appFont) {
+        if (_appFont.isCustom) {
+          final bytes = _customFonts[_selectedFont];
+          if (bytes == null) {
+            SmartDialog.showToast('字体数据不存在，请重新导入');
+            return;
+          }
+          try {
+            await FontUtils.fontFile.writeAsBytes(bytes);
+          } catch (e) {
+            SmartDialog.showToast('保存字体失败: $e');
+            return;
+          }
+        } else {
+          FontUtils.removeFontIfExists();
+        }
+        FontUtils.appFont = _appFont;
       }
-      FontUtils.appFont = _appFont;
+
+      await GStorage.setting.putAllNE({
+        SettingBoxKey.appFont: _selectedFont,
+        SettingBoxKey.appFontWeightV2: _selectedWeight,
+        SettingBoxKey.defaultTextScale: _selectedScale,
+      });
+
+      if (!mounted) return;
+      popped = true;
+      Get
+        ..back()
+        ..updateMyAppTheme();
+    } finally {
+      if (!popped) {
+        _isSaving = false;
+      }
     }
-
-    await GStorage.setting.putAllNE({
-      SettingBoxKey.appFont: _selectedFont,
-      SettingBoxKey.appFontWeightV2: _selectedWeight,
-      SettingBoxKey.defaultTextScale: _selectedScale,
-    });
-
-    if (!mounted) return;
-    Get
-      ..back()
-      ..updateMyAppTheme();
   }
 
   @override
@@ -127,6 +147,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
       final fonts = _customFonts.keys.toList();
       customFonts = SliverList.builder(
         itemCount: fonts.length,
+        addAutomaticKeepAlives: false,
         itemBuilder: (context, index) {
           final font = fonts[index];
           return ListTile(
@@ -214,7 +235,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
                       Expanded(
                         child: Text(
                           _appFont.isCustom
-                              ? _selectedFont!.split('/').last
+                              ? (_selectedFont ?? '').split('/').last
                               : _selectedFont ?? '默认',
                           style: TextStyle(
                             fontSize: 15,
@@ -279,7 +300,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
                               isCustom: true,
                             ),
                             title: Text(
-                              FontUtils.fontFamily!.split('/').last,
+                              (FontUtils.fontFamily ?? '').split('/').last,
                             ),
                           ),
                         ),
@@ -287,6 +308,7 @@ class _FontSettingPageState extends State<FontSettingPage> {
                       if (_fonts.isNotEmpty)
                         SliverList.builder(
                           itemCount: _fonts.length,
+                          addAutomaticKeepAlives: false,
                           itemBuilder: (context, index) {
                             final font = _fonts[index];
                             return ListTile(
